@@ -9,6 +9,47 @@
 
 ---
 
+## [2026-11-27] Generator · **T023 红→绿完成，交 Evaluator r1**
+
+- **本次做了什么**：按契约 A1–A4，先建 `contracts/T023.md`，再写 `tests/t023/test_t023.sh` 并在未改 play 前跑红
+  （A1 FAIL，`RESULT=FAIL` / 10 PASS / 1 FAIL，日志 `/tmp/opencode/t023_red.log`）；随后最小修复：从
+  `playbooks/control-plane.yml` 删除 `- role: kubelet`（保留 containerd 及其余 role），同步修正头部顺序注释；
+  `node.yml`、pki、kubelet role 均未改。Makefile 新增 `test-t023`（PHONY + `test` 套件）。
+  `tests/e2e/full_flow.sh` 静态门禁中固化旧设计的「control-plane 编排 kubelet」一条同步改为否定断言，否则 A4 回退
+  （仅此一条断言变更，未改 spec/roadmap 验收定义）。
+- **改了哪些文件**：`docs/harness/state/contracts/T023.md`（新建）、`tests/t023/test_t023.sh`（新建，可执行）、
+  `playbooks/control-plane.yml`、`Makefile`、`tests/e2e/full_flow.sh`、`docs/harness/state/state.yaml`、本 handoff。
+- **怎么验证（给下一位）**：
+  ```
+  bash tests/t023/test_t023.sh
+  make lint
+  tests/skeleton/test_skeleton.sh
+  bash tests/e2e/full_flow.sh --static-only
+  ansible-playbook -i inventory/hosts.ini --syntax-check playbooks/site.yml
+  ansible-playbook -i inventory/hosts.ini playbooks/site.yml --list-tasks --tags control-plane | grep -c 'kubelet :'
+  ```
+- **测试/幂等结果**：红 10 PASS/1 FAIL（A1 如期红）→ 绿 `RESULT=PASS` 11/0/0；第二次复跑仍 11/0/0（幂等）；
+  `make lint` rc=0，`skeleton` rc=0，`full_flow --static-only` 103/0/0 rc=0，`make test-t023` rc=0；
+  hosts.ini syntax-check rc=0；control-plane tagged kubelet 任务数 0、node tagged 35。
+- **遗留问题 / 风险 / 待办**：真机 `make deploy INVENTORY=inventory/hosts.ini` 未复跑（目标 192.168.165.71–74
+  共享网段，按 `verification_policy` 禁在共享开发机执行破坏性变更）；上次失败基线 `/tmp/opencode/t023_deploy_run1.log`
+  rc=2。真机复验步骤见契约 §10。master 若需兼任 node 须显式加入 `[k8s_node]`，本任务未做自动化。
+- **下一步建议（`state.yaml.next_action`）**：`eval T023`（Evaluator r1，独立复现红/绿与四项门禁）。
+
+---
+
+## [2026-11-27] Evaluator（主会话）· **T023 r1 = FAIL → 打回 r2**
+
+- 静态全绿：`tests/t023` 11/0/0（×2）；`make lint` rc=0；`skeleton` 27/0；`full_flow --static-only` 103/0/0；牙齿成立（kubelet 加回 control-plane → A1 红）。
+- **真机复跑 `make deploy INVENTORY=inventory/hosts.ini` rc=2**：失败点由 `kubelet:validate` 转移到 `cluster-addons:validate | leaf 必须存在`
+  （缺 master 的 kubelet.crt/.key）；A19 未达成。
+- D1 BLOCKER：`cluster-addons` 仍校验/渲染 master kubelet 证书（defaults `kubelet_node: inventory_hostname` + validate + kubelet.kubeconfig.j2）。
+  方向：按 `k8s_node` 组条件化，不给 master 签证书。D2 MAJOR：tests/t023 静态假绿，未覆盖真实依赖。
+- 报告 `reports/T023-r1.md`；state `contract_status: changes_requested` / `phase: BUILDING` / `eval_round: 1` /
+  `next_action: "fix T023 (r2)"`。r2 必须真机复跑 deploy 验证 rc=0。
+
+---
+
 ## [2026-11-27] Planner · **plan v1.17：新增 T023（优化实测 deploy bug）**
 
 - 用户要求优化 `make deploy INVENTORY=inventory/hosts.ini` 实测失败（master 缺 kubelet 证书 → rc=2）。
