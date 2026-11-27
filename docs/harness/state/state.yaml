@@ -3,10 +3,10 @@
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
 phase: BUILDING         # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 增量：T020/T021/T022（MIT+real-run）
-active_task: T022       # 真实部署环境项收口（real-run 反馈）
-contract_status: none   # T022 尚未建契约
-eval_round: 0           # T022 未进入 eval
-next_action: "build T022"
+active_task: T021       # 下一承接任务（T022 r1 = PASS → 推进至 MIT 构建）
+contract_status: none   # T021 尚未建契约（T022 r1 = PASS 已闭环）
+eval_round: 0           # T021 未进入 eval（T022 r1 已闭环）
+next_action: "build T021"
 
 # 计划摘要（planner 写）
 planned_tasks: 22
@@ -43,4 +43,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-11-27T12:10:00Z"   # ISO8601
+updated: "2026-11-27T09:17:59Z"   # ISO8601

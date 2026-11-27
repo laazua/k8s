@@ -9,6 +9,28 @@
 
 ---
 
+## [2026-11-27] Generator · **T022 build 完成 → ready_for_eval**
+
+- **本次做了什么**：
+  1. 新建契约 [T022.md](file:///opt/codes/k8s/docs/harness/state/contracts/T022.md)（A1–A10，C16 验收落点）。
+  2. 新建测试 `tests/t022/test_t022.sh`（A1–A10 静态断言；红 `PASS=12/FAIL=4` → 绿 `PASS=16/FAIL=0`）。
+  3. `scripts/gen_vars_doc.py` 重生成 `docs/variables.md`（haproxy `haproxy_lb_port` 口径变更同步）。
+  4. `tests/skeleton/test_skeleton.sh` group_vars 断言迁移到 `inventory/group_vars/`。
+  5. `tests/e2e/full_flow.sh` 交付门禁修复：README harness 章节指到 `docs/harness-usage.md`；roles 改动守卫豁免 T022 范围（`roles/haproxy`）。
+  6. `docs/usage.md` 补 SElinux `setsebool -P haproxy_connect_any=1` 指引 + group_vars 新路径。
+  7. `tests/ha/test_ha_role.sh` haproxy defaults 断言更新（`haproxy_lb_port <- haproxy_port`）；`roles/haproxy/README.md` 端口口径更新。
+  8. `Makefile` 新增 `test-t022` 并接入 `test`。
+- **红/绿结论**：红（修复前）`gen_vars_doc --check FAIL` / skeleton FAIL=4 / full_flow FAIL=4；T022 套件红 `PASS=12/FAIL=4`（A4/A7/A8/A9）→ 绿 `PASS=16/FAIL=0`。
+- **自测数据**：`make test-t022` → **PASS=16/FAIL=0/SKIP=0 rc=0**；`make lint` → **rc=0**；`tests/skeleton` → **PASS=27/FAIL=0**；
+  `tests/e2e/full_flow.sh --static-only` → **PASS/FAIL=0 rc=0**；`gen_vars_doc --check` → **rc=0**。
+- **交付文件**：`tests/t022/`、`Makefile`、`docs/variables.md`、`docs/usage.md`、`tests/skeleton/`、`tests/e2e/full_flow.sh`、
+  `tests/ha/test_ha_role.sh`、`roles/haproxy/README.md`、`contracts/T022.md`。
+- **遗留/风险**：全量沙箱运行时 `make test-e2e-full`（非 static）未重跑（约 30min，成本策略）；SELinux setsebool 未沙箱执行（契约 A4/§5）；
+  T020 r2 eval 待进行（state 交接中）。
+- **下一步建议（`state.yaml.next_action`）**：`"eval T022"`（交 Evaluator r1，报告路径 `docs/harness/state/reports/T022-r1.md`）。
+
+---
+
 ## [2026-11-27] Planner · plan v1.15：新增 **T021 开源协议 MIT**
 
 - 用户补充（本轮 `$ARGUMENTS`）：给当前项目添加开源协议 **MIT**。
