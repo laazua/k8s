@@ -25,8 +25,8 @@ echo "== T001 骨架验收 =="
 echo "-- 文件齐全性"
 for f in ansible.cfg .yamllint .gitignore Makefile \
   inventory/hosts.example \
-  group_vars/all/main.yml group_vars/k8s_master/main.yml \
-  group_vars/k8s_node/main.yml group_vars/etcd/main.yml \
+  inventory/group_vars/all/main.yml inventory/group_vars/k8s_master/main.yml \
+  inventory/group_vars/k8s_node/main.yml inventory/group_vars/etcd/main.yml \
   playbooks/site.yml playbooks/control-plane.yml playbooks/node.yml \
   playbooks/add-node.yml playbooks/upgrade.yml; do
   check "存在 $f" "[[ -f '$f' ]]"

@@ -515,8 +515,8 @@ done
 echo "-- A5 根 README 快速开始（不改 harness 章节）"
 check "README 含「部署快速开始」" grep -q '部署快速开始' README.md
 check "README 链接到 docs/usage.md" grep -q 'docs/usage.md' README.md
-check "README harness 章节仍在" grep -q '^## harness 使用说明' README.md
-check "README harness 章节内容未删（Token 经济 小节仍在）" grep -q '^### Token 经济' README.md
+check "harness 使用说明章节仍在（docs/harness-usage.md）" grep -q '^## harness 使用说明' docs/harness-usage.md
+check "harness 章节内容未删（Token 经济 小节仍在）" grep -q '^### Token 经济' docs/harness-usage.md
 
 echo "-- A6 遗留 MINOR 收敛（T017 D1–D5 / T019 D1 / T018 D1）"
 check "D1 sandbox 直连 kubectl 均带 --request-timeout" python3 - <<'PY'
@@ -546,8 +546,8 @@ src = open("tests/add-node/test_add_node_flow.sh", encoding="utf-8").read()
 # 断言测试里存在对 verify.yml 的 YAML/schema 解析，而不是只 grep 文本
 sys.exit(0 if ("verify_schema" in src or "yaml.safe_load" in src) and "schema" in src else 1)
 PY
-check "已 accepted 的 role 均未被改动（T016 只改测试/文档/入口编排）" \
-  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/)" ]]'
+check "已 accepted 的 role 均未被改动（T016 只改测试/文档/入口编排；T022 例外 haproxy）" \
+  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/haproxy(/|$)")" ]]'
 
 if [[ "$MODE" == "static" ]]; then
   echo

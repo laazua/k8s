@@ -24,7 +24,7 @@ Kubernetes apiserver 前置 **TCP 负载均衡**（通常与 `roles/keepalived` 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `haproxy_master_group` | `k8s_master` | 后端成员来源（唯一事实来源） |
-| `haproxy_lb_port` | `k8s_apiserver_port`（6443） | 客户端访问端口（VIP:端口） |
+| `haproxy_lb_port` | `haproxy_port`（默认 16443） | 客户端访问端口（VIP:端口） |
 | `haproxy_backend_port` | `k8s_apiserver_port`（6443） | 真实 apiserver 监听端口 |
 | `haproxy_bind_address` | `k8s_lb_bind_address`（0.0.0.0） | 前端监听地址 |
 | `haproxy_balance` | `roundrobin` | 负载均衡算法 |

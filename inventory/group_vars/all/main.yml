@@ -10,6 +10,7 @@ k8s_min_supported: "1.24"
 
 # --- 端口 ---
 k8s_apiserver_port: 6443
+haproxy_port: 16443
 
 # --- 网络 ---
 k8s_service_cidr: "10.96.0.0/12"
@@ -19,13 +20,13 @@ k8s_dns_domain: "cluster.local"
 # --- 高可用（D1：keepalived+haproxy，可切 kube-vip） ---
 k8s_ha_mode: "keepalived"
 k8s_vip: "10.0.0.100"
-k8s_vip_interface: "eth0"
+k8s_vip_interface: "ens192"
 
 # --- 制品与代理 ---
 k8s_artifact_dir: "/opt/k8s/artifacts"
 k8s_bin_dir: "/usr/local/bin"
 k8s_config_dir: "/etc/kubernetes"
-proxy_env: {}
+proxy_env: { http_proxy: "http://192.168.165.86:8081", https_proxy: "http://192.168.165.86:8081"}
 
 # --- 容器运行时 ---
 containerd_version: "2.0.0"

@@ -90,7 +90,7 @@ HD="$ROLE_HAPROXY/defaults/main.yml"
 KD="$ROLE_KEEPALIVED/defaults/main.yml"
 check "H defaults 提供成员分组变量且默认 k8s_master" \
   "grep -qE '^haproxy_master_group:.*k8s_master' '$HD'"
-check "H defaults 复用全局 apiserver 端口" "grep -qE '^haproxy_lb_port:.*k8s_apiserver_port' '$HD'"
+check "H defaults 前端复用 haproxy_port（T022 收口，默认 16443）" "grep -qE '^haproxy_lb_port:.*haproxy_port' '$HD'"
 check "H defaults 后端端口独立可配" "grep -qE '^haproxy_backend_port:' '$HD'"
 check "H defaults 提供 balance 策略" "grep -qE '^haproxy_balance:[[:space:]]*roundrobin' '$HD'"
 check "H defaults bind 复用全局 k8s_lb_bind_address（MINOR-1）" \

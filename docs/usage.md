@@ -77,9 +77,9 @@ k8s-node-01 ansible_host=10.0.0.21
 
 ## 可配置项
 
-所有可调参数集中在 `group_vars/` 与各 role 的 `defaults/main.yml`；
+所有可调参数集中在 `inventory/group_vars/` 与各 role 的 `defaults/main.yml`；
 **完整台账见自动生成的 [`docs/variables.md`](variables.md)**（`make test-e2e-full` 会校验文档与 defaults 不漂移）。
-覆盖优先级：`-e` / host_vars > group_vars > role defaults。
+覆盖优先级：`-e` / host_vars > group_vars（inventory/group_vars）> role defaults。
 
 常用覆盖项：
 
@@ -107,7 +107,7 @@ ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
 代理只影响下载，不影响 Ansible SSH。
 
 ```yaml
-# group_vars/all/main.yml
+# inventory/group_vars/all/main.yml
 proxy_env:
   http_proxy: "http://proxy.example.com:3128"
   https_proxy: "http://proxy.example.com:3128"
@@ -152,6 +152,14 @@ ansible-playbook -i inventory/hosts.ini playbooks/site.yml
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags control-plane
 ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags node
 ```
+
+> **真实部署环境注意（T022 / spec C16）**：
+> - `group_vars` 必须位于 inventory 同级目录（`inventory/group_vars/`）；根级 `group_vars/` 在该
+>   inventory 下不生效（实测 VIP 未定义问题来源）。
+> - haproxy 前端 `k8s_apiserver` 经 `haproxy_port`（默认 `16443`）暴露 VIP；后端直连
+>   `k8s_apiserver_port`（默认 `6443`）真实 apiserver。
+> - RedHat 系 SELinux：haproxy 前端绑定需 `sudo setsebool -P haproxy_connect_any=1`。
+> - kubelet 客户端证书/私钥/CA 由 T004/T014 签发流程提供（缺省 fail-fast，属预期流程）。
 
 ## 验证
 

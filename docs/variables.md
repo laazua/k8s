@@ -350,7 +350,7 @@
 | `haproxy_master_group` | `"{{ k8s_master_group \| default('k8s_master') }}"` | - |
 | `haproxy_backend_servers` | `[]` | 显式覆盖：[{ name: m1, address: 10.0.0.11, port: 6443 }, ...] [] 表示从 inventory 分组推导（推荐）。 |
 | `haproxy_resolved_members` | `[]` | - |
-| `haproxy_lb_port` | `"{{ k8s_apiserver_port \| default(6443) }}"` | - |
+| `haproxy_lb_port` | `"{{ haproxy_port \| default(16443) }}"` | - |
 | `haproxy_backend_port` | `"{{ k8s_apiserver_port \| default(6443) }}"` | - |
 | `haproxy_bind_address` | `"{{ k8s_lb_bind_address \| default('0.0.0.0') }}"` | - |
 | `haproxy_frontend_name` | `k8s_apiserver` | - |
