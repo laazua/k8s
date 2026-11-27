@@ -1,6 +1,9 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.16，Planner，2026-11-27）**，取代 v1.15。上游：`spec.md`（G1–G13 / A1–A18 / C1–C16 / D1–D5 / R7）。
+> 状态：**已复核定稿（v1.17，Planner，2026-11-27）**，取代 v1.16。上游：`spec.md`（G1–G13 / A1–A19 / C1–C17 / D1–D6 / R7）。
+> v1.17 变更：用户要求优化实测 bug（`make deploy` 在 master 缺 kubelet 证书 → rc=2）→ 新增 **T023 控制面组件归属收口**：
+> `control-plane` play 不含 `kubelet`，kubelet/kube-proxy 只在 `node` play；C17/A19/D6；QAgate normal；依赖 T022；任务数 **23**；
+> state `phase: BUILDING` / `active_task: T023` / `next_action: "build T023"`。
 > 状态更新（2026-11-27）：**T020 r2 = PASS → done**（报告 `reports/T020-r2.md`）；**22/22 任务全部 accepted，项目 DONE**。
 > 状态更新（2026-11-27）：**T021 r1 = PASS → done**（报告 `reports/T021-r1.md`；A18 达标）；**T022 r1 = PASS → done**；当前推进 **T020 r2 评估**。
 > v1.16 变更：新增 **T022 真实部署环境项收口**（用户 real run：`make deploy INVENTORY=inventory/hosts.ini keepalived/haproxy/kubelet 实跑）。决策 **C16**；验收落点 **T022**；QAgate normal；T001–T021 保持进度，计划任务数 **22**；state `phase: BUILDING` / `active_task: T022` / `next_action: "build T022"。
@@ -49,6 +52,12 @@
 > operator `coordination.k8s.io/leases` RBAC 与 CNI 安装 initContainer（否则 §5.7 真机步骤可能失败）；
 > **D2/D3/D5（测试卫生）**：B5 宿主快照仍有全局 vxlan 计数与采集失败静默、`pkill -f` 匹配过宽、
 > cluster-id/API endpoint/version 缺动态变体 → 在 T011/T012 的测试中避免同类问题，或另立收尾任务。
+
+## 增量任务（v1.17）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T023 | todo | 控制面组件归属收口（master 不装 kubelet） | `playbooks/control-plane.yml`, `tests/t023/` | `control-plane` play 不含 `kubelet`；`node` play 含 `kubelet`；`make deploy INVENTORY=inventory/hosts.ini` 在 master 不再因缺 kubelet 证书 fail-fast（rc=0 或缺口仅在 node 证书未签发时显式报错）[C17/A19] | T022, T016 | 静态断言 + 真机 deploy 不回退 | normal |
 
 ## 依赖与并行
 

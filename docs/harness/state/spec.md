@@ -1,10 +1,12 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.16，Planner，2026-11-27）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.17，Planner，2026-11-27）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.17（2026-11-27）：用户要求优化实测 bug（`make deploy` 在 master 报缺 kubelet 证书 → rc=2）→ 新增控制面组件归属
+>   约束 **C17** / 验收 **A19** / 决策 **D6**，落点 **T023**；v1.16 保持不变，任务数 23。
 > - v1.16（2026-11-27）：新增**真实部署环境项**（用户 real run 反馈：`make deploy INVENTORY=inventory/hosts.ini`
 >   keepalived/haproxy/kubelet 实跑）。决策 **C16**；验收/落点 **T022**；spec v1.15/MIT 保持，roadmap 任务数 22。
 > - v1.15（2026-11-27）：新增**开源协议 MIT**（用户补充）。
@@ -147,6 +149,11 @@
       风险：需 root 或 `cap_net_bind_service`，或改用 `haproxy_port`（默认 16443，实测已设）；
    ③ SELinux：`setsebool -P haproxy_connect_any=1`；bind 权限另需满足；
    ④ kubelet 客户端证书/私钥/CA 由 T004/T014 签发流程提供（缺省报明确错误，属预期）。
+17. **控制面组件归属（v1.17 新增，T023 起适用）**：设计 G8 要求「业务只调度到 node」；master 只跑控制面组件，
+    不得承载 node 组件（`kubelet`/`kube-proxy`）。`pki` role 仅为 `[k8s_node]` 签发 kubelet 客户端证书，
+    故 `control-plane` play 不得包含 `kubelet` role（否则 master 在 `kubelet:validate` 处 fail-fast，
+    实测 `make deploy` rc=2）。kubelet/kube-proxy 只出现在 `node` play；单节点/测试拓扑需 master 兼任 node 时，
+    必须显式声明并同时签发证书，不得隐式承载 [C17]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -196,6 +203,7 @@
 | A16 | 端到端 | 从干净 inventory 一条命令得到可用 HA 集群，全流程文档可复现 |
 | A17 | 执行身份（v1.14 新增） | 普通用户 SSH + 免密 sudo 下可用：5 个入口 play 均 `become: true`；无 `/root` 硬编码、无显式 `sudo`/`su`；`inventory/hosts.example` 与 `docs/usage.md` 给出 `ansible_user`/`ansible_become_*` 配置与「控制端 delegated 任务也需 sudo」说明；沙箱内以该用户对 base role 实跑，首次 `changed>0` 且落盘属主为 root，二次 `changed=0`；缺免密 sudo 时失败信息可诊断（C15） |
 | A18 | 开源协议 MIT | `LICENSE` 存在且文本为 MIT；`README.md` 含许可声明 | MIT 文本 + `laazua`（2026） |
+| A19 | 控制面组件归属 | `control-plane` play 不含 `kubelet`；kubelet/kube-proxy 只在 `node` play | `make deploy` 在 master 不再因缺 kubelet 证书失败 [C17] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -280,6 +288,11 @@
 - 假设：后续新增第三方依赖/代码须为 MIT/Apache-2.0 兼容许可，不引入 AGPL/GPLv3-only 等重许可。
 - 理由：满足用户本次补充需求，且对内部/小团队部署工具的再分发友好。
 
+**D6 · 控制面组件归属（v1.17）**
+- 决策：master 只跑控制面组件；`kubelet`/`kube-proxy` 只归属 `node` play，`control-plane` play 不得包含 `kubelet`。
+- 假设：测试/单节点拓扑如需 master 兼任 node，必须显式加入 node 组并在 PKI 中签发证书，不隐式承载。
+- 理由：PKI 只为 `[k8s_node]` 签发 kubelet 证书；实测 control-plane 含 kubelet 导致 `make deploy` 在 master fail-fast（rc=2）。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -306,3 +319,4 @@
 | harness 系统 | G13（已满足，非本 roadmap 范围） |
 | 执行身份：普通用户 + 免密 sudo（用户补充，v1.14） | C15 / A17 / D4 / T020 |
 | 开源协议 MIT（用户补充，v1.15） | D5 / A18 / T021 |
+| 控制面组件归属（master 不装 kubelet，用户 bug 反馈 v1.17） | C17 / A19 / D6 / T023 |

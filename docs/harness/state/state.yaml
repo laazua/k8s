@@ -2,16 +2,16 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: DONE            # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 22/22 accepted（T020 r2 PASS）
-active_task: none      # 所有 roadmap 任务已 accepted
-contract_status: accepted   # T020 r2 = PASS（D1/D2 修复确认，D3 关闭）
-eval_round: 2          # T020 r2 = PASS
-next_action: "status"  # 项目 DONE；如有新增需求走 plan 增量
+phase: BUILDING        # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 增量：T023（控制面组件归属）
+active_task: T023      # 优化实测 bug：control-plane 不含 kubelet
+contract_status: none  # T023 尚未建契约
+eval_round: 0          # T023 未进入 eval
+next_action: "build T023"
 
 # 计划摘要（planner 写）
-planned_tasks: 22
+planned_tasks: 23
 done_tasks: 22         # T001–T022 全部 accepted
-critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022]
+critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
 defaults:
@@ -32,8 +32,12 @@ defaults:
   exec_user_model: "普通用户免密 SSH + 免密 sudo（ansible_user=<user>，play 级 become: true → root）；不 root 直连、不硬编码 /root、不显式 sudo/su；delegate_to 任务继承 become（控制端亦需 sudo）"
   license: "MIT（版权 laazua 2026）"
 
-blockers: []          # 无阻塞；22/22 accepted
+blockers: []          # 无阻塞；T023 承载中，T001–T022 accepted
 notes: |
+  **增量计划 v1.17（2026-11-27，Planner）**：用户要求优化实测 bug——`make deploy INVENTORY=inventory/hosts.ini`
+  在 `k8s-master-0X` 报缺 kubelet 客户端证书（rc=2）。根因：`control-plane` play 含 `kubelet`，而 pki 只为 `[k8s_node]`
+  签发 kubelet 证书。新增 **T023**（spec C17/A19/D6，roadmap 增量任务表），最小修复：从 `control-plane` play 移除 `kubelet`，
+  kubelet/kube-proxy 只留 `node` play。done_tasks 保持 22；planned 23；active T023。
   **T020 r2 = PASS（2026-11-27，主会话独立复现）**：`tests/t020` 24/0/0；D1 牙齿（真 sudo rc=0 vs mock rc=2）、D2 牙齿（去 become 落盘非 root）成立；报告 `reports/T020-r2.md`。
   **项目 DONE：22/22 accepted**（T001–T019 + T020/T021/T022 增量闭环）。
   **T021 r1 = PASS（2026-11-27，主会话代评）**：`tests/t021` 两次 PASS / lint rc=0 / full_flow static 103/0/0 / LICENSE+README 合规；报告 `reports/T021-r1.md`；2×MINOR（契约文件缺失、TDD 红阶段不可回放）。
@@ -47,4 +51,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-11-27T13:00:00Z"   # ISO8601
+updated: "2026-11-27T13:30:00Z"   # ISO8601

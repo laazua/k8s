@@ -9,6 +9,18 @@
 
 ---
 
+## [2026-11-27] Planner · **plan v1.17：新增 T023（优化实测 deploy bug）**
+
+- 用户要求优化 `make deploy INVENTORY=inventory/hosts.ini` 实测失败（master 缺 kubelet 证书 → rc=2）。
+- 根因：`playbooks/control-plane.yml` 含 `role: kubelet`，而 `roles/pki/tasks/facts.yml` 仅为 `pki_node_hosts`
+  签发 kubelet 证书 → master 上 `roles/kubelet/tasks/validate.yml:76` fail-fast。
+- 规划：spec v1.17（C17/A19/D6）、roadmap v1.17（T023 增量任务，QAgate normal，依赖 T022/T016）、
+  state `phase: BUILDING` / `active_task: T023` / `next_action: "build T023"` / planned 23。
+- 修复方向（交 Generator 决定细节）：从 `control-plane` play 移除 `kubelet`；`node` play 保留 kubelet/kube-proxy；
+  TDD 先写断言 control-plane 不含 kubelet 的失败测试。
+
+---
+
 ## [2026-11-27] 收尾（Harness housekeeping）· **全部交付物入库、T021 契约补齐**
 
 - 补齐 `contracts/T021.md`（T021 r1 报告 MINOR：契约文件缺失），补记其 `accepted` 状态与评估例外。
