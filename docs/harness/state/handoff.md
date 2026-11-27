@@ -9,6 +9,16 @@
 
 ---
 
+## [2026-11-27] Evaluator（主会话）· **T020 r2 = PASS → 项目 DONE（22/22）**
+
+- 独立复现：`tests/t020` **PASS=24/FAIL=0/SKIP=0**；`make lint` rc=0；`full_flow --static-only` **103/0/0**；`skeleton` **27/0**；宿主无进程/端口残留。
+- 牙齿：D1 负例——真 NOPASSWD sudo rc=0 vs mock sudo rc=2（错误行含 `sudo: a password is required`）；D2 属主断言——play 去 `become: true` 后落盘属主 `zhangsan`（非 root）→ 断言会红。
+- r1 的 D1（BLOCKER）/D2（MAJOR）确认修复，D3（MINOR）同步关闭；报告 `reports/T020-r2.md`。
+- 状态：`phase: DONE` / `active_task: none` / `contract_status: accepted` / `eval_round: 2` / `next_action: "status"` / `done_tasks: 22`。
+- 遗留（非 roadmap 范围）：control-plane play 含 `kubelet` 的设计归属问题，需新增需求回 Planner 规划。
+
+---
+
 ## [2026-11-27] Evaluator（主会话代评）· **T021 r1 = PASS → accepted**
 
 - 子代理 `harness-evaluator` 触及免费额度上限，按既往惯例由主会话独立复现并写 `reports/T021-r1.md`。
