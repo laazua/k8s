@@ -1,10 +1,12 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.15，Planner，2026-11-27）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.16，Planner，2026-11-27）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.16（2026-11-27）：新增**真实部署环境项**（用户 real run 反馈：`make deploy INVENTORY=inventory/hosts.ini`
+>   keepalived/haproxy/kubelet 实跑）。决策 **C16**；验收/落点 **T022**；spec v1.15/MIT 保持，roadmap 任务数 22。
 > - v1.15（2026-11-27）：新增**开源协议 MIT**（用户补充）。
 >   决策 **D5**：项目采用 **MIT**；版权归属 `laazua`（2026）。新增验收 **A18**（LICENSE/MIT 文本存在且内容正确、
 >   `README.md` 含许可声明）并落点 **T021**；T001–T020 保持现有进度（T020 在 BUILDING 承载中），新增任务计划 21。
@@ -137,6 +139,14 @@
     `become` 重跑必须 `changed=0`；
     ③ 免密 sudo 不可用时应给出可诊断失败（`ansible_become_password`/`--ask-become-pass` 提示），
     不得静默降级为普通用户执行。
+16. **真实部署环境（v1.16 新增，T022 起适用）**：本次实跑 `make deploy INVENTORY=inventory/hosts.ini` 给出：
+   ① `group_vars` 必须位于 inventory 同级 `inventory/group_vars/`（Ansible 按 inventory 目录解析
+      group_vars；根级 `group_vars/` 在该 inventory 下不生效）——实测根级 `group_vars/` 下 VIP 未定义，
+      移入后消失；
+   ② haproxy 前端 `k8s_apiserver` 绑定 `k8s_apiserver_port`（默认 6443，privileged port）失败/冲突
+      风险：需 root 或 `cap_net_bind_service`，或改用 `haproxy_port`（默认 16443，实测已设）；
+   ③ SELinux：`setsebool -P haproxy_connect_any=1`；bind 权限另需满足；
+   ④ kubelet 客户端证书/私钥/CA 由 T004/T014 签发流程提供（缺省报明确错误，属预期）。
 
 ## 4. 组件清单（Component Inventory）
 

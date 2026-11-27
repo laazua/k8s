@@ -2,16 +2,16 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING         # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 增量：T020（执行身份）+T021（MIT）
-active_task: T021       # 开源协议 MIT（T020 执行身份保留承载）
-contract_status: none   # T021 尚未建契约
-eval_round: 0           # T021 未进入 eval
-next_action: "build T021"
+phase: BUILDING         # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 增量：T020/T021/T022（MIT+real-run）
+active_task: T022       # 真实部署环境项收口（real-run 反馈）
+contract_status: none   # T022 尚未建契约
+eval_round: 0           # T022 未进入 eval
+next_action: "build T022"
 
 # 计划摘要（planner 写）
-planned_tasks: 21
+planned_tasks: 22
 done_tasks: 19
-critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021]
+critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
 defaults:
@@ -34,16 +34,13 @@ defaults:
 
 blockers: []          # 无阻塞；T001–T019 accepted，T020/T021 在承载中
 notes: |
-  **增量计划（2026-11-27，Planner）· plan v1.15**：用户补充「添加开源协议 MIT」→ 新增 **T021**
-  （spec v1.15：D5 / A18；roadmap v1.15：T021；QAgate normal；验收 A18）。T020（执行身份：普通用户 +
-  免密 sudo）保留在承载，本次收口。
-  - T020 现态：Generator 已修 D1/D2/D3，`tests/t020/test_t020.sh` **PASS=24 / FAIL=0 / SKIP=0**（changed
-    4→0，`make lint` rc=0）；Evaluator r1 = FAIL（测试质量 2；D1 BLOCKER / D2 MAJOR），契约 → ready_for_eval，
-    **T020 待 r2 eval**（next_action 同）。
-  - 本轮 plan 结论：T020 代码层无需改造（5 个 play 均 `become: true`、无 `/root`、无显式 `sudo`/`su`）；
-    本次补充缺口由 T021 承接，T020 在承载中、待 r2 eval。
-  - T021 待办：`LICENSE`（MIT，版权 `laazua`（2026））+ 根 `README.md` 许可声明；新增依赖/代码须 MIT/Apache-2.0
-    兼容；`make lint` + `test-e2e-full` 不回退（A18，决策 D5）。
-  - 计划任务数 **21**；`phase: BUILDING`；`active_task: T021`；`next_action: "build T021"`；`done_tasks: 19`；
-    `critical_path` 追加 T020/T021；`defaults.exec_user_model` / `defaults.license` 已冻结。
-updated: "2026-11-27T11:40:00Z"   # ISO8601
+  **增量计划（2026-11-27，Planner）· plan v1.16**：用户反馈真实运行 `make deploy INVENTORY=inventory/hosts.ini`
+  问题 → 新增 **T022**（真实部署环境项收口；spec v1.16：C16；roadmap v1.16：T022；QAgate normal；验收 C16）。
+  - T021（MIT，v1.15/T021，active→T022 后暂停承载）；T020（执行身份，v1.14，待 T020 r2 eval）；T001–T019 accepted。
+  - 本次 real-run 发现并入 plan：①group_vars 须在 `inventory/group_vars/`（根级 `group_vars/` 在该
+    inventory 下不生效，VIP 未定义 → 移入后消失）；②haproxy 前端 `k8s_apiserver` 绑定 6443 失败/冲突，
+    改用 `haproxy_port`（默认 16443）；③SELinux `setsebool -P haproxy_connect_any=1`；④kubelet 证书由
+    T004/T014 签发流程。
+  - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
+    `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
+updated: "2026-11-27T12:10:00Z"   # ISO8601
