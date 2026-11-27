@@ -9,6 +9,31 @@
 
 ---
 
+## [2026-11-27] Evaluator（主会话代评）· **T021 r1 = PASS → accepted**
+
+- 子代理 `harness-evaluator` 触及免费额度上限，按既往惯例由主会话独立复现并写 `reports/T021-r1.md`。
+- 复现：`tests/t021/test_t021.sh` 两次 **PASS** / `make lint` **rc=0** / `full_flow --static-only` **PASS 103/0/0** /
+  `LICENSE` 标准 MIT 全文（`laazua` 2026）/ `README.md` 许可声明存在；宿主无进程/端口残留。
+- 评分：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 4 / 安全 5 / 完整度 4；**无 BLOCKER/MAJOR**。
+- 缺陷：2× MINOR（`contracts/T021.md` 缺失；TDD 红阶段不可独立回放，属文档交付例外）→ 非阻塞，不回退。
+- 状态：`phase: EVALUATING` / `active_task: T020` / `contract_status: ready_for_eval` / `eval_round: 1` /
+  `next_action: "eval T020 (r2)"`；done_tasks 21。
+
+---
+
+## [2026-11-27] Generator · **真机部署 `make deploy INVENTORY=inventory/hosts.ini` 完成 → rc=2（kubelet 证书预期失败）**
+
+- **本次做了什么**：按用户指令执行 `make deploy INVENTORY=inventory/hosts.ini`（日志：`/tmp/opencode/t023_deploy_run1.log`，rc=2）。
+- **发现**：
+  - keepalived VIP 校验 **ok**（三个 master）→ T022 C16 项①（`group_vars` 移入 `inventory/group_vars/`）收口生效；
+  - haproxy 前端端口校验 **ok** / service 启动 **ok**，未复现 6443 bind 失败 → C16 项② 验证通过；
+  - etcd / keepalived / haproxy / kube-apiserver / controller-manager / scheduler / containerd 任务均 **ok**（changed=0）；
+  - **唯一失败**：kubelet validate — 缺 `/etc/kubernetes/pki/kubelet/{k8s-master-0X}.crt|.key`（CA 缺）→ **预期前提失败**（T004/T014 签发流程，C16 §16④ 已声明为预期，非部署缺陷）。
+- **结论**：未发现新的功能性错误；harness 判定本次运行未新增优化项，无需修复。
+- **遗留**：design 层 control-plane play 含 `kubelet` 角色（与 G8「业务只调度至 node」相悖）→ 后续收口项 **T023**（C17/A19）。
+
+---
+
 ## [2026-11-27] Generator · **T022 build 完成 → ready_for_eval**
 
 - **本次做了什么**：

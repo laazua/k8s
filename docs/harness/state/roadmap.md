@@ -1,6 +1,7 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
 > 状态：**已复核定稿（v1.16，Planner，2026-11-27）**，取代 v1.15。上游：`spec.md`（G1–G13 / A1–A18 / C1–C16 / D1–D5 / R7）。
+> 状态更新（2026-11-27）：**T021 r1 = PASS → done**（报告 `reports/T021-r1.md`；A18 达标）；**T022 r1 = PASS → done**；当前推进 **T020 r2 评估**。
 > v1.16 变更：新增 **T022 真实部署环境项收口**（用户 real run：`make deploy INVENTORY=inventory/hosts.ini keepalived/haproxy/kubelet 实跑）。决策 **C16**；验收落点 **T022**；QAgate normal；T001–T021 保持进度，计划任务数 **22**；state `phase: BUILDING` / `active_task: T022` / `next_action: "build T022"。
 > v1.15 变更：新增 **T021 开源协议 MIT**（用户补充）。决策 **D5**；验收 **A18**；测试方式：静态（LICENSE/MIT 文本 + README 许可声明）；QAgate normal；T001–T020 保持进度，计划任务数 **20**（T020 在承载、待 r2 eval）。
 > v1.13 变更：**T016 → done（r1 = PASS），全部 19 个任务 accepted，项目 DONE**。独立复跑 `full_flow.sh` **310/0/2 ×2**（归一化 diff **0 行**）；门禁 `lint` rc=0 / `test-e2e` 62/0 / `test-taints` 175/0 / `test-add-node` 277/0/2 / `test-upgrade` 307/0/2；牙齿 4 族全红；文档 886 变量零漂移；全量 `make test` 未跑（契约 §9.3）。
