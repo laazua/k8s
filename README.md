@@ -35,6 +35,29 @@ make test-e2e-full
 
 ---
 
+## 高可用架构设计
+
+```
+┌────────────────────── 控制面 (k8s_master) ──────────────────┐
+│ etcd ×3 (HA, 奇数成员) + keepalived (VRRP VIP)                │
+│     + haproxy (LB: VIP:6443 → apiserver)                     │
+│ apiserver(+HA) / controller-manager / scheduler             │
+└───────────────────────────────────────────────────────────┘
+                               │ 仅调度业务工作负载至
+┌────────────────────── 数据面 (k8s_node) ──────────────────┐
+│ kubelet / kube-proxy / cilium (CNI)                         │
+└───────────────────────────────────────────────────────────┘
+```
+
+- **HA 组件**：etcd（奇数成员 HA）+ keepalived（VRRP VIP）+ haproxy（负载均衡 VIP:6443 → apiserver）+ apiserver/controller-manager/scheduler。
+- **集群入口**：`make deploy INVENTORY=inventory/hosts.ini` → `playbooks/site.yml` → control-plane（tags `control-plane`）+ node（tags `node`）→ post_tasks 用 `kubectl apply` 下发 RBAC + CoreDNS（`run_once: true`）。
+
+### k8s_master 是否应安装 k8s_node 组件
+
+**设计结论：不必要，也不应安装。** master 只跑控制面组件（apiserver/controller-manager/scheduler/etcd/keepalived/haproxy 等），kubelet/kube-proxy（即 `k8s_node` 组件）只属于 worker 节点；`control-plane` play 内含 `kubelet` 角色与设计原则「业务只调度至 node」相悖，属需清理项（已随 T022 收口转入后续任务链）。
+
+---
+
 ## [项目初始化(参考这里)](docs/init.md)
 
 ---

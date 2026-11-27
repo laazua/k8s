@@ -9,6 +9,16 @@
 
 ---
 
+## [2026-11-27] 收尾（Harness housekeeping）· **全部交付物入库、T021 契约补齐**
+
+- 补齐 `contracts/T021.md`（T021 r1 报告 MINOR：契约文件缺失），补记其 `accepted` 状态与评估例外。
+- 提交此前未入库的 T021/T022 交付物：`tests/t021/`、`tests/t022/`、`contracts/T022.md`、
+  `reports/T022-r1.md`、`inventory/group_vars/`（group_vars 移位）、Makefile/docs/haproxy/tests 的 T022 改动，
+  以及用户要求写入根 `README.md` 的「高可用架构设计」章节。
+- 路线图仍为 22/22 accepted / `phase: DONE`；本次仅文档卫生与版本入库，不改变验收结论。
+
+---
+
 ## [2026-11-27] Evaluator（主会话）· **T020 r2 = PASS → 项目 DONE（22/22）**
 
 - 独立复现：`tests/t020` **PASS=24/FAIL=0/SKIP=0**；`make lint` rc=0；`full_flow --static-only` **103/0/0**；`skeleton` **27/0**；宿主无进程/端口残留。
