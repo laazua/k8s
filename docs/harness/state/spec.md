@@ -1,10 +1,13 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.14，Planner，2026-11-26）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.15，Planner，2026-11-27）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.15（2026-11-27）：新增**开源协议 MIT**（用户补充）。
+>   决策 **D5**：项目采用 **MIT**；版权归属 `laazua`（2026）。新增验收 **A18**（LICENSE/MIT 文本存在且内容正确、
+>   `README.md` 含许可声明）并落点 **T021**；T001–T020 保持现有进度（T020 在 BUILDING 承载中），新增任务计划 21。
 > - v1.14（2026-11-26）：新增「**执行身份模型**」需求（用户补充：以普通用户 `zhangsan` 免密 SSH +
 >   免密 sudo 运维各节点）。新增 C15 / A17 / D4，落点 **T020**；其余需求与已验收结论不变。
 >   **已核现状**：5 个入口 play 均为 play 级 `become: true`，无 `/root` 硬编码、无显式 `sudo`/`su`，
@@ -182,6 +185,7 @@
 | A15 | 升级与回滚 | 升级前自动备份（etcd 快照可 `snapshot status` 校验 + PKI/kubeconfig + sha256）；升级一个 minor 版本后运行中 apiserver `/version` 与 kubelet 版本已变更、节点 Ready 条件存在；按文档回滚（`snapshot restore` + 旧二进制）后版本回旧、`/healthz` ok；已在目标版本重跑 `changed=0`（不得裁剪旧备份）；**测试证据口径**：sha256/版本断言须真实执行、回滚证据取任务结果行 `changed:`（不得被 `skipping:` 命中） |
 | A16 | 端到端 | 从干净 inventory 一条命令得到可用 HA 集群，全流程文档可复现 |
 | A17 | 执行身份（v1.14 新增） | 普通用户 SSH + 免密 sudo 下可用：5 个入口 play 均 `become: true`；无 `/root` 硬编码、无显式 `sudo`/`su`；`inventory/hosts.example` 与 `docs/usage.md` 给出 `ansible_user`/`ansible_become_*` 配置与「控制端 delegated 任务也需 sudo」说明；沙箱内以该用户对 base role 实跑，首次 `changed>0` 且落盘属主为 root，二次 `changed=0`；缺免密 sudo 时失败信息可诊断（C15） |
+| A18 | 开源协议 MIT | `LICENSE` 存在且文本为 MIT；`README.md` 含许可声明 | MIT 文本 + `laazua`（2026） |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -261,6 +265,11 @@
 
 > 其余可配置面（CIDR、端口、路径、镜像仓库、CNI 参数）一律变量化并给默认值（见 `repo-conventions.md` §3）。
 
+**D5 · 许可证**
+- 决策：开源 **MIT License**；文件 `LICENSE`（标准 MIT 文本，版权 `laazua`（2026）。
+- 假设：后续新增第三方依赖/代码须为 MIT/Apache-2.0 兼容许可，不引入 AGPL/GPLv3-only 等重许可。
+- 理由：满足用户本次补充需求，且对内部/小团队部署工具的再分发友好。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -286,3 +295,4 @@
 | 任意发行版 | G3 / C2 / R2 |
 | harness 系统 | G13（已满足，非本 roadmap 范围） |
 | 执行身份：普通用户 + 免密 sudo（用户补充，v1.14） | C15 / A17 / D4 / T020 |
+| 开源协议 MIT（用户补充，v1.15） | D5 / A18 / T021 |

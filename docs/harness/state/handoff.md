@@ -9,6 +9,20 @@
 
 ---
 
+## [2026-11-27] Planner · plan v1.15：新增 **T021 开源协议 MIT**
+
+- 用户补充（本轮 `$ARGUMENTS`）：给当前项目添加开源协议 **MIT**。
+- plan：**v1.15**（spec：`D5` / `A18`；roadmap：`v1.15` + **T021 todo** / QAgate normal；验收 **A18**）。
+- 决策 **D5**：MIT，版权归属 `laazua`（2026）；新增依赖/代码须 MIT/Apache-2.0 兼容。
+- T020（执行身份：普通用户 + 免密 sudo，spec v1.14 / roadmap v1.14，T001–T019 done）保留在承载；T020 r1 修复完成
+  → ready_for_eval，待 **r2 eval**（Generator/D/E 交接记录在上方两条条目）。
+- 本轮 plan 结论：T020 代码层无需改造（5 play 均 play 级 `become: true`，无 `/root`，无显式 sudo/su）；本次补充缺口由
+  **T021** 承接。state：`phase: BUILDING` / `active_task: T021` / `contract_status: none` / `eval_round: 0` /
+  `next_action: "build T021"` / `planned_tasks: 21` / `critical_path` 追加 T020/T021 / `defaults.license: MIT`。
+- T021 待办：新增 `LICENSE`（MIT，版权 `laazua`（2026））+ 根 `README.md` 许可声明；验收 A18；lint + `test-e2e-full` 不回退。
+
+---
+
 ## [2026-11-27] Generator · **T020 r1 修复完成 → ready_for_eval（r2）**
 
 - 修复内容（[test_t020.sh](file:///opt/codes/k8s/tests/t020/test_t020.sh)）：

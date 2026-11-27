@@ -2,16 +2,16 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING       # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 增量：T020（T001–T019 保持 done）
-active_task: T020       # 执行身份：普通用户 + 免密 sudo
-contract_status: ready_for_eval
-eval_round: 1           # r1 FAIL → 已修复 D1/D2/D3，待 r2 eval
-next_action: "eval T020 (r2)"
+phase: BUILDING         # INIT | PLANNING | BUILDING | EVALUATING | DONE —— 增量：T020（执行身份）+T021（MIT）
+active_task: T021       # 开源协议 MIT（T020 执行身份保留承载）
+contract_status: none   # T021 尚未建契约
+eval_round: 0           # T021 未进入 eval
+next_action: "build T021"
 
 # 计划摘要（planner 写）
-planned_tasks: 20
+planned_tasks: 21
 done_tasks: 19
-critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020]
+critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
 defaults:
@@ -30,249 +30,20 @@ defaults:
   static_gate: "ansible-playbook --syntax-check + yamllint（ansible-lint 不可得；可安装时须恢复）"
   harness_scope_note: "README 的 harness 章节已由 AGENTS.md + docs/harness/ 交付，不在本 roadmap 范围"
   exec_user_model: "普通用户免密 SSH + 免密 sudo（ansible_user=<user>，play 级 become: true → root）；不 root 直连、不硬编码 /root、不显式 sudo/su；delegate_to 任务继承 become（控制端亦需 sudo）"
+  license: "MIT（版权 laazua 2026）"
 
-blockers: []          # 无阻塞；T001–T019 全部 accepted
+blockers: []          # 无阻塞；T001–T019 accepted，T020/T021 在承载中
 notes: |
-  **T020 r1 缺陷修复完成 → ready_for_eval（2026-11-27，Generator）**：
-  - 修复 D1（mock `sudo` 真实触发非零退出 `rc=2` 与错误提示）、D2（`stat -c '%U'` 校验落盘属主 `root`）、D3（`site.yml` 子 play 校验）。
-  - 复跑 `tests/t020/test_t020.sh`：**`PASS=24 / FAIL=0 / SKIP=0`**（`changed=4` → `changed=0`，`make lint` rc=0）。
-  **T020 r1 = FAIL（2026-11-27，Evaluator）**：测试质量 = 2（低于阈值 4），报告 `reports/T020-r1.md`：
-  - D1 BLOCKER：A8 负例因本机 NOPASSWD sudo 实际 `RC=0` 成功，且 `grep -qiE "become"` 命中了 PLAY 标题导致恒真假绿。
-  - D2 MAJOR：A6 未校验 `$SB` 下落盘文件 `stat -c '%U' == root`（去掉 `become: true` 仍 PASS）。
-  **T020（执行身份：普通用户 + 免密 sudo）build 完成 → ready_for_eval（2026-11-27）**：
-  - 交付：`inventory/hosts.example` 非 root 示例与 NOPASSWD 注释、`docs/usage.md`「执行身份（ansible_user 与 become）」
-    章节（含 `delegate_to` 继承 become 说明）、`tests/t020/test_t020.sh`（20 断言）、`Makefile` `test-t020`（并挂入 `make test`）。
-  - TDD：红（`--static-only` 8/6）→ 绿（全量 **20/0/0**，rc=0）：A6 首跑 `changed=4`、A7 二跑 `changed=0`、
-    A8 负例命中提示、A9 `make lint` rc=0、A10 骨架 `27/0`。
-  **增量计划（2026-11-26，Planner）**：用户补充「以普通用户 zhangsan 免密 SSH + 免密 sudo 运维节点」，
-  新增 **T020**（spec v1.14：C15 / A17 / D4）。T001–T019 保持 accepted，不重置。
-  - 现状核查（代码层无需改造）：`playbooks/{control-plane,node,add-node,taints,upgrade}.yml` 均 play 级
-    `become: true`；`grep` 无 `/root` 硬编码、无显式 `sudo`/`su`、无 `ansible_user_id` 分支。
-  - 待补：`inventory/hosts.example` 非 root 示例、`docs/usage.md` 的 `ansible_user`/`ansible_become_*`
-    与「`delegate_to: localhost` 继承 become → 控制端也需 sudo」说明、静态守卫、一次真实 become 实测。
-  - 结论（答复用户）：**可以**——inventory 配 `ansible_user=zhangsan`（+ 可选 `ansible_become_method=sudo`）
-    即可对全部 role 操作，前提是该用户 `NOPASSWD` sudo 且控制端也有 sudo。
-  **项目完成（2026-11-25）**：T016 r1 = **PASS**，19/19 任务 accepted，`phase: DONE`。：T016 r1 = **PASS**，19/19 任务 accepted，`phase: DONE`。
-  - 独立复跑 `full_flow.sh` **310/0/2 ×2**（12m24s / 12m16s，归一化 **diff 0 行**），静态段 103/0；
-    门禁 `lint` rc=0、`test-e2e` 62/0、`test-taints` 175/0、`test-add-node` 277/0/2、`test-upgrade` 307/0/2；
-    牙齿 4 族全红（102/1 ×3、101/2）；`gen_vars_doc.py --check` 886 变量零漂移；宿主零污染。
-  - 报告 `reports/T016-r1.md`（首行注明：主会话代评，Evaluator 子代理免费额度受限）。
-  - 环境性发现（非产品缺陷）：`tests/e2e/full_flow.sh` 并发不安全——两实例共用固定端口且 F 段按进程名
-    清理，互杀 etcd/apiserver 产生一次 224/86 假红；独占重跑即 310/0/2。建议后续加 `flock` 或文档声明。
-  - 遗留非阻塞（已逐条在契约 §9 / 报告 §8 交代）：全量 `make test` 未跑；T018 D1 负例、T019 D2/D3、
-    T012 D8 未做；`repo-conventions.md` §8 docker 与 README 生命周期 `ansible-lint` 描述过时；`make smoke` 空跑。
-  **T016（端到端验收与使用文档）build 完成 → ready_for_eval（2026-11-24）**：  **T016（端到端验收与使用文档）build 完成 → ready_for_eval（2026-11-24）**：
-  - `make test-e2e-full` **309/0/2 ×2**（rc=0 ×2，约 13m16s / 12m34s；归一化沙箱路径/磁盘余量/
-    kill PID 后 **diff = 0 行**）；断言总数 311（SKIP=2 单列不计 PASS）；首跑 282/12/2 → 修复后 309/0/2。
-  - 3 处修复：①node1 沙箱补真实 `kube-proxy`（worker 升级组件清单含它；装配显式
-    `kube_proxy_cluster_cidr=$POD_CIDR`，因 e2e inventory 无 `k8s_pod_cidr`）；②`snapshot_problems`
-    放行空 `ports`；③Cilium 断言改按 `cilium_manifest_path`。另加 `tail_log` 失败现场打印。
-  - 门禁：`make lint` rc=0；`test-e2e` **62/0**；`test-taints` **175/0**；`test-add-node` **277/0/2**；
-    `test-upgrade` **307/0/2**。中途修了 2 个**测试自身**缺陷（add-node 的 `in argv` 列表成员判定、
-    upgrade 的 `$1` 被外层展开），产品代码零改动；全量 `make test` 未跑（成本，契约 §9.3 声明）。
-  - 执行者：**主会话代做**（`harness-generator` 子代理两次 `Free usage limit reached`），契约 §8.1 已注明。
-  **T016（端到端验收与使用文档）build 进行中（2026-11-23）**：
-  - 生成者交付已提交 `1ea6f55`：`tests/e2e/full_flow.sh`（1296 行，含 `--static-only`/`--keep-sandbox`）、
-    `full_inventory.ini`、`sandbox_*.yml`、Makefile `test-e2e-full`、`docs/usage.md`、`docs/variables.md`
-    （`scripts/gen_vars_doc.py --check` 防漂移）、根 README「部署快速开始」、`playbooks/control-plane.yml`
-    与 `node.yml` 改为真实 role 编排。契约 `contracts/T016.md` 仍为 `proposed`。
-  - 静态段（修 3 处后）：`bash tests/e2e/full_flow.sh --static-only` = **PASS=100 / FAIL=0 / rc=0**。
-    未提交的工作区改动（保留）：`docs/usage.md` 变量表链接改字面量、`full_flow.sh` 代码块计数改 awk +
-    宿主写保护只判写入动词/重定向。
-  - 全流程首跑：**PASS=282 / FAIL=12 / SKIP=2**（rc=2，沙箱已清理，日志丢失）。12 条失败已定位为：
-    ①**根因（9 条）**：node1 沙箱从未安装 `kube-proxy`，而 worker 升级组件清单 = `kubelet,kube-proxy`
-    → `upgrade:backup` 备份第二项时中止（证据：备份内有 `bin/kubelet`、升级后 kubelet 仍 1.31.0、
-    二次运行 changed=3 = 备份目录/MANIFEST/SHA256SUMS）；1 分钟定向复现（最小 node1 沙箱 + 真实
-    `playbooks/upgrade.yml --limit node1`）证明补 `kube-proxy` 后 rc=0、二次 changed=0。
-    ②`snapshot_problems` 把 `ports=` 空串判无效（3 条：快照重试失败/逐键有载荷/复采）；
-    ③Cilium 断言在 `$SB/etc/cilium` 找清单，真实路径 `$SB/etc/kubernetes/cilium/cilium.yaml`（1 条）。
-  - 待办：3 处修复 + `make test-e2e-full` 双跑（归一化 diff=0）+ `make lint` + 四套件各一次 +
-    契约 §8/§9（含 T017 D1–D5、T018 D1、T019 D1、T012 D5–D9 逐条）→ `ready_for_eval` → eval r1。
-  **T019（upgrade 测试假绿/一致性加固）r1 = PASS（accepted）**，被测 `2fd098a`（评估 `2026-11-21`，
-  报告 `docs/harness/state/reports/T019-r1.md`；由主会话代评，Evaluator 子代理免费额度受限）：
-  - 六项：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 5 / 安全 5；完整度 4。
-  - 独立复现：`make test-upgrade` **305/0/2** ×2（各约 11.5 分钟，归一化 diff **0 行**）；
-    牙齿 5 变异家族全红（E7/E8 空 bin、去 `upgrade_needed`、`task_status` 回退 grep、跳过 etcd restore、
-    任务名回 `item`）；`make lint` rc=0；宿主零污染。
-  - D1 MAJOR 关闭（E7/E8 真实执行）；D2–D8 全修。遗留 MINOR：`task_status` 依赖 default callback
-    （D1）、D5 负例仅在 fake 备份根（D2）、全量未跑（D3）→ 记 **T016 顺手修**。
-  **T019（T015 测试假绿/一致性加固）build 完成 → ready_for_eval（2026-11-20）**：
-  - D1 MAJOR：E7/E8 的 `upgrade_bin_dir` 改放**真实 1.31.0 旧二进制** → backup 通过、制品
-    sha256/版本断言真实执行（关键字 `did not match` / `制品版本不符` + 官方 sha + `upgrade:binaries`
-    任务行）；并修 E8 的 `-e upgrade_known_sha256` 注入格式（原先被当字符串 → 「sha 未固定」假绿）。
-  - D2 回滚证据按 TASK 块结果行判定（`task_changed`，skipping 不算）+ 2 条合成日志自检；
-    D3 两处恒真断言删除/加实载荷（`sandbox_prefixed`、kubepods loaded 集合）；D4 E8 前置改「假 sha ≠ 官方 sha」；
-    D5 裁剪加 `upgrade_needed`（负例 retention=1 不裁剪 + 正例 retention=2 仍裁剪）；
-    D6 `item` 告警 4 处任务名（backup×2 + rollback×2）；D7 多成员覆盖项写入两份 README/defaults/T015 §5；
-    D8 PKI/kubeconfig 哈希标注「辅助」，主证据=bin 哈希 + `/version` + ConfigMap 消失。
-  - TDD：红 **289/10/2**（301）→ 绿 **305/0/2**（307）×2（归一化后 diff 0 行）；断言 270 → 307。
-  - 门禁：`make lint` rc=0；`test-control-plane` 269/0；`test-node` 291/0；全量 `make test` 未跑（成本）。
-  **T018（add-node 零影响/证书幂等加固）r1 = PASS（accepted）**，被测 `5f50d13`（评估 `2026-11-20`，
-  报告 `docs/harness/state/reports/T018-r1.md`；由主会话代评，Evaluator 子代理免费额度受限）：
-  - 六项：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 5 / 安全 5；完整度 4。
-  - 独立复现：`make test-add-node` **276/0/2** ×2（第二跑 917s，归一化 diff 4 行仅缓存目录名）；
-    牙齿 4 变异家族全红；`make lint` rc=0；宿主零污染。
-  - D1/D2 MAJOR 关闭；D3–D8 全修。遗留 MINOR：D6 静态断言仅校验文本（无牙齿）、自愈后需重启
-    kubelet（文档化）、全量未跑 → 记 **T016 顺手修**。
-  **T018（T014 零影响/证书幂等加固）build 完成 → ready_for_eval（2026-11-19）**：
-  - D1/D2 MAJOR：快照逐键载荷守卫（空值/__ERROR__/__EMPTY__/缺键 → 显式 FAIL + 打印键名，另有注入负例）；
-    证书幂等改内容级（`node2.state` 记 CA/证书/私钥 sha256 + 链验证 + CN/O + checkend）：
-    leaf 篡改 → 自愈重签，再跑 changed=0；节点 CA 被替换 → rc≠0 显式失败且不覆盖。
-  - D3–D8 全部成立并关闭（D3 断言指向 `$SB/nonmember`；D4 两次 --check 覆盖 cert/verify 读路径；
-    D5 unit 哈希纳入符号链接 + 非空流基线；D6 Ready/reason 载荷断言 + verify 未注册负例；
-    D7 kubepods_loaded 比较；D8 恒真断言改为「文件数>0 ∧ 哈希非空」）。
-  - TDD 红 **263/13/2**（12 直击 + 1 级联）→ 绿 **276/0/2** ×2（归一化 diff 0 行）；计数 231→276。
-  - 门禁：`make lint` rc=0；`make test-e2e` 59/0；`make test-node` 291/0；全量 `make test` 未跑（成本）。
-  **T017（e2e real 模式健壮性）r1 = PASS（accepted）**，被测 `cc300b6`（评估 `2026-11-19`，
-  报告 `docs/harness/state/reports/T017-r1.md`）：
-  - 六项：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 4 / 安全 5；完整度 4。
-  - 独立复现：`make test-e2e` **59/0** ×2（328s/327s，内层 sandbox 30/0/3）；
-    自建 stub 五态 + 4 组缺值负例按预期；牙齿 5/5 全红。
-  - 契约 31 → **59** 条；全量预期 **16 套件 / 2501 断言**（未实跑，以 lint + taints + add-node 替代）。
-  - D1–D5 全 MINOR（sandbox 两处 kubectl 无 `--request-timeout`；`PASS>=15` 未固化 30；
-    `k8s_service_cidr` fallback 死键；kubectl 不可执行误报「API 不可达」；无 RESULT 仅断言 `--mode`）
-    记为 **T016 顺手修**，不新立任务。
-  **T017（e2e real 模式健壮性）build 完成 → ready_for_eval（2026-11-19）**：
-  - 修复 T012 r1 的 D1/D2/D3 + D4/D5/D6/D9（+D7 的 slice 清理粒度）：
-    缺值一律 rc=2；real 模式 API 不可达/查询 rc≠0/节点或 Pod 空集 → FAIL；
-    `--image` Job 创建被拒 → FAIL（带 API stderr 摘要）；`RESULT` 移到 cleanup 之后，
-    cleanup 失败逐条 `FAIL 清理失败: ...` 并计入 RESULT；`--static-only --mode real` 不再要求 kubeconfig；
-    Service ClusterIP 与 CoreDNS 版本改从 role defaults 读取（`E2E_SERVICE_IP`/`E2E_COREDNS_VERSION` 可覆盖并校验）。
-  - TDD 红：契约套件 **43 PASS / 15 FAIL**（58 条）→ 绿 **59/0** ×2（内层 sandbox 仍 30/0/3）。
-  - stub `kubectl` 负例三态（unreachable / empty-nodes / job-forbidden）；cleanup 失败用
-    `sudo` 故障注入动态验证（rc≠0 + fail≥1 + 目录仍在）。
-  - 门禁：`make lint` rc=0；`test-taints` 175/0；`test-add-node` 231/0/2；全量 `make test` 未重跑（成本）。
-  **T015（版本升级与回滚）r1 = PASS（accepted）**，被测 `99af962`（评估 `2026-11-19`，
-  报告 `docs/harness/state/reports/T015-r1.md`）：
-  - 六项：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 5 / 安全 5；完整度 4。
-  - 独立复现：`make test-upgrade` **268/0/2** ×2（612s/607s，逐条 diff 0 行）；
-    全量 15 套件 = **2473/0**（4899s，评估未独立重跑）。
-  - 牙齿 4 红：移 role / 备份跳 PKI / 回滚不 restore（ConfigMap 仍在）/ 幂等恒真。
-  - 遗留 **D1 MAJOR**（E7/E8 的 `upgrade_bin_dir` 指向空 fake-bin，backup 先失败，sha/版本断言未执行）
-    + D2–D8 MINOR → 新增 **T019** 在 T016 前关闭。
-  **T015（版本升级与回滚）build 完成 → ready_for_eval（2026-11-18）**：
-  - 交付 `roles/upgrade`（validate/backup/binaries/component/verify/rollback_validate/rollback，
-    upgrade 与 rollback 同 role 由 `upgrade_action` 分派）+ 真实入口 `playbooks/upgrade.yml`
-    （两 play：`hosts: k8s_master` / `hosts: k8s_node`，各 `serial: 1`，tags 全接线）+
-    `tests/upgrade` **268 断言**（SKIP=2 单列）+ Makefile `test-upgrade` 并挂入 `make test`。
-  - 门禁：`make test-upgrade` **268/0/2** ×2（613s/612s，逐条 diff 仅 PID 4 行）；
-    `make lint` rc=0；全量 `make test` rc=0 / 4899s，15 套件 = **2473 PASS / 0 FAIL**。
-  - 红（role/入口缺席）：123/144/2 → 修正测试自举后 161/105/2；首绿前修复 5 组缺陷
-    （制品探针不可执行 + kubectl `version --client`、备份 label/`find` 模板、etcd restore
-    `--initial-cluster`+`--initial-advertise-peer-urls`、测试 `-e` JSON 与版本刷新等待、
-    沙箱 nodeIP 非 loopback）见契约 §8.1。
-  - 受限：单宿主单节点、无 CNI/镜像、无 systemd 启停、etcd 单成员、未做系统化变异、
-    `upgrade_manage_service=true` 未验证 → 契约 §5/§9。
-  - 门禁首次跑因宿主 `/` 仅剩 1.8G 级联出 22 条假 FAIL（非代码缺陷）；已加磁盘前置守卫（≥6G）。
-  **T014（加节点流程）r1 = PASS（accepted）**，被测 `91c7a61`（评估 `2026-11-17`，
-  报告 `docs/harness/state/reports/T014-r1.md`）：
-  - 六项：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 5 / 安全 5；完整度 4。
-  - 独立复现：`make test-add-node` **231/0/2** ×2（649s/648s，逐条 diff 0 行）；
-    全量 14 套件 = **2205/0**（4284s，评估未独立重跑）。
-  - 牙齿 4 红：移 role / 触碰 node1 配置 / 重建 CA / 恒 `changed_when`。
-  - 遗留 **D1/D2 MAJOR**（零影响快照空值不显式 FAIL；证书幂等仅文件存在短路）→ 新增 **T018**
-    在 T016 前关闭；D3–D8 MINOR 并入 T018。
-  **T014（加节点流程）build 完成 → ready_for_eval（2026-11-16）**：
-  - 交付 `roles/add-node`（validate/cert/verify，只签本节点 kubelet 证书、
-    `pki_ca_rebuilt: {kubernetes: false}` 绝不重建 CA）+ 真实入口 `playbooks/add-node.yml`
-    （`hosts: k8s_node`、`serial: 1`、tags，顺序 validate→cert→containerd→kubelet→verify）+
-    `tests/add-node` **231 断言**（SKIP=2 单列）+ Makefile `test-add-node` 并挂入 `make test`。
-  - 红：role 未实现时 **138 PASS / 93 FAIL**；绿：`make test-add-node` **231/0/2**
-    ×2（645s/651s，逐条 diff 仅沙箱临时目录名 2 行不同）。
-  - 全量 `make test` **rc=0 / 4284s**，14 套件 = **2205 PASS / 0 FAIL**；`make lint` rc=0。
-  - 沙箱事实：node1/node2 为同宿主双运行时（真实 etcd+apiserver+kubelet），无 systemd、
-    无镜像；受限项与真机复验步骤见契约 §5/§9。
-  - 遗留（非阻塞）：`preissued` 成功路径未端到端、`--check` 不覆盖 containerd/kubelet
-    写任务、未做实现级 mutation campaign → 见契约 §9。
-  **T013（调度约束）r2 = PASS（accepted）**，被测 `2e3ea76`（评估 `2026-11-13`，
-  报告 `docs/harness/state/reports/T013-r2.md`）：
-  - 六项：功能 5 / 幂等 5 / 可配置 4 / 测试 4 / 结构 5 / 安全 5；完整度 4。
-  - 独立复现：`make test-taints` **175/0** ×2（327s，整份日志 diff 0 行）；全量 `make test`
-    生成者实测 rc=0/3693s，13 套件 = **1974/0**（评估未独立重跑）。
-  - r1 FAIL（D1 `--check` rc=2 BLOCKER）→ r2 全部关闭；牙齿 5/5 变红；宿主两次快照一致。
-  - 遗留 MINOR（R2-D1–D4）：A4 只查工作区、`hosts.example` 指向 `hosts.ini`、kubectl 路径说明、
-    role 缺失时哈希断言恒真 → T016 收口。
-  **T013 r2（修复 r1 D1–D7）→ ready_for_eval（2026-11-13）**：
-  - 修复：`--check` rc=0/changed=0（只读 command `check_mode: false`、写任务
-    `not ansible_check_mode`）；新增 `playbooks/taints.yml` 真机入口；A4 改内容哈希 +
-    `git status`；宿主快照内容级 + 重试显式 FAIL；只停本次新建 kubepods slice；
-    kubectl stat/可执行 fail-fast；kubectl 全改 `argv` + 节点列表/字符集校验。
-  - 红（新增 15 条断言）：**160 PASS / 15 FAIL**；绿：`make test-taints` **175/0** ×2
-    （324s/326s，逐条 diff 一致）；全量 `make test` **rc=0 / 3693s**，
-    `27/39/59/100/225/186/269/291/208/229/135/175/31` = **1974 PASS / 0 FAIL**。
-  - 断言总数 144 → 175（只增不减）；`make lint` rc=0。
-  **T013（调度约束）build 完成 → ready_for_eval（2026-11-12）**：
-  - 交付 `roles/taints`（控制面 `NoSchedule` 污点 + 角色标签，先读后写幂等，fail-fast）+
-    `tests/taints` **144 断言**（真实 etcd/apiserver/CM/scheduler/containerd/kubelet，
-    无 toleration 的 3 副本 Deployment 全部绑定 node1、0 个 cp1；牙齿/幂等/宿主零污染）。
-  - 红：role 未实现时 **92 PASS / 52 FAIL**；绿：`make test-taints` **144/0** ×2
-    （逐条 diff 一致，`changed=0`）；全量 `make test` **rc=0 / 3641s**，
-    `27/39/59/100/225/186/269/291/208/229/135/144/31` = **1943 PASS / 0 FAIL**。
-  - 关键修复（仅测试环境）：沙箱 kubelet `--eviction-hard` 磁盘阈值降到 1%（宿主根盘 12.9%
-    触发默认 15% DiskPressure，导致 Pod 被 Evict 无限重建）；断言未弱化。
-  - 受限：Pod 不 Running（无镜像）、cp1 为合成 Node、单 worker、CM 控制器子集（契约 §5/§9）。
-  **T012（e2e 冒烟）r1 = PASS（accepted）**，被测 `37896d8`（评估 `2026-11-12`，
-  报告 `docs/harness/state/reports/T012-r1.md`）：
-  - 六项：功能 4 / 幂等 5 / 可配置 4 / 测试 4 / 结构 4 / 安全 5；完整度 3（加权）。
-  - 独立复现：`make test-e2e` **31/0** ×2（308s/310s，内层 smoke 30/0/3，逐条一致）；
-    宿主 `/etc/kubernetes`、5 端口、进程、`kernel.panic*`、`kubepods` 快照前后一致。
-  - 牙齿 5/5 全红：kubelet 端口冲突 / 移走 `roles/cluster-addons` / 域改 `corp.local` /
-    SKIP→PASS / 坏 playbook。
-  - **D1–D3 由 Planner 提升为 T016 前置**：real 模式空集恒真 PASS、`--image` Job 失败降级 SKIP、
-    参数缺值死循环（rc=124）→ 新增 **T017** 关闭（含 D4/D6/D9）。
-  - 受限：real 成功路径、TDD 红回放、全量 `make test` 重跑（评估只跑了 e2e diff）未验证。
-  **T012（e2e 冒烟）build 完成 → ready_for_eval（2026-11-12）**：
-  - 交付 `tests/e2e/smoke.sh`（`--static-only` / `--mode sandbox` / `--mode real`，
-    逐项 PASS/FAIL/SKIP + RESULT/PASS/FAIL/SKIP 汇总，退出码可用）、
-    `test_smoke_contract.sh`（31 断言）、README；Makefile 新增 `test-e2e`/`smoke-e2e`
-    并挂入 `make test`。
-  - 沙箱真实链路：pki → 单成员 TLS etcd → apiserver → containerd → kubelet（node1 注册，
-    Ready=False/KubeletNotReady 有 reason）→ kubeconfig/RBAC → CoreDNS 解析
-    `kubernetes.default=10.96.0.1`。
-  - 门禁：`make test-e2e` **31/0** ×2（324s/319s，逐条一致）；单跑 smoke **30/0/3 SKIP**；
-    全量 `make test` **rc=0 / 3347s**，`27/39/59/100/225/186/269/291/208/229/135/31`
-    = **1799 PASS / 0 FAIL**（前 11 套件与 1768 基线逐项一致）。
-  - 红：实现前契约套件 6/25；牙齿（静态）移走 `roles/cilium` → rc=1 / `FAIL role 缺失`。
-  - 受限（契约 §5）：系统 Pod Running、kube-dns ClusterIP、跨节点 Pod 均 SKIP（无镜像），
-    真机用 `--mode real`。
-  **T011（cluster-addons）r1 = PASS（accepted）**，被测 `338c3f8`（评估 `2026-11-12`）：
-  功能 5 / 幂等 5 / 可配置 5 / 测试 4 / 结构 5 / 安全 5；完整度 4（加权）。
-  - 代评说明：`harness-evaluator` 子代理报 `Free usage limit reached`，按授权由主会话代评并标注。
-  - 独立复现：`test-cluster-addons` **135/0** ×2（356s/340s，逐条一致）；全量 `make test`
-    rc=0/3010s，`27/39/59/100/225/186/269/291/208/229/135` = **1768 PASS / 0 FAIL**。
-  - 牙齿 4/4（worktree）：①mode 改 0644 → 4 红；②RBAC 加 secrets → 3 红（含动态 can-i）；
-    ③Corefile 域写死 → 4 红（含 D2 反证）；④去掉版本校验 → 2 红。
-  - 宿主零污染：`/etc/kubernetes`、`10.96.0.0/12` 路由、netns、systemd unit 前后一致。
-  - 非阻塞 D1–D4：verify 与配置同源自检、清理断言恒真、B4 仅查一个文件、契约引用未建
-    `real_addons.yml`。报告：`docs/harness/state/reports/T011-r1.md`。
-  **T011（cluster-addons）build 完成 → ready_for_eval（2026-11-11）**：
-  - 交付 `roles/cluster-addons`（kubeconfig 内嵌 CA/leaf、0600 root:root、默认不覆盖 +
-    rotate 开关；kubelet RBAC 最小权限（无 secrets）+ CoreDNS RBAC；CoreDNS
-    Deployment/Service/SA/ConfigMap(Corefile)/RBAC 全变量化离线渲染）+
-    `tests/cluster-addons` **135 断言**（静态/渲染、权限、幂等与不覆盖、9 类 fail-fast、
-    真实 TLS etcd+apiserver 认证与 RBAC 正反例、CoreDNS 官方二进制真实解析、域变量反证、
-    密闭性与宿主零污染）。
-  - 门禁：`make test-cluster-addons` **135/0**（340s/342s，两跑逐条一致）；全量
-    `make test` rc=0 / 3010s，`27/39/59/100/225/186/269/291/208/229/135` = **1768 PASS / 0 FAIL**。
-  - 红证据（移走 role）68 FAIL，如实记为「红证据回放」（本轮限时降级，非严格测试先行）。
-  - 关键取舍（契约 §3.3）：沙箱 apiserver 只开 RBAC（Node authorizer 会隐式放行 secrets/pods，
-    掩盖 RBAC 边界）；`ready` 端口变量化（默认 :8181 不在 metrics 端口）；任务文件改名
-    `kubeconfigs.yml` 规避 `.gitignore` 的 `kubeconfig.*`。
-  - 受限（契约 §5）：CoreDNS Pod/集群内 DNS、kubelet 运行态、生产 RBAC∪Node 权限未验证。
-  **T010（Cilium CNI）r1 = PASS（accepted）**，被测 `eb22fb9`（评估 `2026-11-10`）：
-  六项：功能 5 / 幂等 5 / 可配置 5 / 测试 4 / 结构 4 / 安全 4；完整度 4（加权）。
-  - 交付：`roles/cilium`（离线 Jinja 渲染 multi-doc 清单，vxlan/geneve/native，
-    `kubeProxyReplacement` 默认 false、cluster-id 作 VNI、全参数变量化）+
-    `tests/cilium` **229 断言**（渲染映射 / fail-fast 矩阵 / 幂等 / netns+veth VXLAN 真实数据面 / 宿主零污染）。
-  - 评估独立复现：`test-cilium` **4 次 229/0**（PASS 集逐条一致）；19 例 fail-fast 独立矩阵；
-    独立双 netns VXLAN ICMP/HTTP + VNI/端口反证；牙齿 4/4；`make lint` rc=0；宿主快照一致。
-  - 全量：按成本政策未重跑；核对 `/tmp/opencode/t010_r2_full.log` 为 rc=0/44m41.765s、
-    `27/39/59/100/225/186/269/291/208/229` = **1633 PASS / 0 FAIL**（前 9 套件与 T009 基线逐项一致）。
-    生成者记述的 `1526` 为误加（实际 1633），已按 `reports/T010-r1.md` D1 更正。
-  - 受限（契约 §5）：cilium-agent/Pod 网络/`cilium status`/Node Ready 均**未验证**（无镜像），
-    内核 VXLAN ≠ Cilium BPF 数据面；真机复验步骤已给。真机前需关注 operator leases RBAC /
-    CNI 安装 init container 完整性（报告 D4，非本轮阻塞）。
-  **T009 r2 = PASS（accepted）**，被测 `741464d`：`test-kube-proxy` 5/5 208/0、
-  全量 1404、牙齿 3/3；T008 r1 PASS（1096、291/0、牙齿 5/5）。
-  报告：`docs/harness/state/reports/T010-r1.md`（T009 全文在 `handoff.md` 顶部）。
-updated: "2026-11-27T10:20:00Z"   # ISO8601
+  **增量计划（2026-11-27，Planner）· plan v1.15**：用户补充「添加开源协议 MIT」→ 新增 **T021**
+  （spec v1.15：D5 / A18；roadmap v1.15：T021；QAgate normal；验收 A18）。T020（执行身份：普通用户 +
+  免密 sudo）保留在承载，本次收口。
+  - T020 现态：Generator 已修 D1/D2/D3，`tests/t020/test_t020.sh` **PASS=24 / FAIL=0 / SKIP=0**（changed
+    4→0，`make lint` rc=0）；Evaluator r1 = FAIL（测试质量 2；D1 BLOCKER / D2 MAJOR），契约 → ready_for_eval，
+    **T020 待 r2 eval**（next_action 同）。
+  - 本轮 plan 结论：T020 代码层无需改造（5 个 play 均 `become: true`、无 `/root`、无显式 `sudo`/`su`）；
+    本次补充缺口由 T021 承接，T020 在承载中、待 r2 eval。
+  - T021 待办：`LICENSE`（MIT，版权 `laazua`（2026））+ 根 `README.md` 许可声明；新增依赖/代码须 MIT/Apache-2.0
+    兼容；`make lint` + `test-e2e-full` 不回退（A18，决策 D5）。
+  - 计划任务数 **21**；`phase: BUILDING`；`active_task: T021`；`next_action: "build T021"`；`done_tasks: 19`；
+    `critical_path` 追加 T020/T021；`defaults.exec_user_model` / `defaults.license` 已冻结。
+updated: "2026-11-27T11:40:00Z"   # ISO8601
