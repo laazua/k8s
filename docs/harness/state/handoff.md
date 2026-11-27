@@ -45,6 +45,18 @@
 
 ---
 
+## [2026-11-27] Generator · **T021 build 完成 → ready_for_eval**
+
+- 任务：**T021 开源协议 MIT**（plan v1.15 / spec A18 + D5 / roadmap T021 / state T021）。
+- 交付：断言测试 `tests/t021/test_t021.sh`；`LICENSE`（MIT / `Copyright (c) 2026 laazua`）与
+  `README.md`「## 开源协议」声明（`本 project...`→ `本项目基于 [MIT License](LICENSE) 开源。`）已存在 → 满足验收 A1/A2；
+  无产品代码改动（docs/license 交付）。
+- 自测：t021 test **PASS**（幂等两次）；`make lint` **rc=0**；`tests/e2e/full_flow.sh --static-only` **RESULT=PASS / FAIL=0 / PASS=103**。
+- 遗留：LICENSE/README 内容属既有交付，TDD red 阶段不可造假红；全量沙箱运行时 `make test-e2e-full` 未重跑。
+- 交接：state `contract_status: ready_for_eval` / `phase: EVALUATING` / `next_action: "eval T021"`；roadmap T021 保持 in-progress。
+
+---
+
 ## [2026-11-27] Generator · **T020 r1 修复完成 → ready_for_eval（r2）**
 
 - 修复内容（[test_t020.sh](file:///opt/codes/k8s/tests/t020/test_t020.sh)）：
