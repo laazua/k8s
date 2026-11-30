@@ -5,6 +5,8 @@
 > 改写 T023 验收（标准拓扑不产生/不等待 master Node，taints 仅混合拓扑入口）；新增 **T024 真机 PKI 集群一致性**
 > （三 master CA 同指纹 + node 凭据分发 + `make deploy` rc=0）；C18/A20/D7；任务数 **24**；
 > state `phase: BUILDING` / `active_task: T023` / `next_action: "build T023 (r3)"`。
+> 状态更新（2026-11-30）：**T023 r3 = PASS → done**（报告 `reports/T023-r3.md`；28/0/0 ×2、牙齿真实注入判红、两次独立真机 deploy 无 kubelet 证书/等待 Node 失败）；
+> 当前推进 **T024 真机 PKI 集群一致性**；done_tasks 23 / planned 24。
 > v1.17 变更：用户要求优化实测 bug（`make deploy` 在 master 缺 kubelet 证书 → rc=2）→ 新增 **T023 控制面组件归属收口**：
 > `control-plane` play 不含 `kubelet`，kubelet/kube-proxy 只在 `node` play；C17/A19/D6；QAgate normal；依赖 T022；任务数 **23**；
 > state `phase: BUILDING` / `active_task: T023` / `next_action: "build T023"`。
@@ -61,7 +63,7 @@
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T023 | todo | 控制面组件归属收口（master 彻底非 Node） | `playbooks/control-plane.yml`, `playbooks/site.yml`, `tests/t023/`, `docs/usage.md` | `control-plane` play 不含 `kubelet`/`kube-proxy` 且不等待 master Node（taints 不在该 play 编排或对标准拓扑 no-op）；master 上 kubelet 非 active；`kubectl get nodes` 不含 master；真机 deploy 日志不再出现 kubelet 证书/等待 Node 失败（剩余失败只能归因 T024 PKI/API）[C17/A13/A19] | T022, T016 | 静态断言（含牙齿）+ 真机 deploy 日志 | normal |
+| T023 | done | 控制面组件归属收口（master 彻底非 Node） | `playbooks/control-plane.yml`, `playbooks/site.yml`, `tests/t023/`, `docs/usage.md` | `control-plane` play 不含 `kubelet`/`kube-proxy` 且不等待 master Node（taints 不在该 play 编排或对标准拓扑 no-op）；master 上 kubelet 非 active；`kubectl get nodes` 不含 master；真机 deploy 日志不再出现 kubelet 证书/等待 Node 失败（剩余失败只能归因 T024 PKI/API）[C17/A13/A19] | T022, T016 | 静态断言（含牙齿）+ 真机 deploy 日志 | normal |
 | T024 | todo | 真机 PKI 集群一致性（共享 CA + node 凭据分发） | `roles/pki/`, `roles/kubelet/`, `playbooks/`, `tests/t024/` | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node kubelet 凭据由控制面分发、kubelet active、Node Ready；`make deploy INVENTORY=inventory/hosts.ini` rc=0 且二次执行不回退 [C18/A20] | T023 | 真机 deploy rc=0 + 指纹/etcd/Node 断言 | normal |
 
 ## 依赖与并行

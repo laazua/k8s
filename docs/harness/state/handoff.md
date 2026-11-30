@@ -9,6 +9,46 @@
 
 ---
 
+## [2026-11-30] Evaluator（主会话）· **T023 r3 = PASS → accepted，转 T024**
+
+- 独立复现：`tests/t023` 28/0/0 ×2；`make lint`/`skeleton` 27/0/`full_flow --static-only` 105/0/`make syntax` 全 rc=0；
+  牙齿：真实注入 `- role: taints` 与「等待控制面 Node」任务均判红（rc=1），恢复后 28/0/0 且 `cmp` 校验一致。
+- **独立真机复跑** `make deploy INVENTORY=inventory/hosts.ini` rc=2：日志 taints / 等待 Node / kubelet 证书缺失 /
+  leaf 缺失 / bad certificate **全 0 处**；三 master kubelet inactive/not-found。唯一失败为 control-plane post_tasks
+  `kubectl apply` 的 API VIP `10.0.0.100:6443` i/o timeout（PLAY RECAP master-01 ok=444 changed=0 failed=1；master-02/03 failed=0），
+  **按 v1.18 A19 新口径归 T024**，不构成 T023 阻塞。
+- 受限 MINOR：`kubectl get nodes` 不含 master 的真机读回须待 T024 修复 API 后复验。
+- 报告 `reports/T023-r3.md`；state `BUILDING` / `active_task: T024` / `contract_status: none` / `eval_round: 3` /
+  `next_action: "build T024"` / `done_tasks: 23`；roadmap T023 → done。
+- **下一步 T024**：收口三 master 共享 CA + node kubelet 凭据分发，目标真机 `make deploy` rc=0、etcd 3 成员健康、node Ready。
+
+---
+
+## [2026-11-30] Generator · **T023 r3：master 彻底非 Node，control-plane 不再编排 taints，交 Evaluator r3**
+
+- **本次做了什么（r3）**：按 spec v1.18 用户决策 B，先给 `tests/t023/test_t023.sh` 加 A11–A14（先红 23 PASS / 5 FAIL /
+  rc=1，`/tmp/opencode/t023_r3_red.log`），再最小实现：
+  ① `playbooks/control-plane.yml` roles 移除 `- role: taints`；② 新增 pre_tasks：`service_facts` + 仅当
+  `'kubelet.service' in ansible_facts.services` 且主机不在 `[k8s_node]` 时对 kubelet `stopped`/`enabled:false`
+  （不安装/不启动）；③ 保留 r2 的 `cluster_addons_kubelet_enabled: false`；④ `playbooks/taints.yml` 原样保留为
+  显式混合拓扑入口；⑤ `tests/e2e/full_flow.sh` 仅校准 control-plane 角色静态断言（taints 改反向断言 + taints.yml
+  保留断言 + 无等待 Node 断言，sandbox 对比去掉 taints 要求）；⑥ `docs/usage.md`「调度约束」改为 B 语义。
+  **未**动 `roles/taints`、`tests/taints`、`roles/pki`、`roles/etcd`，未给 master 签 kubelet 证书。
+- **改了哪些文件**：`playbooks/control-plane.yml`、`tests/t023/test_t023.sh`、`tests/e2e/full_flow.sh`、
+  `docs/usage.md`、`contracts/T023.md`、本 handoff、`state.yaml`（未改 defaults，`docs/variables.md` 无需重生成）。
+- **怎么验证（给下一位）**：`bash tests/t023/test_t023.sh`（连跑两次）→ 28/0/0；`make lint` rc=0；
+  `tests/skeleton/test_skeleton.sh` rc=0（27/0）；`bash tests/e2e/full_flow.sh --static-only` → 105/0/0；
+  `python3 scripts/gen_vars_doc.py --check` rc=0；`make syntax INVENTORY=inventory/hosts.ini` rc=0；
+  真机 `make deploy INVENTORY=inventory/hosts.ini`（`/tmp/opencode/t023_r3_deploy.log`）。
+- **真机结果（rc=2，符合 T023 通过标准）**：control-plane roles 段全部通过；日志 **0 处** taints/「等待控制面 Node」/
+  `bad certificate`；三 master kubelet `inactive`/`not-found`、无 unit；唯一失败是 post_tasks `kubectl apply`
+  的 API VIP `10.0.0.100:6443` i/o timeout → **归因 T024（PKI/etcd/API）**。PLAY RECAP：master-01 ok=444 changed=0
+  failed=1 skipped=118；master-02/03 failed=0。
+- **遗留 / 风险**：`kubectl get nodes` 不含 master 的真机读回需待 T024 修复 API 后复验；本任务不负责 PKI。
+- **下一步**：`state.yaml.next_action: "eval T023 (r3)"`（`contract_status: ready_for_eval` / `phase: EVALUATING`）。
+
+---
+
 ## [2026-11-30] Planner · **plan v1.18：用户决策 B（master 彻底非 Node）+ 新增 T024 PKI 集群一致性**
 
 - **决策（用户）**：方案 B —— master 彻底非 Node；master 只装控制面必要组件，node 只装 node 必要组件。
