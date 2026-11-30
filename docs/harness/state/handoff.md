@@ -9,6 +9,23 @@
 
 ---
 
+## [2026-11-30] 运维操作（主会话）· **真机 4 节点 k8s 组件已全量清理（用户要求，准备手动重装）**
+
+- 用户指令：登录集群节点，把安装的 k8s 相关组件清理掉，随后手动重新安装。
+- 清理范围（4 台：3 master + 1 node）：①停服并 disable：kubelet/kube-proxy/kube-apiserver/kube-controller-manager/
+  kube-scheduler/etcd/keepalived/haproxy/containerd；②删除 systemd unit 并 daemon-reload；
+  ③删除 `/usr/local/bin|sbin` 下 k8s 二进制（kubectl/etcd*/kube-*/crictl/ctr/containerd*/cilium*/hubble 等）；
+  ④删除配置/数据目录：`/etc/kubernetes`、`/etc/etcd`、`/etc/containerd`、`/etc/keepalived`、`/etc/haproxy`、
+  `/etc/cni`、`/var/lib/{etcd,kubelet,containerd,haproxy,kube-proxy}`、`/opt/cni`、`/var/log/{kubernetes,pods,containers}`、
+  SELinux CIL 规则；⑤清理 VIP `10.0.0.100`、kube-proxy 的 KUBE-* iptables 链、CNI/veth 接口、kubelet pod tmpfs 挂载、
+  k8s 相关 sysctl/modules-load 配置文件。
+- **未做备份**（用户要求直接清理）；etcd 数据与证书已不可恢复。仓库未做任何改动（`git status` 干净）。
+- 最终核验（4 台一致）：`ACTIVE_SVC=[none] BINS=0 DIRS=[none] VIP=0 KUBE_IPT=0 CNI_IF=0 KUBELET_MOUNTS=0`。
+- **下次会话注意**：真机已回到未安装状态，如需验证须先重新 `make deploy`（环境前置如 proxy/CNI 镜像/firewall 仍需按
+  T024 L1 手工准备）；state 保持 DONE（25/25），本条仅为环境变更记录。
+
+---
+
 ## [2026-11-30] Evaluator（主会话）· **T025 r1 = PASS → 项目 DONE（25/25）**
 
 - 独立复现：`tests/t025` 22/0/0 ×2；t023 28/0/0、t024 29/0/0；lint/skeleton 27/0/full_flow 105/0/syntax/varsdoc 全 rc=0。

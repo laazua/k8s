@@ -34,6 +34,9 @@ defaults:
 
 blockers: []          # 无阻塞；遗留 L1–L3 见 handoff
 notes: |
+  **运维操作（2026-11-30）**：按用户要求已清理真机 4 节点全部 k8s 组件（服务/二进制/配置/数据/VIP/
+  iptables/CNI 接口/kubelet 挂载），未备份、不可恢复；仓库未改、state 保持 DONE 25/25。
+  下次真机验证须先重新 `make deploy`（环境前置见 T024 L1）。
   **项目 DONE（2026-11-30）：25/25 accepted**。T025 r1 = PASS（主会话独立复现）：tests/t025 22/0/0 ×2、
   t023 28/0/0、t024 29/0/0、全门禁绿；牙齿双向判红；三 master containerd inactive/disabled、kubelet inactive；
   node containerd/kubelet active、Node Ready；独立真机 `make deploy` rc=0 且四主机 changed=0 failed=0。
