@@ -1,0 +1,106 @@
+---
+# =============================================================================
+# pki:cluster:target — 单个目标主机的收敛（由 cluster.yml 以 loop 调用）
+#   pki_target_scope=master → 同步 pki_expected_paths 全部文件
+#   pki_target_scope=node   → 只同步 kubernetes-ca + 本节点 kubelet cert/key
+#   任何 CA 指纹不一致（含文件缺失）都视为需要收敛；一致时零写入。
+# =============================================================================
+
+- name: "pki:cluster:{{ pki_target_host }} | 计算需同步的文件清单"
+  ansible.builtin.set_fact:
+    pki_sync_paths: >-
+      {{ pki_expected_paths if pki_target_scope == 'master'
+         else ([pki_cas['kubernetes'].cert]
+               + (pki_kubelet_cert_items
+                  | selectattr('name', 'equalto', 'kubelet/' ~ pki_target_host)
+                  | map(attribute='cert') | list)
+               + (pki_kubelet_cert_items
+                  | selectattr('name', 'equalto', 'kubelet/' ~ pki_target_host)
+                  | map(attribute='key') | list)) }}
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 读取权威机各产物 sha256"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  loop: "{{ pki_sync_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: pki_authority_path_stats
+  changed_when: false
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 读取目标机各产物 sha256"
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    checksum_algorithm: sha256
+  delegate_to: "{{ pki_target_host }}"
+  loop: "{{ pki_sync_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: pki_target_path_stats
+  changed_when: false
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 按内容判定是否需要收敛"
+  ansible.builtin.set_fact:
+    pki_target_needs_sync: >-
+      {{ (pki_authority_path_stats.results | map(attribute='stat.checksum') | map('default', '') | list)
+         != (pki_target_path_stats.results | map(attribute='stat.checksum') | map('default', '') | list) }}
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 收敛前备份"
+  ansible.builtin.include_tasks: cluster_backup.yml
+  when: pki_target_needs_sync | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 确保目标机 PKI 目录存在"
+  ansible.builtin.file:
+    path: "{{ item | dirname }}"
+    state: directory
+    mode: "{{ pki_dir_mode }}"
+    owner: "{{ pki_file_owner }}"
+    group: "{{ pki_file_group }}"
+  delegate_to: "{{ pki_target_host }}"
+  loop: "{{ pki_sync_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  when: pki_target_needs_sync | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 按内容分发 {{ pki_sync_paths | length }} 个 PKI 产物"
+  ansible.builtin.copy:
+    content: "{{ pki_cluster_blob_map[item] | b64decode }}"
+    dest: "{{ item }}"
+    mode: "{{ pki_key_mode if (item | regex_search('\\.key$')) else pki_cert_mode }}"
+    owner: "{{ pki_file_owner }}"
+    group: "{{ pki_file_group }}"
+  delegate_to: "{{ pki_target_host }}"
+  loop: "{{ pki_sync_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  when: pki_target_needs_sync | bool
+  no_log: true
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kube-apiserver（master 证书已变）"
+  ansible.builtin.systemd:
+    name: kube-apiserver
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kubelet（node 凭据已变）"
+  ansible.builtin.systemd:
+    name: kubelet
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'node'
+  tags: ["pki", "pki:cluster"]

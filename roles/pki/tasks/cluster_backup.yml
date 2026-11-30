@@ -1,0 +1,100 @@
+---
+# =============================================================================
+# pki:cluster:backup — 收敛前的目标机备份（仅在 CA/leaf 不一致时执行）
+#   creates 保证同一时间戳的备份不会重复创建；回滚见 contracts/T024.md §7。
+#   etcd 数据目录被运行中进程持续写入，tar 可能因 WAL 变化返回 rc=1，
+#   此时归档仍完整可用 → 以「文件存在且非空」为判定，而非 tar 返回码。
+# =============================================================================
+
+- name: "pki:cluster:{{ pki_target_host }} | 确保备份落盘目录存在"
+  ansible.builtin.file:
+    path: "{{ item | dirname }}"
+    state: directory
+    mode: "0755"
+  delegate_to: "{{ pki_target_host }}"
+  loop:
+    - "{{ pki_dir }}"
+    - "{{ pki_cluster_etcd_data_dir }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 备份 PKI 目录"
+  ansible.builtin.command:
+    cmd: >-
+      tar -czf {{ pki_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz
+      -C {{ pki_dir | dirname }} {{ pki_dir | basename }}
+    creates: "{{ pki_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz"
+  register: pki_pki_backup_result
+  changed_when: true
+  failed_when: false
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 校验 PKI 备份非空"
+  ansible.builtin.stat:
+    path: "{{ pki_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz"
+  register: pki_pki_backup_stat
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 断言 PKI 备份可用"
+  ansible.builtin.assert:
+    that:
+      - pki_pki_backup_stat.stat.exists
+      - pki_pki_backup_stat.stat.size | int > 0
+    fail_msg: "PKI 备份失败：{{ pki_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz"
+    quiet: true
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 备份 etcd 数据目录（master）"
+  ansible.builtin.command:
+    cmd: >-
+      tar -czf {{ pki_cluster_etcd_data_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz
+      -C {{ pki_cluster_etcd_data_dir | dirname }} {{ pki_cluster_etcd_data_dir | basename }}
+    creates: "{{ pki_cluster_etcd_data_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz"
+  register: pki_etcd_backup_result
+  changed_when: true
+  failed_when: false
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 校验 etcd 备份非空"
+  ansible.builtin.stat:
+    path: "{{ pki_cluster_etcd_data_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz"
+  register: pki_etcd_backup_stat
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 断言 etcd 备份可用"
+  ansible.builtin.assert:
+    that:
+      - pki_etcd_backup_stat.stat.exists
+      - pki_etcd_backup_stat.stat.size | int > 0
+    fail_msg: "etcd 数据目录备份失败：{{ pki_cluster_etcd_data_dir }}.bak-pre-pki-sync-{{ pki_cluster_backup_timestamp }}.tar.gz"
+    quiet: true
+  when:
+    - pki_cluster_backup_enabled | bool
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]

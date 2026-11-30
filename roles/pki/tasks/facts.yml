@@ -45,6 +45,13 @@
     pki_leaf_specs: []
   tags: ["pki", "pki:facts"]
 
+- name: "pki:facts | 判定本机是否为 PKI 权威机（非 master 组主机按权威处理，兼容单主机沙箱）"
+  ansible.builtin.set_fact:
+    pki_is_authority: >-
+      {{ inventory_hostname not in (groups[pki_master_group] | default([]))
+         or inventory_hostname == pki_authority_host }}
+  tags: ["pki", "pki:facts"]
+
 - name: "pki:facts | 推导 apiserver 证书名与 DNS 名"
   ansible.builtin.set_fact:
     pki_apiserver_names: >-

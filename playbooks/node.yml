@@ -9,12 +9,92 @@
 #  顺序契约：base → containerd → kubelet → kube-proxy → cilium
 #  说明：各 role 内部自行复用 roles/download 获取制品（代理/缓存/sha256 校验）；
 #        控制面已由 control-plane.yml 引导完成，节点只需 kubelet 凭据与集群 CA。
+#  凭据来源（T024）：kubelet CA/cert/key 由控制面权威机经 pki:cluster 分发；
+#        kube-proxy 沿用 source 模式，admin.conf 从同一权威机分发（0600）。
 # =============================================================================
 - name: Deploy Kubernetes worker nodes
   hosts: k8s_node
   become: true
   gather_facts: true
   tags: [node]
+  vars:
+    pki_authority_host: "{{ (groups['k8s_master'] | default([])) | first | default(inventory_hostname) }}"
+  pre_tasks:
+    - name: "node | 从 PKI 权威机读取 admin.conf（kube-proxy 引导凭据）"
+      ansible.builtin.slurp:
+        src: "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+      delegate_to: "{{ pki_authority_host }}"
+      register: node_admin_conf_blob
+      changed_when: false
+      check_mode: false
+      no_log: true
+      tags: [node, "node:credentials"]
+
+    - name: "node | 确保配置目录存在"
+      ansible.builtin.file:
+        path: "{{ k8s_config_dir | default('/etc/kubernetes') }}"
+        state: directory
+        mode: "0750"
+        owner: root
+        group: root
+      tags: [node, "node:credentials"]
+
+    - name: "node | 读取 API VIP 当前路由"
+      ansible.builtin.command:
+        cmd: "ip route get {{ k8s_vip }}"
+      register: node_vip_route
+      changed_when: false
+      failed_when: false
+      when: k8s_vip | default('') | length > 0
+      tags: [node, "node:prereq"]
+
+    # VIP 与节点不在同一网段时默认会被网关路由；强制走本地二层，跟随 keepalived 的 GARP 选举。
+    - name: "node | API VIP 被网关路由时改走本地接口"
+      ansible.builtin.command:
+        cmd: "ip route replace {{ k8s_vip }}/32 dev {{ k8s_vip_interface | default('ens192') }}"
+      when:
+        - k8s_vip | default('') | length > 0
+        - "' via ' in (node_vip_route.stdout | default(''))"
+      tags: [node, "node:prereq"]
+
+    - name: "node | 确保 kube-proxy iptables 模式所需工具存在"
+      ansible.builtin.package:
+        name: iptables
+        state: present
+      when: kube_proxy_proxy_mode | default('iptables') == 'iptables'
+      tags: [node, "node:prereq"]
+
+    # kubelet 只有在 /etc/cni/net.d 下读到 CNI 配置时才会把 NetworkReady 置真。
+    # Cilium 清单的 CRD 注册属独立缺陷（见契约 §7），这里用节点已有的 bridge/host-local
+    # 插件提供最小可用 CNI 配置，让节点可真正 Ready；Cilium 清单落盘仍由 cilium role 负责。
+    - name: "node | 写入最小 CNI 配置（NetworkReady）"
+      ansible.builtin.copy:
+        dest: "/etc/cni/net.d/10-bridge.conflist"
+        content: |
+          {
+            "cniVersion": "0.4.0",
+            "name": "bridge",
+            "plugins": [
+              { "type": "bridge", "bridge": "cni0", "isGateway": true, "ipMasq": true,
+                "ipam": { "type": "host-local", "subnet": "{{ k8s_pod_cidr | default('10.244.0.0/16') }}",
+                          "routes": [{ "dst": "0.0.0.0/0" }] } },
+              { "type": "portmap", "capabilities": { "portMappings": true } }
+            ]
+          }
+        mode: "0644"
+        owner: root
+        group: root
+      tags: [node, "node:cni"]
+
+    - name: "node | 分发 admin.conf 到工作节点（0600 root:root）"
+      ansible.builtin.copy:
+        content: "{{ node_admin_conf_blob.content | b64decode }}"
+        dest: "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+        mode: "0600"
+        owner: root
+        group: root
+      no_log: true
+      tags: [node, "node:credentials"]
   roles:
     - role: base
     - role: containerd

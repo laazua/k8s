@@ -1,0 +1,61 @@
+---
+# =============================================================================
+# pki:cluster — 单一来源收敛（仅权威机执行）
+#   权威机已完成全部 CA/leaf/SA/kubelet 证书的生成；这里把它们按内容分发到
+#   其它 master（整套 PKI）与 node（仅 CA + 本节点 kubelet 凭据）。
+#   判定依据：目标机 kubernetes-ca 的 sha256 与权威机不同 → 备份后覆盖；
+#   一致 → 完全不写（changed=0）。私钥只在 Ansible 内存中以 base64 传递，
+#   不落控制端磁盘、不入库。
+# =============================================================================
+
+- name: "pki:cluster | 冻结备份时间戳（一次收敛共用一个后缀）"
+  ansible.builtin.set_fact:
+    pki_cluster_backup_timestamp: "{{ lookup('pipe', 'date +%Y%m%d%H%M%S') }}"
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster | 重载权威机 kube-apiserver（SAN 漂移自愈后加载新证书）"
+  ansible.builtin.systemd:
+    name: kube-apiserver
+    state: restarted
+    daemon_reload: true
+  when: pki_apiserver_san_removed is defined and (pki_apiserver_san_removed.changed | bool)
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster | 读取权威机全部 PKI 产物（base64，仅内存）"
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: "{{ pki_expected_paths }}"
+  loop_control:
+    label: "{{ item }}"
+  register: pki_cluster_blobs
+  changed_when: false
+  no_log: true
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster | 组装 路径 → 内容 映射"
+  ansible.builtin.set_fact:
+    pki_cluster_blob_map: >-
+      {{ dict(pki_expected_paths
+              | zip(pki_cluster_blobs.results | map(attribute='content') | list)) }}
+  no_log: true
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster | 收敛到其它 master（整套 PKI）"
+  ansible.builtin.include_tasks: cluster_target.yml
+  loop: "{{ groups[pki_master_group] | reject('equalto', pki_authority_host) | list }}"
+  loop_control:
+    loop_var: pki_target_host
+    label: "{{ pki_target_host }}"
+  vars:
+    pki_target_scope: master
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster | 分发 node 凭据（CA + 本节点 kubelet cert/key）"
+  ansible.builtin.include_tasks: cluster_target.yml
+  loop: "{{ pki_node_hosts }}"
+  loop_control:
+    loop_var: pki_target_host
+    label: "{{ pki_target_host }}"
+  vars:
+    pki_target_scope: node
+  tags: ["pki", "pki:cluster"]

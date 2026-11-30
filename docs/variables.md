@@ -797,11 +797,16 @@
 | `pki_organization` | `Kubernetes` | - |
 | `pki_ca_duration_days` | `3650` | - |
 | `pki_cert_duration_days` | `3650` | - |
+| `pki_apiserver_cert_path` | `"{{ pki_dir }}/apiserver.crt"` | apiserver 证书路径（SAN 漂移自愈用；与 pki_certs 中 apiserver 条目同源） |
 | `pki_key_algorithm` | `"{{ 'RSA' if pki_key_type \| upper == 'RSA' else 'EC' }}"` | - |
 | `pki_key_generation_opt` | `（多行，见 defaults）` | - |
 | `pki_renew_before_seconds` | `2592000` | 证书剩余有效期小于该秒数 → 视为需要重签（默认 30 天） |
 | `pki_force_regen` | `false` | 显式强制全量重签（例如 SAN 集合发生变化后；默认 false = 不打扰既有有效证书） |
 | `pki_verify_chain` | `true` | 落盘后做链式校验（openssl verify + 有效期），失败即让 role 失败 |
+| `pki_authority_host` | `"{{ (groups[pki_master_group] \| default([])) \| first \| default(inventory_hostname) }}"` | 权威机默认取 [k8s_master] 第一台；可用变量显式覆盖（必须为该组内主机）。 |
+| `pki_cluster_sync_enabled` | `true` | 只在真实 master play 上做跨主机收敛；沙箱 play 的 localhost 不在组内 → 自动跳过。 |
+| `pki_cluster_backup_enabled` | `true` | 收敛前备份目标机的 PKI 与 etcd 数据目录（可关闭，但关闭即放弃回滚点）。 |
+| `pki_cluster_etcd_data_dir` | `"{{ k8s_etcd_data_dir \| default('/var/lib/etcd') }}"` | - |
 | `pki_master_group` | `k8s_master` | - |
 | `pki_node_group` | `k8s_node` | - |
 | `pki_etcd_group` | `etcd` | - |
@@ -914,4 +919,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **890** 个默认变量。
+共 **895** 个默认变量。

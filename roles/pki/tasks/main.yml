@@ -55,7 +55,7 @@
     - "{{ pki_kubelet_dir }}"
   tags: ["pki", "pki:dirs"]
 
-- name: "pki:ca | 生成/维护 CA（自签）"
+- name: "pki:ca | 生成/维护 CA（自签；仅权威机）"
   ansible.builtin.include_tasks: ca.yml
   loop: "{{ pki_cas | dict2items }}"
   loop_control:
@@ -64,23 +64,58 @@
   vars:
     pki_ca_name: "{{ pki_ca_item.key }}"
     pki_ca: "{{ pki_ca_item.value }}"
+  when: pki_is_authority | bool
   tags: ["pki", "pki:ca"]
 
-- name: "pki:cert | 签发组件证书（数据驱动：{{ pki_certs | length }} 张）"
+- name: "pki:cert | 读取 apiserver 证书 SAN（判断是否覆盖集群 VIP）"
+  ansible.builtin.command:
+    cmd: "openssl x509 -in {{ pki_apiserver_cert_path }} -noout -ext subjectAltName"
+  register: pki_apiserver_san_text
+  changed_when: false
+  failed_when: false
+  when:
+    - pki_is_authority | bool
+    - (k8s_vip | default('') | length) > 0
+  tags: ["pki", "pki:cert"]
+
+- name: "pki:cert | SAN 缺 VIP → 删除旧 apiserver 证书令其按当前 SAN 重签"
+  ansible.builtin.file:
+    path: "{{ pki_apiserver_cert_path }}"
+    state: absent
+  register: pki_apiserver_san_removed
+  when:
+    - pki_is_authority | bool
+    - (k8s_vip | default('') | length) > 0
+    - pki_apiserver_san_text.rc == 0
+    - k8s_vip not in (pki_apiserver_san_text.stdout | default(''))
+  tags: ["pki", "pki:cert"]
+
+- name: "pki:cert | 签发组件证书（数据驱动：{{ pki_certs | length }} 张；仅权威机）"
   ansible.builtin.include_tasks: cert.yml
   loop: "{{ pki_certs }}"
   loop_control:
     loop_var: pki_cert
     label: "{{ pki_cert.name }}"
+  when: pki_is_authority | bool
   tags: ["pki", "pki:cert"]
 
-- name: "pki:kubelet | 签发各节点 kubelet 证书"
+- name: "pki:kubelet | 签发各节点 kubelet 证书（仅权威机）"
   ansible.builtin.include_tasks: kubelet.yml
+  when: pki_is_authority | bool
   tags: ["pki", "pki:kubelet"]
 
-- name: "pki:sa | 生成 ServiceAccount 密钥对"
+- name: "pki:sa | 生成 ServiceAccount 密钥对（仅权威机）"
   ansible.builtin.include_tasks: sa.yml
+  when: pki_is_authority | bool
   tags: ["pki", "pki:sa"]
+
+- name: "pki:cluster | 单一来源收敛（权威机 → 其它 master + node）"
+  ansible.builtin.include_tasks: cluster.yml
+  when:
+    - pki_is_authority | bool
+    - pki_cluster_sync_enabled | bool
+    - inventory_hostname in (groups[pki_master_group] | default([]))
+  tags: ["pki", "pki:cluster"]
 
 - name: "pki:verify | 落盘自检（存在性/权限/链式/有效期）"
   ansible.builtin.include_tasks: verify.yml

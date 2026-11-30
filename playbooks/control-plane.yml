@@ -28,6 +28,51 @@
       ansible.builtin.service_facts:
       tags: [control-plane, "control-plane:kubelet-guard"]
 
+    # SELinux 下 keepalived_t 默认不能读 haproxy_var_run_t(/run/haproxy.pid)，
+    # 导致 chk_haproxy 恒失败、VIP 永不选举 → API VIP 不可达。加载最小 CIL 规则放行只读。
+    - name: "control-plane | 探测 SELinux  enforcing 状态（keepalived 模式）"
+      ansible.builtin.command:
+        cmd: getenforce
+      register: control_plane_selinux_mode
+      changed_when: false
+      failed_when: false
+      when: k8s_ha_mode | default('keepalived') == 'keepalived'
+      tags: [control-plane, "control-plane:ha-selinux"]
+
+    - name: "control-plane | 写入 keepalived 读取 haproxy pid 的 SELinux 规则"
+      ansible.builtin.copy:
+        dest: "/etc/selinux/keepalived_haproxy_pid.cil"
+        content: |
+          (type keepalived_t)
+          (type haproxy_var_run_t)
+          (allow keepalived_t haproxy_var_run_t (file (read getattr open)))
+        mode: "0600"
+      when:
+        - k8s_ha_mode | default('keepalived') == 'keepalived'
+        - control_plane_selinux_mode.stdout | default('') == 'Enforcing'
+      tags: [control-plane, "control-plane:ha-selinux"]
+
+    - name: "control-plane | 检查 SELinux 规则是否已加载"
+      ansible.builtin.shell:
+        cmd: "semodule -l | grep -q '^keepalived_haproxy_pid'"
+      register: control_plane_selinux_module
+      changed_when: false
+      failed_when: false
+      when:
+        - k8s_ha_mode | default('keepalived') == 'keepalived'
+        - control_plane_selinux_mode.stdout | default('') == 'Enforcing'
+      tags: [control-plane, "control-plane:ha-selinux"]
+
+    - name: "control-plane | 加载 SELinux 规则（首次）"
+      ansible.builtin.command:
+        cmd: semodule -i /etc/selinux/keepalived_haproxy_pid.cil
+      register: control_plane_selinux_installed
+      when:
+        - control_plane_selinux_module is defined
+        - control_plane_selinux_module.rc | default(1) != 0
+        - control_plane_selinux_mode.stdout | default('') == 'Enforcing'
+      tags: [control-plane, "control-plane:ha-selinux"]
+
     - name: "control-plane | 停止并禁用残留 kubelet（标准拓扑 master 非 Node）"
       ansible.builtin.systemd:
         name: kubelet
@@ -51,6 +96,21 @@
     - role: cluster-addons
       vars:
         cluster_addons_kubelet_enabled: false
+  tasks:
+    - name: "control-plane | 新装 SELinux 规则后重启 keepalived（恢复 VIP 选举）"
+      ansible.builtin.systemd:
+        name: keepalived
+        state: restarted
+        daemon_reload: true
+      when:
+        - control_plane_selinux_installed is defined
+        - control_plane_selinux_installed.changed | bool
+      tags: [control-plane, "control-plane:ha-selinux"]
+
+    # etcd 证书收敛后必须等滚动重启/健康闸门完成，否则 post_tasks 的 kubectl apply 仍打不到 API。
+    - name: "control-plane | 应用清单前冲刷证书/etcd 重启 handler"
+      ansible.builtin.meta: flush_handlers
+      tags: [control-plane, "control-plane:handlers"]
   post_tasks:
     - name: "control-plane | 应用 RBAC 与 CoreDNS 清单（render → apply）"
       ansible.builtin.command:
