@@ -9,6 +9,47 @@
 
 ---
 
+## [2026-11-30] Evaluator（主会话）· **T025 r1 = PASS → 项目 DONE（25/25）**
+
+- 独立复现：`tests/t025` 22/0/0 ×2；t023 28/0/0、t024 29/0/0；lint/skeleton 27/0/full_flow 105/0/syntax/varsdoc 全 rc=0。
+  牙齿：加回 containerd role、删除 stop/disable 守卫 → 均判红，恢复后 22/0/0（cmp RESTORE_OK）。
+- **独立真机 `make deploy INVENTORY=inventory/hosts.ini` rc=0**（`/tmp/opencode/t025_eval_deploy.log`）：
+  四主机 `changed=0 failed=0`（ok=412/264/264/176）。三 master `containerd=inactive enabled=disabled`、
+  `kubelet inactive/not-found`；node `containerd=active kubelet=active`；`kubectl get nodes` 仅 k8s-node-01；
+  etcd 三成员 healthy、`/healthz` ok。
+- 报告 `reports/T025-r1.md`；state `DONE` / `active_task: none` / `done_tasks: 25`；roadmap T025 → done。
+- 遗留沿用 T024 L1/L2/L3；master containerd 二进制仍在（按 v1.19 只停服务不删文件）。
+
+---
+
+## [2026-11-30] Generator · **T025 红→绿完成，真机 rc=0 + master containerd inactive，交 Evaluator**
+
+- **做了什么**：①`playbooks/control-plane.yml` roles 移除 `- role: containerd`（CRI/CNI plugins 归 node）；
+  ②pre_tasks 新增幂等 guard：仅当 `containerd.service` 在 `ansible_facts.services` 且主机不在 `[k8s_node]` 时，
+  对 containerd `state: stopped` + `enabled: false`（不删二进制、不动 etcd/apiserver/kubelet/SELinux/keepalived 守卫）；
+  ③`tests/e2e/full_flow.sh` 仅校准静态角色清单（把 containerd 从「编排」loop 移到 `check_not` 不编排断言，未弱化）；
+  ④`docs/usage.md` 明确 master 不装/不运行 containerd、运行时只属 `[k8s_node]`。
+- **改了哪些文件**：`playbooks/control-plane.yml`、`tests/t025/test_t025.sh`（新建）、
+  `tests/e2e/full_flow.sh`（校准）、`docs/usage.md`、`contracts/T025.md`、本 handoff、`state.yaml`。
+  **未**动 `roles/containerd|taints|pki|etcd/`、`tests/taints|t023|t024/`、`spec.md`/`roadmap.md`/评估报告。
+- **TDD 证据**：红阶段 `/tmp/opencode/t025_red.log` → RC=1，`FAIL=4`（A1/A2/A9×2）；
+  绿阶段 `/tmp/opencode/t025_green1.log`、`t025_green2.log` → 两次 RC=0、`PASS=22 FAIL=0`。
+  牙齿 `/tmp/opencode/t025_teeth.sh`：加回 role → A1 判红（连带 A5/A6，FAIL=4）；删 guard when → A2 判红（FAIL=1）；
+  `cmp` RESTORE_OK。
+- **自测数据**：`tests/t023` 28/0/0、`tests/t024` 29/0/0、`make lint`/`tests/skeleton`/`full_flow --static-only`
+  (105/0)/`make syntax INVENTORY=inventory/hosts.ini`/`gen_vars_doc --check` 全 rc=0（见 `/tmp/opencode/t025_selftest.log`）。
+- **真机证据**：首次 `timeout 1800 make deploy INVENTORY=inventory/hosts.ini` rc=0（`/tmp/opencode/t025_deploy.log`）：
+  四主机 `failed=0`；三 master 各 `changed=1`（唯一变化 = containerd guard stop/disable），node `changed=0`。
+  `/tmp/opencode/t025_readback.log`：三 master `containerd=inactive enabled=disabled`、`kubelet=inactive enabled=not-found`；
+  node `containerd/kubelet active`；`kubectl get nodes` 仅 `k8s-node-01 Ready`；`/healthz`=ok；etcd 71/72/73 三成员 healthy。
+  幂等复跑 `/tmp/opencode/t025_deploy2.log` rc=0：四主机全 `changed=0 failed=0`、0 个 changed 任务（幂等成立）。
+- **幂等例外**：首次 deploy 三 master 各 changed=1 是一次性收敛（历史 active containerd → stop/disable）；
+  契约 §5 已声明，复跑须 changed=0。
+- **下一步**：`state.yaml` → `ready_for_eval` / `EVALUATING` / `eval_round: 0` / `next_action: "eval T025"`；
+  roadmap T025 保持 todo。
+
+---
+
 ## [2026-11-30] Planner · **plan v1.19：T025 控制面移除 containerd（修 v1.18 漏列）**
 
 - **用户反馈**：真机 `make deploy INVENTORY=inventory/hosts.ini` 已 rc=0，但三 master 仍 `containerd active`；
