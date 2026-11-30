@@ -436,11 +436,17 @@ check "control-plane.yml 编排 pki" grep -qE '^\s*- role: pki' playbooks/contro
 check "control-plane.yml 编排 etcd" grep -qE '^\s*- role: etcd' playbooks/control-plane.yml
 check "control-plane.yml 编排 HA（keepalived+haproxy）" \
   bash -c "grep -qE '^\s*- role: keepalived' playbooks/control-plane.yml && grep -qE '^\s*- role: haproxy' playbooks/control-plane.yml"
-for r in kube-apiserver kube-controller-manager kube-scheduler containerd cluster-addons taints; do
+for r in kube-apiserver kube-controller-manager kube-scheduler containerd cluster-addons; do
   check "control-plane.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/control-plane.yml
 done
 check_not "control-plane.yml 不编排 kubelet（T023：kubelet/kube-proxy 仅属 node play）" \
   grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml
+check_not "control-plane.yml 不编排 taints（T023：master 非 Node；taints 仅混合拓扑入口）" \
+  grep -qE '^\s*- role: taints' playbooks/control-plane.yml
+check_not "control-plane.yml 无「等待控制面 Node」任务（T023）" \
+  grep -q '等待控制面 Node' playbooks/control-plane.yml
+check "playbooks/taints.yml 保留 taints role（显式混合拓扑入口）" \
+  grep -qE '^\s*- role: taints' playbooks/taints.yml
 for r in base containerd kubelet kube-proxy cilium; do
   check "node.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/node.yml
 done
@@ -457,9 +463,11 @@ import re
 real = open("playbooks/control-plane.yml", encoding="utf-8").read()
 sand = open("tests/e2e/sandbox_control_plane.yml", encoding="utf-8").read()
 roles = lambda text: [m.group(1) for m in re.finditer(r"-\s+role:\s*([a-z0-9-]+)", text)]
-need = {"pki", "etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler", "taints"}
+real_roles, sand_roles = set(roles(real)), set(roles(sand))
+need = {"pki", "etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler"}
 import sys
-sys.exit(0 if need <= set(roles(real)) and {"kube-apiserver", "kube-controller-manager", "kube-scheduler"} <= set(roles(sand)) else 1)
+sys.exit(0 if (need <= real_roles and "taints" not in real_roles
+               and {"kube-apiserver", "kube-controller-manager", "kube-scheduler"} <= sand_roles) else 1)
 PY
 
 echo "-- A3 使用文档（章节 + 可复制命令 + 变量总表）"

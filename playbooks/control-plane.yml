@@ -8,10 +8,13 @@
 #
 #  顺序契约：base → pki → etcd → keepalived/haproxy → apiserver
 #            → controller-manager → scheduler → containerd
-#            → cluster-addons（kubeconfig/RBAC/CoreDNS 渲染）→ taints
-#  说明：kubelet/kube-proxy 不属于控制面，仅由 playbooks/node.yml 在 [k8s_node] 上部署。
+#            → cluster-addons（kubeconfig/RBAC/CoreDNS 渲染）
+#  说明：标准拓扑 master 彻底非 Node：kubelet/kube-proxy 不属于控制面，仅由 playbooks/node.yml
+#        在 [k8s_node] 上部署。本 play 会幂等停止/禁用历史残留的 kubelet（仅在主机不属于
+#        [k8s_node] 时），不安装/不启动 kubelet。调度约束（taints）不在本 play 编排；
+#        显式混合拓扑（master 同时加入 [k8s_node]）用 playbooks/taints.yml。
 #  前置：inventory 的 [k8s_master]/[etcd]/[k8s_node] 已按 inventory/hosts.example 填写；
-#        控制面主机已具备 kubectl（cluster-addons 之后 taints 需要）。
+#        控制面主机已具备 kubectl（cluster-addons 清单 apply 需要）。
 #  受限：本仓库不负责安装 keepalived/haproxy/kubectl 系统包之外的发行版依赖，
 #        真机请先满足 docs/usage.md「前置条件」。
 # =============================================================================
@@ -20,6 +23,20 @@
   become: true
   gather_facts: true
   tags: [control-plane]
+  pre_tasks:
+    - name: "control-plane | 采集 systemd 服务清单（识别历史残留 kubelet）"
+      ansible.builtin.service_facts:
+      tags: [control-plane, "control-plane:kubelet-guard"]
+
+    - name: "control-plane | 停止并禁用残留 kubelet（标准拓扑 master 非 Node）"
+      ansible.builtin.systemd:
+        name: kubelet
+        state: stopped
+        enabled: false
+      when:
+        - "'kubelet.service' in ansible_facts.services"
+        - "inventory_hostname not in (groups['k8s_node'] | default([]))"
+      tags: [control-plane, "control-plane:kubelet-guard"]
   roles:
     - role: base
     - role: pki
@@ -34,7 +51,6 @@
     - role: cluster-addons
       vars:
         cluster_addons_kubelet_enabled: false
-    - role: taints
   post_tasks:
     - name: "control-plane | 应用 RBAC 与 CoreDNS 清单（render → apply）"
       ansible.builtin.command:

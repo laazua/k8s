@@ -9,14 +9,19 @@
 #    tests/t023/test_t023.sh --static-only # 同上语义
 #    tests/t023/test_t023.sh -h|--help     # 打印本头部
 #
-#  覆盖（契约 T023 A1–A10）：
-#    A1 control-plane.yml 的 roles 块不含 '- role: kubelet'
+#  覆盖（契约 T023 A1–A14）：
+#    A1 control-plane.yml 的 roles 块不含 kubelet/kube-proxy
 #       （用 awk 限定 roles: 到下一个顶层键，避免头部注释中的 kubelet 字样误判）
 #    A2 node.yml 的 roles 块含 kubelet 与 kube-proxy
 #    A3 本脚本存在且 bash -n 通过；附带 pki 仍按 pki_node_hosts 签发 kubelet 证书
 #    A4 make lint / tests/skeleton / full_flow --static-only 均 rc=0
 #    A5-A10（r2/D1 残留收口）cluster-addons 不再无条件校验/slurp/渲染 master 的 kubelet leaf：
 #       defaults 声明开关、control-plane 显式关闭、validate/facts/kubeconfigs/verify 按开关条件化
+#    A11（r3）control-plane.yml 的 roles 块不含 taints（标准拓扑不等待/不写 master Node）
+#    A12（r3）control-plane play 无「等待控制面 Node」任务；taints.yml 保留为混合拓扑入口
+#    A13（r3）master 不跑 kubelet：control-plane 仅当 kubelet.service 存在且主机不在
+#       [k8s_node] 时幂等 stopped + enabled: false（不安装/不启动）
+#    A14（r3）牙齿：合成 roles/任务名喂给同一断言逻辑时必须判红
 #
 #  输出协议：PASS/FAIL 逐条 + RESULT/PASS/FAIL/SKIP 汇总
 # =============================================================================
@@ -62,6 +67,11 @@ if roles_block playbooks/control-plane.yml | grep -qE '^[[:space:]]*-[[:space:]]
   bad "A1 control-plane.yml roles 块内无 '- role: kubelet'"
 else
   ok "A1 control-plane.yml roles 块内无 '- role: kubelet'"
+fi
+if roles_block playbooks/control-plane.yml | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*kube-proxy([[:space:]]|$)'; then
+  bad "A1 control-plane.yml roles 块内无 '- role: kube-proxy'"
+else
+  ok "A1 control-plane.yml roles 块内无 '- role: kube-proxy'"
 fi
 if [[ -n "$(roles_block playbooks/control-plane.yml)" ]] \
    && roles_block playbooks/control-plane.yml | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*kube-apiserver([[:space:]]|$)'; then
@@ -129,6 +139,64 @@ check "A9 cluster-addons 渲染 kubelet.conf 按开关条件化" \
   bash -c "grep -q 'when: cluster_addons_kubelet_enabled' roles/cluster-addons/tasks/kubeconfigs.yml"
 check "A10 cluster-addons verify 的 kubeconfig 自检改为条件化清单" \
   bash -c "grep -q 'loop: \"{{ cluster_addons_kubeconfig_items }}\"' roles/cluster-addons/tasks/verify.yml"
+
+# ---------------------------------------------------------------------------
+echo "-- A11-A12 control-plane 不等待/不写 master Node；taints 仅混合拓扑入口"
+# ---------------------------------------------------------------------------
+if roles_block playbooks/control-plane.yml | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*taints([[:space:]]|$)'; then
+  bad "A11 control-plane.yml roles 块不含 '- role: taints'"
+else
+  ok "A11 control-plane.yml roles 块不含 '- role: taints'"
+fi
+if grep -qF '等待控制面 Node' playbooks/control-plane.yml; then
+  bad "A12 control-plane play 无「等待控制面 Node」任务"
+else
+  ok "A12 control-plane play 无「等待控制面 Node」任务"
+fi
+check "A12 playbooks/taints.yml 仍编排 taints role（混合拓扑入口）" \
+  bash -c "grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*taints([[:space:]]|$)' playbooks/taints.yml"
+check "A12 taints.yml 目标仍为 k8s_master（显式混合拓扑入口）" \
+  bash -c "grep -q 'hosts: k8s_master' playbooks/taints.yml"
+
+# ---------------------------------------------------------------------------
+echo "-- A13 master 不跑 kubelet：残留 active kubelet 仅幂等 stopped+disabled"
+# ---------------------------------------------------------------------------
+check "A13 control-plane 采集 systemd 服务清单以识别残留 kubelet" \
+  bash -c "grep -q 'ansible.builtin.service_facts' playbooks/control-plane.yml"
+if grep -qE 'state:[[:space:]]*stopped' playbooks/control-plane.yml \
+   && grep -qE 'enabled:[[:space:]]*false' playbooks/control-plane.yml; then
+  ok "A13 control-plane 对 kubelet 执行 stopped + enabled: false"
+else
+  bad "A13 control-plane 对 kubelet 执行 stopped + enabled: false"
+fi
+check "A13 仅当 kubelet.service 存在时处理（服务不存在则跳过）" \
+  bash -c "grep -qF \"'kubelet.service' in ansible_facts.services\" playbooks/control-plane.yml"
+check "A13 混合拓扑（主机同时在 [k8s_node]）不误停 kubelet" \
+  bash -c "grep -qF \"groups['k8s_node']\" playbooks/control-plane.yml"
+
+# ---------------------------------------------------------------------------
+echo "-- A14 牙齿：合成输入喂给同一断言逻辑时必须判红"
+# ---------------------------------------------------------------------------
+teeth_dir="$(mktemp -d /tmp/opencode/t023_teeth.XXXXXX)"
+trap 'rm -rf "$teeth_dir"' EXIT
+cat >"$teeth_dir/control-plane.yml" <<'YAML'
+- name: synthetic
+  roles:
+    - role: kube-apiserver
+    - role: taints
+  post_tasks: []
+YAML
+if roles_block "$teeth_dir/control-plane.yml" | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*taints([[:space:]]|$)'; then
+  ok "A14 牙齿：roles 块含 taints 时 A11 断言会红"
+else
+  bad "A14 牙齿：roles 块含 taints 时 A11 断言会红"
+fi
+printf '%s\n' '- name: "taints:nodes | 等待控制面 Node 对象出现"' >"$teeth_dir/wait.yml"
+if grep -qF '等待控制面 Node' "$teeth_dir/wait.yml"; then
+  ok "A14 牙齿：出现「等待控制面 Node」任务时 A12 断言会红"
+else
+  bad "A14 牙齿：出现「等待控制面 Node」任务时 A12 断言会红"
+fi
 
 echo
 echo "RESULT=$([[ $fail -eq 0 ]] && echo PASS || echo FAIL)"

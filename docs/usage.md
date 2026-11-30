@@ -11,7 +11,7 @@
 
 - 控制面 ≥3 台、etcd 奇数成员、worker ≥1 台；RedHat/Debian 家族（一级支持）。
 - 所有节点：`ansible` 免密 SSH、`become` 可用、时间同步、主机名可解析。
-- 控制面主机：已安装 `kubectl` 到 `/usr/local/bin/kubectl`（`taints`/升级使用）。
+- 控制面主机：已安装 `kubectl` 到 `/usr/local/bin/kubectl`（cluster-addons 清单 apply 与升级使用）。
 - 控制面主机：`keepalived`、`haproxy` 由 role 负责安装；发行版仓库需可达或已配代理。
 - 制品：官方二进制 + **强制 sha256 校验**；可走代理或预置本地制品目录（见下文）。
 
@@ -176,7 +176,10 @@ KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
 
 ## 调度约束
 
-控制面默认带 `NoSchedule` 污点并打角色标签，业务只调度到 `[k8s_node]`。
+标准拓扑下 master **不装 kubelet、不是 Node**，业务只调度到 `[k8s_node]`，无需给 master 打污点。
+`control-plane.yml` 会幂等停止/禁用历史上残留的 kubelet（仅当该主机不在 `[k8s_node]`），不安装也不启动它。
+
+仅当显式混合拓扑（master 同时加入 `[k8s_node]`）时，才用 `taints.yml` 给这些主机打 `NoSchedule` 污点并加角色标签。
 重复执行 `changed=0`；`--check` 只读、不写 API。
 
 ```bash
