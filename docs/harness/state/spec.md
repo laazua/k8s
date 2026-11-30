@@ -1,10 +1,15 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.17，Planner，2026-11-27）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.18，Planner，2026-11-30）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.18（2026-11-30）：**用户决策 B——master 彻底非 Node**（master 只装控制面必要组件，node 只装 node 必要组件）。
+>   改写 **C4 / C17 / A13 / A19 / D6**：标准拓扑 master 不注册为 Node、不等待/写入 master 污点，taints 仅用于显式混合拓扑。
+>   另新增 **C18 / A20 / D7**（PKI 集群一致性）与 **T024**：T023 真机复跑实测三 master 的
+>   `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` 指纹互不相同（etcd peer `tls: bad certificate`、API 不可用），
+>   属既有真实部署缺陷，必须收口后 `make deploy` 才能 rc=0。任务数 24。
 > - v1.17（2026-11-27）：用户要求优化实测 bug（`make deploy` 在 master 报缺 kubelet 证书 → rc=2）→ 新增控制面组件归属
 >   约束 **C17** / 验收 **A19** / 决策 **D6**，落点 **T023**；v1.16 保持不变，任务数 23。
 > - v1.16（2026-11-27）：新增**真实部署环境项**（用户 real run 反馈：`make deploy INVENTORY=inventory/hosts.ini`
@@ -112,7 +117,9 @@
 1. 任意 k8s 版本：目标支持 k8s **≥ v1.24**（CRI 直连 containerd，无 dockershim 依赖）；版本、二进制 URL、sha256 全部可配置。
 2. 任意发行版：**一级支持** RedHat 家族（RHEL/CentOS/Rocky/Alma）与 Debian 家族（Ubuntu/Debian）；其余发行版「尽力而为」，差异点必须在文档声明。
 3. 高可用：控制面 ≥3；etcd 成员数**奇数**（默认 3）；apiserver 前有 **VIP**。
-4. 调度：控制面必须带不可调度语义（污点/标签），业务**默认只能**落到 node。
+4. 调度：**master 不注册为 Node**（不安装 kubelet），业务**只能**落到 `[k8s_node]`；仅当用户显式把 master
+   加入 `[k8s_node]`（混合拓扑）时，才由 taints 入口为其打 `NoSchedule` 污点/角色标签
+   （v1.18 按用户决策 B 改写，取代「控制面必须带污点」）。
 5. 扩展与升级：加节点与升级都是**独立可重复执行**的入口，且不要求重建集群。
 6. 代理：下载路径必须支持 http/https 代理与 no_proxy，并在代理不可达时给出明确失败信息。
 
@@ -149,11 +156,15 @@
       风险：需 root 或 `cap_net_bind_service`，或改用 `haproxy_port`（默认 16443，实测已设）；
    ③ SELinux：`setsebool -P haproxy_connect_any=1`；bind 权限另需满足；
    ④ kubelet 客户端证书/私钥/CA 由 T004/T014 签发流程提供（缺省报明确错误，属预期）。
-17. **控制面组件归属（v1.17 新增，T023 起适用）**：设计 G8 要求「业务只调度到 node」；master 只跑控制面组件，
-    不得承载 node 组件（`kubelet`/`kube-proxy`）。`pki` role 仅为 `[k8s_node]` 签发 kubelet 客户端证书，
-    故 `control-plane` play 不得包含 `kubelet` role（否则 master 在 `kubelet:validate` 处 fail-fast，
-    实测 `make deploy` rc=2）。kubelet/kube-proxy 只出现在 `node` play；单节点/测试拓扑需 master 兼任 node 时，
-    必须显式声明并同时签发证书，不得隐式承载 [C17]。
+17. **控制面组件归属（v1.18 改写，用户决策 B；T023 起适用）**：master **彻底非 Node**——只跑控制面组件
+    （apiserver/controller-manager/scheduler/etcd/keepalived/haproxy 等），不得安装或启动
+    `kubelet`/`kube-proxy`；`control-plane` play 不得包含 node 组件 role，也不得包含任何「等待/管理
+    master Node 对象」的调度约束任务（taints 仅保留为显式混合拓扑的独立入口）。`pki` 只为 `[k8s_node]`
+    签发 kubelet 客户端证书。标准拓扑下 `make deploy` 不得因 master 缺 kubelet 证书或等待 master Node 而失败 [C17]。
+18. **PKI 集群一致性（v1.18 新增，T024 起适用）**：`kubernetes-ca` / `etcd-ca` / `front-proxy-ca` 必须
+    **全集群唯一**（所有 master 上同一 CA 指纹），由单一来源生成后分发，禁止每台主机各自生成 CA；
+    node 消费的 kubelet 凭据（CA/cert/key）必须由控制面分发到该 node。真实部署实测：三 master 的三个 CA
+    指纹互不相同 → etcd peer `tls: bad certificate`、API 不可用 → `make deploy` 无法 rc=0 [C18]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -197,13 +208,14 @@
 | A10 | CNI | `cilium status` healthy；跨节点 Pod 互通 |
 | A11 | 附加组件 | CoreDNS Running；集群内 DNS 解析成功 |
 | A12 | 集群冒烟 | 一条命令（`tests/e2e/`，输出 `PASS/FAIL/SKIP` + `RESULT` 与退出码）判定：全部节点 Ready；系统 Pod 全 Running；集群内 DNS 解析成功；跨节点 Pod 互通。**健壮性**：`--mode/--image/--kubeconfig` 缺值 `rc=2` 立即退出；real 模式 API 不可达或查询空集一律 `FAIL`（禁止 `0/0` 恒真）；`--image` Job 被拒不得降级 `SKIP`；清理失败必须影响 `RESULT`。`SKIP` 不计入 PASS 且条数可断言（C14） |
-| A13 | 调度约束 | 控制面带 `NoSchedule` 污点与角色标签（真实 API 读回）；不带 toleration 的工作负载多副本 **0 副本落 master**（真实 kube-scheduler 绑定判定；无镜像时只验 `spec.nodeName`，不要求 Running） |
+| A13 | 调度约束 | 标准拓扑：`kubectl get nodes -o name` **不含任何 `[k8s_master]` 主机**（master 非 Node，业务无处可落）；混合拓扑（master ∈ `[k8s_node]`）：该主机带 `NoSchedule` 污点与角色标签且真实 API 读回；不带 toleration 的工作负载 **0 副本落 master**（真实 kube-scheduler 绑定判定；无镜像时只验 `spec.nodeName`，不要求 Running） |
 | A14 | 加节点 | 对新 node 执行剧本后由**真实 kubelet** 注册且 Ready 条件存在；**重复执行 `changed=0`**；既有控制面/节点**零影响**（PID/启动时间/内容哈希/Node UID 不变，且快照**逐键有载荷**：空值/哨兵/缺键显式 FAIL）；**证书幂等为内容级**（sha256 基线；leaf 篡改自愈、CA 被替换显式失败）；`--check` 零写入；系统 Pod 按无镜像范式受限声明 |
 | A15 | 升级与回滚 | 升级前自动备份（etcd 快照可 `snapshot status` 校验 + PKI/kubeconfig + sha256）；升级一个 minor 版本后运行中 apiserver `/version` 与 kubelet 版本已变更、节点 Ready 条件存在；按文档回滚（`snapshot restore` + 旧二进制）后版本回旧、`/healthz` ok；已在目标版本重跑 `changed=0`（不得裁剪旧备份）；**测试证据口径**：sha256/版本断言须真实执行、回滚证据取任务结果行 `changed:`（不得被 `skipping:` 命中） |
 | A16 | 端到端 | 从干净 inventory 一条命令得到可用 HA 集群，全流程文档可复现 |
 | A17 | 执行身份（v1.14 新增） | 普通用户 SSH + 免密 sudo 下可用：5 个入口 play 均 `become: true`；无 `/root` 硬编码、无显式 `sudo`/`su`；`inventory/hosts.example` 与 `docs/usage.md` 给出 `ansible_user`/`ansible_become_*` 配置与「控制端 delegated 任务也需 sudo」说明；沙箱内以该用户对 base role 实跑，首次 `changed>0` 且落盘属主为 root，二次 `changed=0`；缺免密 sudo 时失败信息可诊断（C15） |
 | A18 | 开源协议 MIT | `LICENSE` 存在且文本为 MIT；`README.md` 含许可声明 | MIT 文本 + `laazua`（2026） |
-| A19 | 控制面组件归属 | `control-plane` play 不含 `kubelet`；kubelet/kube-proxy 只在 `node` play | `make deploy` 在 master 不再因缺 kubelet 证书失败 [C17] |
+| A19 | 控制面组件归属 | `control-plane` play 不含 `kubelet`/`kube-proxy`，且不等待 master Node；master 上 kubelet 非 active/不存在；`kubectl get nodes` 不含 master | 真机 `make deploy` 日志中**不再出现** master kubelet 证书缺失或 `等待控制面 Node` 失败；若仍 rc≠0，失败点必须可归因 **T024**（PKI/API/证书分发），并在契约 §10 给出日志证据 [C17] |
+| A20 | PKI 集群一致性（v1.18 新增） | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node 的 kubelet 凭据由控制面分发且 kubelet active、Node Ready | 真机 `make deploy` rc=0 + 二次执行不回退 [C18] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -261,6 +273,10 @@
   参数缺值死循环，会让最终验收 A16 在真实故障下仍报 `RESULT=PASS`。
   缓解：①spec C14 作为硬约束；②**T017** 在 T016 之前关闭 D1–D3，并补齐参数解析的负例测试
   （缺值 → `rc=2`）；③T016 的验收必须在「人为断开/错误 kubeconfig」下反证脚本会 `FAIL`。
+- **R8 真实多主机 PKI 未验证（高；v1.18 由 T023 真机复跑暴露）**：既有测试均为单主机沙箱，`pki` role 在每台
+  master 本地生成 CA；真实部署三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` 指纹互不相同 →
+  etcd peer `tls: bad certificate`、API 不可用，`make deploy` 无法 rc=0。缓解：**T024** 收口单一来源 CA +
+  node 凭据分发，并以真机 `make deploy` rc=0 + etcd 健康作为验收；此后多主机场景纳入回归。
 
 **开放问题（本 spec 不阻塞，由默认决策兜底）**
 - **Q1** etcd 备份/恢复与灾难恢复是否属本阶段范围？（默认：**不在** roadmap 主线，仅在升级任务中要求「升级前备份」）
@@ -288,10 +304,19 @@
 - 假设：后续新增第三方依赖/代码须为 MIT/Apache-2.0 兼容许可，不引入 AGPL/GPLv3-only 等重许可。
 - 理由：满足用户本次补充需求，且对内部/小团队部署工具的再分发友好。
 
-**D6 · 控制面组件归属（v1.17）**
-- 决策：master 只跑控制面组件；`kubelet`/`kube-proxy` 只归属 `node` play，`control-plane` play 不得包含 `kubelet`。
-- 假设：测试/单节点拓扑如需 master 兼任 node，必须显式加入 node 组并在 PKI 中签发证书，不隐式承载。
-- 理由：PKI 只为 `[k8s_node]` 签发 kubelet 证书；实测 control-plane 含 kubelet 导致 `make deploy` 在 master fail-fast（rc=2）。
+**D6 · 控制面组件归属（v1.18，用户决策 B）**
+- 决策：master **彻底非 Node**。`control-plane` play 只装控制面组件，不含 `kubelet`/`kube-proxy`；
+  node 组件只在 `node` play。标准拓扑不产生 master Node 对象，故**不需要、也不得等待/写入 master 污点**；
+  `playbooks/taints.yml` 保留为显式混合拓扑入口（master 同时加入 `[k8s_node]` 时使用）。
+- 假设：单节点/测试拓扑如需 master 兼任 node，必须显式把该主机加入 `[k8s_node]`（同时装 kubelet、签证书、打污点），
+  不隐式承载。
+- 理由：README 高可用架构章节明确「仅调度业务工作负载至 k8s_node」，master 不装 node 组件；
+  实测 control-plane 含 kubelet 导致 `make deploy` 在 master fail-fast（rc=2）。
+
+**D7 · PKI 单一来源（v1.18）**
+- 决策：CA 由单一来源生成并分发到全部 master（同一指纹）；node kubelet 凭据由控制面签发并分发。
+- 假设：分发走 Ansible（delegate_to/fetch+copy）或共享制品目录，不引入外部 secret 管理。
+- 理由：真实部署三 master CA 指纹各不相同，etcd peer TLS 互拒、API 不可用；A5/A6/A8 均依赖集群级 PKI 一致。
 
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
@@ -309,7 +334,7 @@
 | CRI = containerd | G5 / A8（默认决策 D2 附注） |
 | CNI = Cilium | G6 / A10 / D2 |
 | master 高可用 | G7 / A5,A6,A7 / D1 |
-| 业务只落 node | G8 / A13 |
+| 业务只落 node（master 非 Node，v1.18） | G8 / A13 / D6 |
 | 可加节点 | G9 / A14 |
 | 可升级 | G10 / A15 / D3 |
 | TDD | G12 / C7 / 全部任务 QAgate |
@@ -319,4 +344,5 @@
 | harness 系统 | G13（已满足，非本 roadmap 范围） |
 | 执行身份：普通用户 + 免密 sudo（用户补充，v1.14） | C15 / A17 / D4 / T020 |
 | 开源协议 MIT（用户补充，v1.15） | D5 / A18 / T021 |
-| 控制面组件归属（master 不装 kubelet，用户 bug 反馈 v1.17） | C17 / A19 / D6 / T023 |
+| 控制面组件归属（master 彻底非 Node，用户决策 B，v1.18） | C17 / A19 / D6 / T023 |
+| PKI 集群一致性（真实多主机，v1.18） | C18 / A20 / D7 / T024 |

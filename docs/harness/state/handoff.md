@@ -9,6 +9,25 @@
 
 ---
 
+## [2026-11-30] Planner · **plan v1.18：用户决策 B（master 彻底非 Node）+ 新增 T024 PKI 集群一致性**
+
+- **决策（用户）**：方案 B —— master 彻底非 Node；master 只装控制面必要组件，node 只装 node 必要组件。
+  标准拓扑不产生/不等待 master Node 对象，`taints` 仅保留为显式混合拓扑入口。
+- **spec v1.18**：改写 C4/C17/A13/A19/D6；新增 **C18/A20/D7**（PKI 全集群同一 CA 指纹、node 凭据由控制面分发）。
+- **roadmap v1.18**：T023 验收改为「`control-plane` play 无 kubelet/kube-proxy 且不等待 master Node；master 无 kubelet；
+  `kubectl get nodes` 不含 master；`make deploy` 越过 control-plane 全段」；新增 **T024 真机 PKI 集群一致性**
+  （三 master CA 指纹对齐 + etcd 健康 + node 凭据分发 + `make deploy` rc=0），依赖 T023；任务数 **24**。
+- **新增真机证据（Planner 独立只读核验）**：三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹互不相同；
+  etcd 日志持续 `rejected connection on peer endpoint ... tls: bad certificate`，etcd 处于 activating/重启循环，
+  `kubectl get nodes` 挂起无输出。根因是 `pki` role 在每台 master 本地生成 CA（无单一来源分发），属既有真实部署缺陷（R8）。
+- **下一步**：Generator 执行 **T023 r3**（按 B：从 `control-plane` play 移除/短路 taints，保留 cluster-addons 的
+  `cluster_addons_kubelet_enabled: false`，更新 tests/t023 与契约，真机确认不再卡 kubelet 证书/等待 Node）；
+  之后 **T024** 收口 PKI，最终以真机 `make deploy` rc=0 收尾。
+- state：`phase: BUILDING` / `active_task: T023` / `contract_status: none` / `eval_round: 2` /
+  `next_action: "build T023 (r3)"` / `planned_tasks: 24`。
+
+---
+
 ## [2026-11-30] Generator · **T023 r2 修复 D1 残留 + D2 假绿，交 Evaluator r2**
 
 - **本次做了什么（r2）**：针对 r1 报告 D1（cluster-addons 仍无条件校验 master 的 kubelet leaf）与 D2（tests/t023

@@ -1,6 +1,10 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.17，Planner，2026-11-27）**，取代 v1.16。上游：`spec.md`（G1–G13 / A1–A19 / C1–C17 / D1–D6 / R7）。
+> 状态：**已复核定稿（v1.18，Planner，2026-11-30）**，取代 v1.17。上游：`spec.md`（G1–G13 / A1–A20 / C1–C18 / D1–D7 / R8）。
+> v1.18 变更（用户决策 B）：**master 彻底非 Node**——master 只装控制面必要组件，node 只装 node 必要组件。
+> 改写 T023 验收（标准拓扑不产生/不等待 master Node，taints 仅混合拓扑入口）；新增 **T024 真机 PKI 集群一致性**
+> （三 master CA 同指纹 + node 凭据分发 + `make deploy` rc=0）；C18/A20/D7；任务数 **24**；
+> state `phase: BUILDING` / `active_task: T023` / `next_action: "build T023 (r3)"`。
 > v1.17 变更：用户要求优化实测 bug（`make deploy` 在 master 缺 kubelet 证书 → rc=2）→ 新增 **T023 控制面组件归属收口**：
 > `control-plane` play 不含 `kubelet`，kubelet/kube-proxy 只在 `node` play；C17/A19/D6；QAgate normal；依赖 T022；任务数 **23**；
 > state `phase: BUILDING` / `active_task: T023` / `next_action: "build T023"`。
@@ -53,11 +57,12 @@
 > **D2/D3/D5（测试卫生）**：B5 宿主快照仍有全局 vxlan 计数与采集失败静默、`pkill -f` 匹配过宽、
 > cluster-id/API endpoint/version 缺动态变体 → 在 T011/T012 的测试中避免同类问题，或另立收尾任务。
 
-## 增量任务（v1.17）
+## 增量任务（v1.18）
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T023 | todo | 控制面组件归属收口（master 不装 kubelet） | `playbooks/control-plane.yml`, `tests/t023/` | `control-plane` play 不含 `kubelet`；`node` play 含 `kubelet`；`make deploy INVENTORY=inventory/hosts.ini` 在 master 不再因缺 kubelet 证书 fail-fast（rc=0 或缺口仅在 node 证书未签发时显式报错）[C17/A19] | T022, T016 | 静态断言 + 真机 deploy 不回退 | normal |
+| T023 | todo | 控制面组件归属收口（master 彻底非 Node） | `playbooks/control-plane.yml`, `playbooks/site.yml`, `tests/t023/`, `docs/usage.md` | `control-plane` play 不含 `kubelet`/`kube-proxy` 且不等待 master Node（taints 不在该 play 编排或对标准拓扑 no-op）；master 上 kubelet 非 active；`kubectl get nodes` 不含 master；真机 deploy 日志不再出现 kubelet 证书/等待 Node 失败（剩余失败只能归因 T024 PKI/API）[C17/A13/A19] | T022, T016 | 静态断言（含牙齿）+ 真机 deploy 日志 | normal |
+| T024 | todo | 真机 PKI 集群一致性（共享 CA + node 凭据分发） | `roles/pki/`, `roles/kubelet/`, `playbooks/`, `tests/t024/` | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node kubelet 凭据由控制面分发、kubelet active、Node Ready；`make deploy INVENTORY=inventory/hosts.ini` rc=0 且二次执行不回退 [C18/A20] | T023 | 真机 deploy rc=0 + 指纹/etcd/Node 断言 | normal |
 
 ## 依赖与并行
 
@@ -86,6 +91,9 @@ T001 ─┬─ T002 ─┐
 
 （T005 与 T006 并行，取较长的 T006 分支；T013、T017、T018、T019 为旁路，由 T016 收敛。）
 
+> 真实部署闭环（v1.18）：**T022 → T023（master 彻底非 Node）→ T024（PKI 集群一致性）**；T024 以真机
+> `make deploy INVENTORY=inventory/hosts.ini` **rc=0** 与 etcd 健康收尾。
+
 ## 里程碑
 
 | 里程碑 | 达成条件 | 任务 |
@@ -97,6 +105,7 @@ T001 ─┬─ T002 ─┐
 | M5 集群可用（Ready） | CNI 通、DNS 通、冒烟全绿（sandbox 全链路可判定；真机项受限声明） | T010–T012 |
 | M6 需求闭环 | 仅落 node、加节点、升级回滚全部实证 | T013–T015 |
 | M7 交付 | 冒烟 real 反证（T017）+ 加节点零影响空值显式失败（T018）+ 升级测试无假绿（T019）→ 端到端可从干净环境复现 + 文档完整 | T016, T017, T018, T019 |
+| M8 真实部署闭环（v1.18） | master 彻底非 Node + 三 master PKI 一致 + etcd 健康 + 真机 `make deploy` rc=0 | T022, T023, T024 |
 
 ## 备注与已知限制
 
