@@ -1,0 +1,80 @@
+---
+# =============================================================================
+# etcd:wait_cluster_ready — 首次启动后的有界健康闸门（T026 / C19 / A21 / D8）
+#   背景：Type=notify 若 TimeoutStartSec 为 0（无限）会让 systemd 无限等 READY；冷启动空数据目录时
+#   首成员要等 peer 起来才能成 quorum → 永不 READY → playbook 永久挂起。
+#   两道有界保护：① unit 侧 etcd_start_timeout_sec 给 systemd 上限；
+#                 ② 编排侧 etcd_startup_health_retries×delay 给 quorum 等待上限。
+#   三台 master 由 Ansible 默认 linear 策略并行到 service 步骤，先到者不串行等 peer。
+#   任一闸门未达成即 fail fast，并输出本成员状态 / peer 可达性 / journalctl 定位命令。
+# =============================================================================
+
+- name: "etcd:startup | 等待集群达到 quorum（有界 {{ etcd_startup_health_retries }}×{{ etcd_startup_health_delay }}s）"
+  ansible.builtin.command:
+    argv: >-
+      {{ [ etcd_bin_dir ~ '/etcdctl',
+           '--endpoints=' ~ (etcd_cluster_client_urls | join(',')),
+           '--dial-timeout=1s', '--command-timeout=2s',
+           'endpoint', 'health', '--cluster' ] + etcd_healthcheck_args }}
+  environment:
+    ETCDCTL_API: "3"
+  register: etcd_startup_health
+  until: >-
+    (etcd_startup_health.stdout_lines | default([])
+     | select('search', 'is healthy') | list | length) >= (etcd_quorum | int)
+  retries: "{{ etcd_startup_health_retries }}"
+  delay: "{{ etcd_startup_health_delay }}"
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: ["etcd", "etcd:service"]
+
+- name: "etcd:startup | 采集本成员状态（诊断）"
+  ansible.builtin.command:
+    argv: ["systemctl", "is-active", "{{ etcd_unit_name }}"]
+  register: etcd_startup_unit_state
+  changed_when: false
+  failed_when: false
+  when: (etcd_startup_health.stdout_lines | default([]) | select('search', 'is healthy') | list | length) < (etcd_quorum | int)
+  tags: ["etcd", "etcd:service"]
+
+- name: "etcd:startup | 采集 peer {{ etcd_current_member.peer_port | default(etcd_port_peer) }} 可达性（诊断）"
+  ansible.builtin.command:
+    argv:
+      - /bin/bash
+      - -c
+      - >-
+        for h in {{ etcd_resolved_members | map(attribute='address') | list | join(' ') }}; do
+          if timeout 1 bash -c 'echo > /dev/tcp/$1/{{ etcd_current_member.peer_port | default(etcd_port_peer) }}' _ "$h" 2>/dev/null; then
+            echo "$h:{{ etcd_current_member.peer_port | default(etcd_port_peer) }} reachable";
+          else
+            echo "$h:{{ etcd_current_member.peer_port | default(etcd_port_peer) }} UNREACHABLE";
+          fi;
+        done
+  register: etcd_startup_peer_probe
+  changed_when: false
+  failed_when: false
+  when: (etcd_startup_health.stdout_lines | default([]) | select('search', 'is healthy') | list | length) < (etcd_quorum | int)
+  tags: ["etcd", "etcd:service"]
+
+- name: "etcd:startup | 采集最近日志（诊断）"
+  ansible.builtin.command:
+    argv: ["journalctl", "-u", "{{ etcd_unit_name }}", "-n", "50", "--no-pager"]
+  register: etcd_startup_journal
+  changed_when: false
+  failed_when: false
+  when: (etcd_startup_health.stdout_lines | default([]) | select('search', 'is healthy') | list | length) < (etcd_quorum | int)
+  tags: ["etcd", "etcd:service"]
+
+- name: "etcd:startup | 断言 quorum 已达成（否则 fail fast 并输出诊断）"
+  ansible.builtin.assert:
+    that:
+      - (etcd_startup_health.stdout_lines | default([]) | select('search', 'is healthy') | list | length) >= (etcd_quorum | int)
+    fail_msg: >-
+      etcd 冷启动未能在有界时间内达成 quorum（要求 >= {{ etcd_quorum }}）。
+      本成员 {{ etcd_member_name }} 状态：{{ etcd_startup_unit_state.stdout | default('未采集') }}；
+      peer {{ etcd_current_member.peer_port | default(etcd_port_peer) }} 可达性：{{ etcd_startup_peer_probe.stdout | default('未采集') }}；
+      endpoint health 输出：{{ etcd_startup_health.stdout | default('') }}。
+      定位命令：journalctl -u {{ etcd_unit_name }} -n 100 --no-pager；
+      最近日志：{{ etcd_startup_journal.stdout | default('未采集') }}。
+  tags: ["etcd", "etcd:service"]

@@ -317,6 +317,9 @@
 | `etcd_service_type` | `notify` | - |
 | `etcd_restart_sec` | `5` | - |
 | `etcd_limit_nofile` | `65536` | - |
+| `etcd_start_timeout_sec` | `90` | C19/A21/D8：Type=notify 的启动上界（秒，0=无限，禁止）。systemd 超时后明确失败，不再无限等 READY。 |
+| `etcd_startup_health_retries` | `30` | 首次启动后的有界 quorum 闸门：最多 retries × delay 秒；未达成则 fail fast 并输出诊断。 |
+| `etcd_startup_health_delay` | `2` | - |
 | `etcd_heartbeat_interval` | `100` | - |
 | `etcd_election_timeout` | `1000` | - |
 | `etcd_snapshot_count` | `10000` | - |
@@ -919,4 +922,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **895** 个默认变量。
+共 **898** 个默认变量。

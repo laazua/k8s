@@ -558,8 +558,8 @@ src = open("tests/add-node/test_add_node_flow.sh", encoding="utf-8").read()
 # 断言测试里存在对 verify.yml 的 YAML/schema 解析，而不是只 grep 文本
 sys.exit(0 if ("verify_schema" in src or "yaml.safe_load" in src) and "schema" in src else 1)
 PY
-check "已 accepted 的 role 均未被改动（T022 例外 haproxy；T023 例外 cluster-addons；T024 例外 pki）" \
-  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons|pki)(/|$)")" ]]'
+check "已 accepted 的 role 均未被改动（T022 例外 haproxy；T023 例外 cluster-addons；T024 例外 pki；T026 例外 etcd）" \
+  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons|pki|etcd)(/|$)")" ]]'
 
 if [[ "$MODE" == "static" ]]; then
   echo

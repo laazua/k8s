@@ -13,3 +13,9 @@
     daemon_reload: true
   when: etcd_manage_service | bool
   tags: ["etcd", "etcd:service"]
+
+# C19/A21/D8：首次启动后再加一道有界 quorum 闸门；超时 fail fast 并输出诊断。
+- name: "etcd:service | 有界健康闸门（等待 quorum，失败则 fail fast 并输出诊断）"
+  ansible.builtin.include_tasks: "{{ role_path }}/tasks/wait_cluster_ready.yml"
+  when: etcd_manage_service | bool
+  tags: ["etcd", "etcd:service"]

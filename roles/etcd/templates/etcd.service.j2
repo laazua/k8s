@@ -16,7 +16,7 @@ ExecStart={{ etcd_bin_dir }}/etcd {{ etcd_exec_args | join(' ') }}
 Restart=always
 RestartSec={{ etcd_restart_sec }}
 LimitNOFILE={{ etcd_limit_nofile }}
-TimeoutStartSec=0
+TimeoutStartSec={{ etcd_start_timeout_sec }}
 
 [Install]
 WantedBy=multi-user.target
