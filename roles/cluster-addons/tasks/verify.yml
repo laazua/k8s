@@ -2,9 +2,7 @@
 - name: "cluster-addons:verify | kubeconfig 权限 0600"
   ansible.builtin.stat:
     path: "{{ item }}"
-  loop:
-    - "{{ cluster_addons_admin_kubeconfig }}"
-    - "{{ cluster_addons_kubelet_kubeconfig }}"
+  loop: "{{ cluster_addons_kubeconfig_items }}"
   register: kc_stat
   tags: ["cluster-addons", "cluster-addons:verify"]
 

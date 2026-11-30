@@ -7,8 +7,9 @@
 #    （通常由 playbooks/site.yml / `make deploy` 统一调用）
 #
 #  顺序契约：base → pki → etcd → keepalived/haproxy → apiserver
-#            → controller-manager → scheduler → containerd → kubelet
+#            → controller-manager → scheduler → containerd
 #            → cluster-addons（kubeconfig/RBAC/CoreDNS 渲染）→ taints
+#  说明：kubelet/kube-proxy 不属于控制面，仅由 playbooks/node.yml 在 [k8s_node] 上部署。
 #  前置：inventory 的 [k8s_master]/[etcd]/[k8s_node] 已按 inventory/hosts.example 填写；
 #        控制面主机已具备 kubectl（cluster-addons 之后 taints 需要）。
 #  受限：本仓库不负责安装 keepalived/haproxy/kubectl 系统包之外的发行版依赖，
@@ -29,8 +30,10 @@
     - role: kube-controller-manager
     - role: kube-scheduler
     - role: containerd
-    - role: kubelet
+    # master 不装 kubelet、无 kubelet 证书：只渲染 admin.conf，跳过 kubelet leaf 校验/kubelet.conf
     - role: cluster-addons
+      vars:
+        cluster_addons_kubelet_enabled: false
     - role: taints
   post_tasks:
     - name: "control-plane | 应用 RBAC 与 CoreDNS 清单（render → apply）"

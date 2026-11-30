@@ -436,9 +436,11 @@ check "control-plane.yml 编排 pki" grep -qE '^\s*- role: pki' playbooks/contro
 check "control-plane.yml 编排 etcd" grep -qE '^\s*- role: etcd' playbooks/control-plane.yml
 check "control-plane.yml 编排 HA（keepalived+haproxy）" \
   bash -c "grep -qE '^\s*- role: keepalived' playbooks/control-plane.yml && grep -qE '^\s*- role: haproxy' playbooks/control-plane.yml"
-for r in kube-apiserver kube-controller-manager kube-scheduler containerd kubelet cluster-addons taints; do
+for r in kube-apiserver kube-controller-manager kube-scheduler containerd cluster-addons taints; do
   check "control-plane.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/control-plane.yml
 done
+check_not "control-plane.yml 不编排 kubelet（T023：kubelet/kube-proxy 仅属 node play）" \
+  grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml
 for r in base containerd kubelet kube-proxy cilium; do
   check "node.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/node.yml
 done
@@ -546,8 +548,8 @@ src = open("tests/add-node/test_add_node_flow.sh", encoding="utf-8").read()
 # 断言测试里存在对 verify.yml 的 YAML/schema 解析，而不是只 grep 文本
 sys.exit(0 if ("verify_schema" in src or "yaml.safe_load" in src) and "schema" in src else 1)
 PY
-check "已 accepted 的 role 均未被改动（T016 只改测试/文档/入口编排；T022 例外 haproxy）" \
-  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/haproxy(/|$)")" ]]'
+check "已 accepted 的 role 均未被改动（T016 只改测试/文档/入口编排；T022 例外 haproxy；T023 例外 cluster-addons）" \
+  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons)(/|$)")" ]]'
 
 if [[ "$MODE" == "static" ]]; then
   echo

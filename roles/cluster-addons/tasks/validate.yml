@@ -63,11 +63,7 @@
 - name: "cluster-addons:validate | leaf 证书存在"
   ansible.builtin.stat:
     path: "{{ item }}"
-  loop:
-    - "{{ cluster_addons_admin_cert }}"
-    - "{{ cluster_addons_admin_key }}"
-    - "{{ cluster_addons_kubelet_cert }}"
-    - "{{ cluster_addons_kubelet_key }}"
+  loop: "{{ cluster_addons_leaf_items }}"
   register: leaf_stats
   tags: ["cluster-addons", "cluster-addons:validate"]
 
@@ -89,9 +85,7 @@
       - -CAfile
       - "{{ cluster_addons_ca_cert }}"
       - "{{ item }}"
-  loop:
-    - "{{ cluster_addons_admin_cert }}"
-    - "{{ cluster_addons_kubelet_cert }}"
+  loop: "{{ cluster_addons_verify_items }}"
   register: verify_chain
   changed_when: false
   failed_when: verify_chain.rc != 0

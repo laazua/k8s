@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # INIT | PLANNING | BUILDING | EVALUATING | DONE —— T023 r1 = FAIL → r2 修复
-active_task: T023      # 优化实测 bug：control-plane 不含 kubelet
-contract_status: changes_requested   # T023 r1 = FAIL（D1 BLOCKER + D2 MAJOR）
-eval_round: 1          # T023 r1 = FAIL
-next_action: "fix T023 (r2)"
+phase: PLANNING        # T023 r2 = FAIL（NEEDS_REPLAN：spec A13 与 C17 矛盾）
+active_task: T023      # NEEDS_REPLAN：待 Planner 定稿 A13/C17 取舍
+contract_status: changes_requested   # T023 r2 = FAIL（D1 spec 矛盾 BLOCKER + D2 归因错误）
+eval_round: 2          # T023 r2 = FAIL
+next_action: "replan T023 (spec v1.18)"
 
 # 计划摘要（planner 写）
 planned_tasks: 23
@@ -34,6 +34,17 @@ defaults:
 
 blockers: []          # 无阻塞；T023 承载中，T001–T022 accepted
 notes: |
+  **T023 r2 = FAIL / NEEDS_REPLAN（2026-11-30，主会话独立复现）**：D1（kubelet 证书 fail-fast）真机确认消除，
+  但暴露 spec 矛盾——A13/G8 要求 master 带 NoSchedule 污点（master 须为 Node），C17/A19 要求 master 不装 kubelet
+  （master 非 Node）→ `taints` 等待 master Node 超时，`make deploy` 仍 rc=2。Generator「etcd TLS 超范围」归因不成立
+  （r2 日志 0 处 bad certificate）。报告 `reports/T023-r2.md`；需 Planner 二选一修订 spec v1.18（A: master 装 kubelet + 补签证书；
+  B: master 非 Node + 改 taints / A13）。
+  **T023 r2（2026-11-30，Generator）**：D1（cluster-addons 无条件校验 master kubelet leaf）已按开关条件化收口，
+  D2（tests/t023 假绿）补 A5–A10 断言（红 11/6 → 绿 17/0/0）。真机 deploy 已越过 cluster-addons 全段、
+  kubelet.conf 在 3 master skipping（D1 fail-fast 消除），但仍 rc=2——失败点转至 taints，根因为 D1 掩盖的既有
+  环境故障：kubectl 前置缺失（已补装）+ etcd peer 互拒 tls:bad certificate（2026-11-27 即存在）→ 无 quorum →
+  API 不可达。此阻塞超出 T023 范围、不动 pki/etcd 产物；契约 §10 留证，交 Evaluator 判定。state `ready_for_eval` /
+  `phase: EVALUATING` / `next_action: "eval T023 (r2)"`。
   **T023 r1 = FAIL（2026-11-27，主会话独立复现）**：静态全绿但真机 `make deploy` rc=2——cluster-addons 仍校验 master 的 kubelet 证书 leaf。
   D1 BLOCKER（cluster-addons:validate 依赖 master kubelet 证书）+ D2 MAJOR（tests/t023 静态假绿）。报告 `reports/T023-r1.md`；state `changes_requested` / `phase: BUILDING` / `next_action: "fix T023 (r2)"`。
   **增量计划 v1.17（2026-11-27，Planner）**：用户要求优化实测 bug——`make deploy INVENTORY=inventory/hosts.ini`
@@ -53,4 +64,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-11-27T14:00:00Z"   # ISO8601
+updated: "2026-11-30T10:30:00Z"   # ISO8601

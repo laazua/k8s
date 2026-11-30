@@ -143,6 +143,10 @@
 | `cluster_addons_kubelet_cert` | `"{{ cluster_addons_pki_dir }}/kubelet/{{ cluster_addons_kubelet_node }}.crt"` | - |
 | `cluster_addons_kubelet_key` | `"{{ cluster_addons_pki_dir }}/kubelet/{{ cluster_addons_kubelet_node }}.key"` | - |
 | `cluster_addons_kubelet_user` | `"system:node:{{ cluster_addons_kubelet_node }}"` | - |
+| `cluster_addons_kubelet_enabled` | `true` | 是否在本机处理 kubelet 凭据（kubelet.conf 渲染 + kubelet leaf 校验/内嵌）。 control-plane（master）不装 kubelet 且无 kubelet 证书，必须置 false； 沙箱独立渲染（tests/cluster-addons/render.yml）保持默认 true。 |
+| `cluster_addons_leaf_items` | `"{{ [cluster_addons_admin_cert, cluster_addons_admin_key] + ([cluster_addons_kubelet_cert, cluster_addons_kubelet_key] if (cluster_addons_kubelet_enabled \| bool) else []) }}"` | 条件化清单：始终含 admin；仅在启用 kubelet 凭据处理时追加 kubelet leaf/kubeconfig。 |
+| `cluster_addons_verify_items` | `"{{ [cluster_addons_admin_cert] + ([cluster_addons_kubelet_cert] if (cluster_addons_kubelet_enabled \| bool) else []) }}"` | - |
+| `cluster_addons_kubeconfig_items` | `"{{ [cluster_addons_admin_kubeconfig] + ([cluster_addons_kubelet_kubeconfig] if (cluster_addons_kubelet_enabled \| bool) else []) }}"` | - |
 | `cluster_addons_kubelet_group` | `system:nodes` | - |
 | `cluster_addons_coredns_namespace` | `"{{ k8s_system_namespace \| default('kube-system') }}"` | - |
 | `cluster_addons_coredns_service_account` | `coredns` | - |
@@ -910,4 +914,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **886** 个默认变量。
+共 **890** 个默认变量。
