@@ -9,6 +9,49 @@
 
 ---
 
+## [2026-11-30] Evaluator（主会话）· **T024 r1 = PASS → 项目 DONE（24/24）**
+
+- 独立复现：`tests/t024` 29/0/0 ×2；lint/skeleton 27/0/full_flow 105/0/syntax/varsdoc(895) 全 rc=0；
+  牙齿：删除 `pki_authority_host` → rc=1，恢复后 29/0/0（`cmp` RESTORE_OK）。
+- **独立真机 `make deploy INVENTORY=inventory/hosts.ini` rc=0**（`/tmp/opencode/t024_eval_deploy.log`）：
+  四主机 `failed=0 changed=0`；三 master 三 CA 指纹逐一对齐；`/usr/local/bin/etcdctl endpoint health` 三成员 healthy；
+  `kubectl get nodes` 仅 `k8s-node-01 Ready`、master kubelet inactive；`/healthz` = ok。备份 tar.gz 存在。
+- 报告 `reports/T024-r1.md`；state `DONE` / `active_task: none` / `done_tasks: 24`；roadmap T024 → done。
+- **非阻塞遗留**：L1 诊断期手工前置（containerd proxy drop-in / cilium 镜像预拉+apply / firewall 10250 /
+  SELinux CIL / VIP 本地路由 / iptables 包 / kube-proxy 引导凭据）未入库，干净环境一键复现未验证；
+  L2 Cilium 清单缺 CRD/镜像 tag/ENTRYPOINT，数据面完整可用未验；L3 kube-proxy 仍复用 admin.conf。
+  后续如需彻底可复现/最小权限，另立任务吸收。
+
+---
+
+## [2026-11-30] Generator · **T024 红→绿完成，真机 rc=0 + Node Ready，交 Evaluator**
+
+- **做了什么**：①`roles/pki` 新增权威机判定（`pki_authority_host`/`pki_is_authority`，默认 `[k8s_master]` 第一台，
+  沙箱 localhost 不在组内仍按权威处理），CA/leaf/SA/kubelet 生成只在权威机执行；
+  ②新 `tasks/cluster{,_target,_backup}.yml` 按内容 sha256 收敛到其它 master（整套 PKI）与 node（CA + 本节点 kubelet cert/key），
+  收敛前备份 pki 与 etcd 数据目录（tar 对运行中的 WAL 以「文件存在且非空」判定，避免 rc=1 误判）；
+  ③apiserver 证书 SAN 缺 VIP 时定向删除触发重签；④node.yml 从权威机分发 admin.conf（kube-proxy source）、
+  装 iptables、修 VIP 本地二层路由、写最小 bridge CNI 配置使 NetworkReady；⑤control-plane.yml 装 SELinux CIL 规则
+  （keepalived_t 只读 haproxy pid）并 flush_handlers 后再 kubectl apply。**未**动 `spec.md`/`roadmap.md`/评估报告/
+  `roles/taints`/`tests/taints`；T023 的 master 非 Node 语义保留（真机 master kubelet inactive、Node 列表无 master）。
+- **改了哪些文件**：`roles/pki/{defaults/main.yml,tasks/{facts,main,cluster,cluster_target,cluster_backup}.yml}`、
+  `playbooks/{control-plane,node}.yml`、`tests/t024/test_t024.sh`（新建）、`tests/e2e/full_flow.sh`（仅 accepted-role
+  例外加 pki）、`docs/variables.md`、`docs/harness/state/contracts/T024.md`、本 handoff、`state.yaml`。
+- **怎么验证**：`bash tests/t024/test_t024.sh` ×2 → 29/0/0；`make lint`/`skeleton`(27/0)/`full_flow --static-only`(105/0)/
+  `syntax INVENTORY=inventory/hosts.ini`/`gen_vars_doc --check` 全 rc=0；真机 `make deploy INVENTORY=inventory/hosts.ini`
+  三次 rc=0（`/tmp/opencode/t024_deploy_final.log`、`t024_deploy_final2.log`），最后一次全主机 `changed=0 failed=0`。
+- **真机证据**：三 master 三 CA sha256 逐一对齐（`t024_final_evidence.log`）；etcd 71/72/73 `is healthy`
+  （`t024_etcd_evidence.log`）；`kubectl get nodes` 仅 `k8s-node-01 Ready`（`t024_nodes_final.log`）；
+  三 master kubelet `inactive`。
+- **回滚**：目标机 `/etc/kubernetes/pki.bak-pre-pki-sync-<ts>.tar.gz` 与
+  `/var/lib/etcd.bak-pre-pki-sync-<ts>.tar.gz`；停服务→解压恢复→按需 `etcdctl snapshot restore`→启服务。
+- **遗留/风险**：Cilium 清单缺 CRD、镜像 tag 需 `v`、agent 无 ENTRYPOINT（诊断期手工 apply + 预拉镜像才跑起来），
+  完整 Cilium 数据面属独立缺陷；kube-proxy 仍用 admin.conf 引导凭据（安全改进另立任务）；
+  诊断期手工动作（containerd proxy drop-in、镜像预拉、cilium apply、firewall 10250）未入库，契约 §10 已标注。
+- **下一步**：`state.yaml` → `ready_for_eval` / `EVALUATING` / `eval_round: 0` / `next_action: "eval T024"`；roadmap T024 保持 todo。
+
+---
+
 ## [2026-11-30] Evaluator（主会话）· **T023 r3 = PASS → accepted，转 T024**
 
 - 独立复现：`tests/t023` 28/0/0 ×2；`make lint`/`skeleton` 27/0/`full_flow --static-only` 105/0/`make syntax` 全 rc=0；
@@ -1026,3 +1069,4 @@
   - T008 遗留（未在本次处理，避免越界）：证书身份不符缺定向 fail-fast 断言；
     `--cgroup-driver` 已弃用（T015）。
 - 下一步建议（`state.yaml.next_action`）：`eval T009`。
+

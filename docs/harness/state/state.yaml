@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # T023 r3 = PASS（accepted）；T024 真机 PKI 集群一致性待实现
-active_task: T024      # 共享 CA + node 凭据分发 + 真机 deploy rc=0
-contract_status: none   # T024 需新建契约
-eval_round: 3          # T023 r3 = PASS（accepted）
-next_action: "build T024"
+phase: DONE            # 24/24 accepted；真机 make deploy rc=0
+active_task: none      # 所有任务完成
+contract_status: accepted    # T024 r1 = PASS
+eval_round: 1          # T024 r1 = PASS
+next_action: "none (项目 DONE：24/24 accepted)"
 
 # 计划摘要（planner 写）
 planned_tasks: 24
-done_tasks: 23         # T001–T023 全部 accepted
+done_tasks: 24         # T001–T024 全部 accepted
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -32,8 +32,18 @@ defaults:
   exec_user_model: "普通用户免密 SSH + 免密 sudo（ansible_user=<user>，play 级 become: true → root）；不 root 直连、不硬编码 /root、不显式 sudo/su；delegate_to 任务继承 become（控制端亦需 sudo）"
   license: "MIT（版权 laazua 2026）"
 
-blockers: []          # T023 r3 + T024 承载真实部署闭环
+blockers: []          # 无阻塞；遗留 L1–L3 见 handoff
 notes: |
+  **项目 DONE（2026-11-30）：24/24 accepted**。T024 r1 = PASS（主会话独立复现）：tests/t024 29/0/0 ×2、
+  牙齿判红、三 master 三 CA 指纹对齐、etcd 三成员 healthy、node Ready、master kubelet inactive；
+  独立真机 `make deploy` rc=0 且四主机 changed=0 failed=0。报告 `reports/T024-r1.md`；
+  非阻塞遗留：L1 手工前置未入库（干净环境复现未验）、L2 Cilium 数据面、L3 kube-proxy 专用凭据。
+  **T024（2026-11-30，Generator）**：红 15/14 → 绿 29/0/0 ×2；lint/skeleton(27/0)/full_flow static(105/0)/
+  syntax/varsdoc 全 rc=0。真机 `make deploy INVENTORY=inventory/hosts.ini` 三次 rc=0，末次四主机全 changed=0 failed=0；
+  三 master 三 CA sha256 逐一对齐、etcd 71/72/73 三成员 healthy、`kubectl get nodes` 仅 k8s-node-01 Ready、
+  三 master kubelet inactive。实现：pki 权威机单一来源 + 按内容收敛分发 + 收敛前 pki/etcd 备份 + SAN 漂移自愈；
+  另修独立阻塞（SELinux keepalived CIL、VIP 本地路由、iptables、node kube-proxy 凭据、最小 CNI 使 NetworkReady）。
+  契约 `contracts/T024.md` ready_for_eval；state EVALUATING / eval_round 0 / next_action eval T024；roadmap T024 保持 todo。
   **T023 r3 = PASS（2026-11-30，主会话独立复现）**：28/0/0 ×2、lint/skeleton/static/syntax 全绿；
   牙齿真实注入 taints/等待 Node 均判红并恢复；两次独立真机 deploy 均无 kubelet 证书/等待 Node 失败，
   剩余 rc=2 为 control-plane post_tasks kubectl apply 的 API VIP i/o timeout（T024）。报告 `reports/T023-r3.md`；
@@ -81,4 +91,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-11-30T03:20:00Z"   # ISO8601
+updated: "2026-11-30T06:40:00Z"   # ISO8601
