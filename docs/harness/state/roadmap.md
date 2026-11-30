@@ -1,6 +1,10 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.18，Planner，2026-11-30）**，取代 v1.17。上游：`spec.md`（G1–G13 / A1–A20 / C1–C18 / D1–D7 / R8）。
+> 状态：**已复核定稿（v1.19，Planner，2026-11-30）**，取代 v1.18。上游：`spec.md`（G1–G13 / A1–A20 / C1–C18 / D1–D7 / R8）。
+> v1.19 变更：用户真机复跑发现三 master 仍 `containerd active`（`control-plane.yml` roles 含 `containerd`），违反决策 B；
+> v1.18 的 C17/A19/D6 只点名 kubelet/kube-proxy，漏列 CRI 运行时。新增 **T025 控制面移除 containerd**
+> （control-plane play 不编排 containerd + master 历史残留幂等 stop/disable + 真机 deploy rc=0 且 node 不受影响）；
+> 任务数 **25**；state `phase: BUILDING` / `active_task: T025` / `next_action: "build T025"`。
 > v1.18 变更（用户决策 B）：**master 彻底非 Node**——master 只装控制面必要组件，node 只装 node 必要组件。
 > 改写 T023 验收（标准拓扑不产生/不等待 master Node，taints 仅混合拓扑入口）；新增 **T024 真机 PKI 集群一致性**
 > （三 master CA 同指纹 + node 凭据分发 + `make deploy` rc=0）；C18/A20/D7；任务数 **24**；
@@ -61,12 +65,13 @@
 > **D2/D3/D5（测试卫生）**：B5 宿主快照仍有全局 vxlan 计数与采集失败静默、`pkill -f` 匹配过宽、
 > cluster-id/API endpoint/version 缺动态变体 → 在 T011/T012 的测试中避免同类问题，或另立收尾任务。
 
-## 增量任务（v1.18）
+## 增量任务（v1.19）
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T023 | done | 控制面组件归属收口（master 彻底非 Node） | `playbooks/control-plane.yml`, `playbooks/site.yml`, `tests/t023/`, `docs/usage.md` | `control-plane` play 不含 `kubelet`/`kube-proxy` 且不等待 master Node（taints 不在该 play 编排或对标准拓扑 no-op）；master 上 kubelet 非 active；`kubectl get nodes` 不含 master；真机 deploy 日志不再出现 kubelet 证书/等待 Node 失败（剩余失败只能归因 T024 PKI/API）[C17/A13/A19] | T022, T016 | 静态断言（含牙齿）+ 真机 deploy 日志 | normal |
 | T024 | done | 真机 PKI 集群一致性（共享 CA + node 凭据分发） | `roles/pki/`, `roles/kubelet/`, `playbooks/`, `tests/t024/` | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node kubelet 凭据由控制面分发、kubelet active、Node Ready；`make deploy INVENTORY=inventory/hosts.ini` rc=0 且二次执行不回退 [C18/A20] | T023 | 真机 deploy rc=0 + 指纹/etcd/Node 断言 | normal |
+| T025 | todo | 控制面移除 containerd（node-only 运行时收口） | `playbooks/control-plane.yml`, `tests/t025/`, `docs/usage.md` | `control-plane` play 的 roles 不含 `containerd`；master 上 containerd 非 active（历史残留幂等 stop/disable）；`node` play 仍含 `containerd` 且 node 上 active、`crictl info`/Node Ready 不回退；真机 `make deploy INVENTORY=inventory/hosts.ini` rc=0 且四主机 changed=0 [C17/A19/D6] | T024 | 静态断言（含牙齿）+ 真机 deploy + 服务状态读回 | normal |
 
 ## 依赖与并行
 

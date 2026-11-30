@@ -1,10 +1,14 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.18，Planner，2026-11-30）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.19，Planner，2026-11-30）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.19（2026-11-30）：用户真机复跑后发现 **`containerd` 仍安装在三台 master**（`playbooks/control-plane.yml` 的 roles 含
+>   `containerd`，实测三 master `containerd active`），违反决策 B「master 只装控制面必要组件」。v1.18 的 C17/A19/D6 只点名了
+>   `kubelet`/`kube-proxy`，漏列 CRI 运行时 `containerd`（含 CNI plugins）。本次显式把 `containerd` 归入 node 组件：
+>   修订 **C17 / A19 / D6**，新增 **T025**（control-plane 不编排 containerd，master 历史残留幂等 stop/disable）。任务数 25。
 > - v1.18（2026-11-30）：**用户决策 B——master 彻底非 Node**（master 只装控制面必要组件，node 只装 node 必要组件）。
 >   改写 **C4 / C17 / A13 / A19 / D6**：标准拓扑 master 不注册为 Node、不等待/写入 master 污点，taints 仅用于显式混合拓扑。
 >   另新增 **C18 / A20 / D7**（PKI 集群一致性）与 **T024**：T023 真机复跑实测三 master 的
@@ -156,11 +160,12 @@
       风险：需 root 或 `cap_net_bind_service`，或改用 `haproxy_port`（默认 16443，实测已设）；
    ③ SELinux：`setsebool -P haproxy_connect_any=1`；bind 权限另需满足；
    ④ kubelet 客户端证书/私钥/CA 由 T004/T014 签发流程提供（缺省报明确错误，属预期）。
-17. **控制面组件归属（v1.18 改写，用户决策 B；T023 起适用）**：master **彻底非 Node**——只跑控制面组件
+17. **控制面组件归属（v1.19 改写，用户决策 B；T023/T025 起适用）**：master **彻底非 Node**——只跑控制面组件
     （apiserver/controller-manager/scheduler/etcd/keepalived/haproxy 等），不得安装或启动
-    `kubelet`/`kube-proxy`；`control-plane` play 不得包含 node 组件 role，也不得包含任何「等待/管理
-    master Node 对象」的调度约束任务（taints 仅保留为显式混合拓扑的独立入口）。`pki` 只为 `[k8s_node]`
-    签发 kubelet 客户端证书。标准拓扑下 `make deploy` 不得因 master 缺 kubelet 证书或等待 master Node 而失败 [C17]。
+    `kubelet`/`kube-proxy`/`containerd`（CRI 与 CNI plugins 同属 node 运行时）；`control-plane` play 不得包含这些
+    node 组件 role，也不得包含任何「等待/管理 master Node 对象」的调度约束任务（taints 仅保留为显式混合拓扑的独立入口）。
+    `pki` 只为 `[k8s_node]` 签发 kubelet 客户端证书。成功 `make deploy` 后，master 上 kubelet/containerd 均非 active
+    （历史残留由 play 幂等 stop/disable）；node 上 kubelet/containerd active、Node Ready [C17]。
 18. **PKI 集群一致性（v1.18 新增，T024 起适用）**：`kubernetes-ca` / `etcd-ca` / `front-proxy-ca` 必须
     **全集群唯一**（所有 master 上同一 CA 指纹），由单一来源生成后分发，禁止每台主机各自生成 CA；
     node 消费的 kubelet 凭据（CA/cert/key）必须由控制面分发到该 node。真实部署实测：三 master 的三个 CA
@@ -214,7 +219,7 @@
 | A16 | 端到端 | 从干净 inventory 一条命令得到可用 HA 集群，全流程文档可复现 |
 | A17 | 执行身份（v1.14 新增） | 普通用户 SSH + 免密 sudo 下可用：5 个入口 play 均 `become: true`；无 `/root` 硬编码、无显式 `sudo`/`su`；`inventory/hosts.example` 与 `docs/usage.md` 给出 `ansible_user`/`ansible_become_*` 配置与「控制端 delegated 任务也需 sudo」说明；沙箱内以该用户对 base role 实跑，首次 `changed>0` 且落盘属主为 root，二次 `changed=0`；缺免密 sudo 时失败信息可诊断（C15） |
 | A18 | 开源协议 MIT | `LICENSE` 存在且文本为 MIT；`README.md` 含许可声明 | MIT 文本 + `laazua`（2026） |
-| A19 | 控制面组件归属 | `control-plane` play 不含 `kubelet`/`kube-proxy`，且不等待 master Node；master 上 kubelet 非 active/不存在；`kubectl get nodes` 不含 master | 真机 `make deploy` 日志中**不再出现** master kubelet 证书缺失或 `等待控制面 Node` 失败；若仍 rc≠0，失败点必须可归因 **T024**（PKI/API/证书分发），并在契约 §10 给出日志证据 [C17] |
+| A19 | 控制面组件归属 | `control-plane` play 不含 `kubelet`/`kube-proxy`/`containerd`，且不等待 master Node；master 上 kubelet、containerd 均非 active/不存在；`kubectl get nodes` 不含 master | 真机 `make deploy` rc=0；日志中**不再出现** master kubelet 证书缺失或 `等待控制面 Node` 失败；ansible 读回三 master `systemctl is-active kubelet containerd` 均非 active，node 两者 active [C17/T023/T025] |
 | A20 | PKI 集群一致性（v1.18 新增） | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node 的 kubelet 凭据由控制面分发且 kubelet active、Node Ready | 真机 `make deploy` rc=0 + 二次执行不回退 [C18] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
@@ -304,14 +309,15 @@
 - 假设：后续新增第三方依赖/代码须为 MIT/Apache-2.0 兼容许可，不引入 AGPL/GPLv3-only 等重许可。
 - 理由：满足用户本次补充需求，且对内部/小团队部署工具的再分发友好。
 
-**D6 · 控制面组件归属（v1.18，用户决策 B）**
-- 决策：master **彻底非 Node**。`control-plane` play 只装控制面组件，不含 `kubelet`/`kube-proxy`；
-  node 组件只在 `node` play。标准拓扑不产生 master Node 对象，故**不需要、也不得等待/写入 master 污点**；
-  `playbooks/taints.yml` 保留为显式混合拓扑入口（master 同时加入 `[k8s_node]` 时使用）。
-- 假设：单节点/测试拓扑如需 master 兼任 node，必须显式把该主机加入 `[k8s_node]`（同时装 kubelet、签证书、打污点），
-  不隐式承载。
-- 理由：README 高可用架构章节明确「仅调度业务工作负载至 k8s_node」，master 不装 node 组件；
-  实测 control-plane 含 kubelet 导致 `make deploy` 在 master fail-fast（rc=2）。
+**D6 · 控制面组件归属（v1.19，用户决策 B）**
+- 决策：master **彻底非 Node**。`control-plane` play 只装控制面组件，不含 `kubelet`/`kube-proxy`/`containerd`
+  （CRI + CNI plugins 也属 node 运行时）；node 组件只在 `node` play。标准拓扑不产生 master Node 对象，
+  故**不需要、也不得等待/写入 master 污点**；`playbooks/taints.yml` 保留为显式混合拓扑入口。
+- 假设：单节点/测试拓扑如需 master 兼任 node，必须显式把该主机加入 `[k8s_node]`（同时装 kubelet/containerd、
+  签证书、打污点），不隐式承载。历史部署在 master 残留的 kubelet/containerd 服务由 play 幂等 stop/disable，
+  二进制残留不强制卸载（避免破坏性删除），但不得运行。
+- 理由：README 高可用架构章节明确「仅调度业务工作负载至 k8s_node」；master 上的 containerd 无控制面消费者，
+  实测三 master containerd active，是 v1.18 漏列导致的违规，须由 T025 收口。
 
 **D7 · PKI 单一来源（v1.18）**
 - 决策：CA 由单一来源生成并分发到全部 master（同一指纹）；node kubelet 凭据由控制面签发并分发。
@@ -344,5 +350,5 @@
 | harness 系统 | G13（已满足，非本 roadmap 范围） |
 | 执行身份：普通用户 + 免密 sudo（用户补充，v1.14） | C15 / A17 / D4 / T020 |
 | 开源协议 MIT（用户补充，v1.15） | D5 / A18 / T021 |
-| 控制面组件归属（master 彻底非 Node，用户决策 B，v1.18） | C17 / A19 / D6 / T023 |
+| 控制面组件归属（master 彻底非 Node，含 containerd，用户决策 B，v1.19） | C17 / A19 / D6 / T023 / T025 |
 | PKI 集群一致性（真实多主机，v1.18） | C18 / A20 / D7 / T024 |

@@ -9,6 +9,22 @@
 
 ---
 
+## [2026-11-30] Planner · **plan v1.19：T025 控制面移除 containerd（修 v1.18 漏列）**
+
+- **用户反馈**：真机 `make deploy INVENTORY=inventory/hosts.ini` 已 rc=0，但三 master 仍 `containerd active`；
+  T023 决策 B 要求 master 只装控制面必要组件、node 只装 node 必要组件，master 装 containerd 违反该规定。
+- **核实**：`playbooks/control-plane.yml` roles 含 `containerd`（第 94 行）；控制面组件（etcd/apiserver/cm/scheduler/
+  keepalived/haproxy/cluster-addons）均无 crictl/containerd 消费者；`node.yml` 已含 containerd。
+- **根因**：v1.18 的 C17/A19/D6 只点名 `kubelet`/`kube-proxy`，未把 CRI 运行时 `containerd`（含 CNI plugins）归入 node 组件。
+- **spec v1.19**：改写 C17/A19/D6，明确 `control-plane` play 不得含 `containerd`，master 上 kubelet/containerd 均非 active
+  （历史残留幂等 stop/disable，不强制删二进制）；node 上两者 active、Node Ready 不回退。
+- **roadmap v1.19**：新增 **T025**（依赖 T024，QAgate normal）；任务数 25。state `BUILDING` / `T025` /
+  `contract_status: none` / `eval_round: 0` / `next_action: "build T025"`。
+- **下一步**：Generator 按 TDD 移除 control-plane 的 containerd role + 加 stop/disable guard，真机复跑 deploy 至 rc=0
+  并读回 master containerd inactive / node active；Evaluator 独立复验。
+
+---
+
 ## [2026-11-30] Evaluator（主会话）· **T024 r1 = PASS → 项目 DONE（24/24）**
 
 - 独立复现：`tests/t024` 29/0/0 ×2；lint/skeleton 27/0/full_flow 105/0/syntax/varsdoc(895) 全 rc=0；
