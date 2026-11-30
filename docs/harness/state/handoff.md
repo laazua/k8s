@@ -9,6 +9,25 @@
 
 ---
 
+## [2026-11-30] Planner · **plan v1.20：T026 修复 etcd 冷启动卡死（服务启动有界性）**
+
+- **用户操作**：按前述清理流程删除全部 k8s 组件后手动重装，`make deploy INVENTORY=inventory/hosts.ini` 永久卡在
+  `TASK [etcd : etcd:service | 启用并启动 etcd（etcd.service）]`（>10 分钟）。
+- **根因（主会话真机诊断）**：
+  ① `roles/etcd/templates/etcd.service.j2:19` 写死 `TimeoutStartSec=0`（infinity），`Type={{ etcd_service_type }}` 默认 `notify`；
+  ② `ansible.builtin.systemd state=started` 必须等 etcd 发 READY=1；
+  ③ 清理后 `/var/lib/etcd` 为空、二进制被删（冷启动），master-02 先到 service 步骤，但另外两台 2380 尚未监听
+     （journal 持续 `dial tcp 192.168.165.71/.73:2380: connect: connection refused` + pre-vote 选举），
+     etcd 从未 `ready to serve` → systemd 永远停在 `activating (start)` → 无限等待。
+  ④ 已有的 `wait_member_healthy.yml` 只用于 handler（滚动重启），**首次 service 启动没有健康闸门**。
+- **已处置**：kill 卡死的 deploy 进程（PID 1805586/1805590/1816937/1816938）+ 停 master-02 etcd；当前无残留进程。
+- **spec v1.20**：新增 **C19 / A21 / D8** —— 服务启动必须有界、`Type=notify` 禁用无限超时、超时 fail fast 并输出
+  （成员状态/peer 可达性/日志定位命令）；冷启动必须有限收敛或明确失败。
+- **roadmap v1.20**：新增 **T026**（依赖 T025，QAgate normal）；任务数 26。
+- **下一步**：Generator TDD 修 etcd 启动有界性 + 冷启动健康闸门，真机复跑清理后的 `make deploy`（有界计时）验证不挂起。
+
+---
+
 ## [2026-11-30] 运维操作（主会话）· **真机 4 节点 k8s 组件已全量清理（用户要求，准备手动重装）**
 
 - 用户指令：登录集群节点，把安装的 k8s 相关组件清理掉，随后手动重新安装。

@@ -1,10 +1,15 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.19，Planner，2026-11-30）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.20，Planner，2026-11-30）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.20（2026-11-30）：用户清理全部 k8s 组件后**手动重装**，`make deploy` 永久卡在
+>   `etcd:service | 启用并启动 etcd`（master-02 `systemctl start etcd.service` 持续 `activating (start)` 超 10 分钟）。
+>   根因：unit 模板写死 `Type=notify` + `TimeoutStartSec=0`（无限等待），冷启动（空数据目录、peer 未就绪）时 etcd
+>   不发 READY → systemd 永久等待 → playbook 卡死。新增 **C19 / A21 / D8 / T026**：etcd 服务启动必须可终止、有界，
+>   失败要 fail fast 可诊断，不得无限挂起；任务数 26。
 > - v1.19（2026-11-30）：用户真机复跑后发现 **`containerd` 仍安装在三台 master**（`playbooks/control-plane.yml` 的 roles 含
 >   `containerd`，实测三 master `containerd active`），违反决策 B「master 只装控制面必要组件」。v1.18 的 C17/A19/D6 只点名了
 >   `kubelet`/`kube-proxy`，漏列 CRI 运行时 `containerd`（含 CNI plugins）。本次显式把 `containerd` 归入 node 组件：
@@ -170,6 +175,9 @@
     **全集群唯一**（所有 master 上同一 CA 指纹），由单一来源生成后分发，禁止每台主机各自生成 CA；
     node 消费的 kubelet 凭据（CA/cert/key）必须由控制面分发到该 node。真实部署实测：三 master 的三个 CA
     指纹互不相同 → etcd peer `tls: bad certificate`、API 不可用 → `make deploy` 无法 rc=0 [C18]。
+19. **服务启动的有界性（v1.20 新增，T026 起适用）**：任何由 role 启动的 systemd 服务，其"启动成功"必须有界且可判定；
+    对 `Type=notify` 服务必须设置有限 `TimeoutStartSec` 或等价的 READY 等待上界，超时须 **fail fast 并给出可诊断信息**，
+    禁止无限等待导致 playbook 永久挂起。冷启动（空数据目录/首次部署、peer 尚未就绪）场景必须能在有限时间内收敛或明确失败 [C19]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -221,6 +229,7 @@
 | A18 | 开源协议 MIT | `LICENSE` 存在且文本为 MIT；`README.md` 含许可声明 | MIT 文本 + `laazua`（2026） |
 | A19 | 控制面组件归属 | `control-plane` play 不含 `kubelet`/`kube-proxy`/`containerd`，且不等待 master Node；master 上 kubelet、containerd 均非 active/不存在；`kubectl get nodes` 不含 master | 真机 `make deploy` rc=0；日志中**不再出现** master kubelet 证书缺失或 `等待控制面 Node` 失败；ansible 读回三 master `systemctl is-active kubelet containerd` 均非 active，node 两者 active [C17/T023/T025] |
 | A20 | PKI 集群一致性（v1.18 新增） | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node 的 kubelet 凭据由控制面分发且 kubelet active、Node Ready | 真机 `make deploy` rc=0 + 二次执行不回退 [C18] |
+| A21 | 服务启动有界性（v1.20 新增） | `etcd.service` 的 `TimeoutStartSec` 有限（非 0/infinity）；冷启动（空 `/var/lib/etcd`）下 `make deploy` 的 etcd:service 步骤有界（rc=0 或明确 fail），不得无限挂起；超时有可诊断信息 [C19] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -324,6 +333,13 @@
 - 假设：分发走 Ansible（delegate_to/fetch+copy）或共享制品目录，不引入外部 secret 管理。
 - 理由：真实部署三 master CA 指纹各不相同，etcd peer TLS 互拒、API 不可用；A5/A6/A8 均依赖集群级 PKI 一致。
 
+**D8 · 服务启动有界性（v1.20）**
+- 决策：`Type=notify` 服务不得配 `TimeoutStartSec=0`（无限）；etcd 启动必须设置有限超时，超时 fail fast 并输出诊断
+  （含本成员状态、peer 可达性、最近日志定位命令），禁止 playbook 无限挂起。
+- 假设：冷启动首成员可能因 peer 未就绪而暂时无法 READY，有限超时后由编排层决定是否重试/ rollback，而不是干等。
+- 理由：用户清理后手动重装，`systemctl start etcd.service` 因 `Type=notify` + 无限超时 + 无 quorum 永久停在 activating，
+  实测卡死 >10 分钟（真机证据：journal 持续 pre-vote、2380 connection refused、无 `ready to serve`）。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -352,3 +368,4 @@
 | 开源协议 MIT（用户补充，v1.15） | D5 / A18 / T021 |
 | 控制面组件归属（master 彻底非 Node，含 containerd，用户决策 B，v1.19） | C17 / A19 / D6 / T023 / T025 |
 | PKI 集群一致性（真实多主机，v1.18） | C18 / A20 / D7 / T024 |
+| 服务启动有界性（清理后冷启动，v1.20） | C19 / A21 / D8 / T026 |
