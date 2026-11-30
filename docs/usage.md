@@ -177,7 +177,10 @@ KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
 ## 调度约束
 
 标准拓扑下 master **不装 kubelet、不是 Node**，业务只调度到 `[k8s_node]`，无需给 master 打污点。
-`control-plane.yml` 会幂等停止/禁用历史上残留的 kubelet（仅当该主机不在 `[k8s_node]`），不安装也不启动它。
+master 不装、不运行 containerd（CRI + CNI plugins）；containerd 运行时只属 `[k8s_node]`，由 `node.yml` 装配，
+node 上 containerd/kubelet 均 active、Node Ready 不受影响。
+`control-plane.yml` 会幂等停止/禁用历史上残留的 kubelet 与 containerd（仅当该主机不在 `[k8s_node]`），
+不安装也不启动它们，也不卸载二进制。
 
 仅当显式混合拓扑（master 同时加入 `[k8s_node]`）时，才用 `taints.yml` 给这些主机打 `NoSchedule` 污点并加角色标签。
 重复执行 `changed=0`；`--check` 只读、不写 API。

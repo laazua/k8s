@@ -436,9 +436,11 @@ check "control-plane.yml 编排 pki" grep -qE '^\s*- role: pki' playbooks/contro
 check "control-plane.yml 编排 etcd" grep -qE '^\s*- role: etcd' playbooks/control-plane.yml
 check "control-plane.yml 编排 HA（keepalived+haproxy）" \
   bash -c "grep -qE '^\s*- role: keepalived' playbooks/control-plane.yml && grep -qE '^\s*- role: haproxy' playbooks/control-plane.yml"
-for r in kube-apiserver kube-controller-manager kube-scheduler containerd cluster-addons; do
+for r in kube-apiserver kube-controller-manager kube-scheduler cluster-addons; do
   check "control-plane.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/control-plane.yml
 done
+check_not "control-plane.yml 不编排 containerd（T025：CRI/CNI 运行时仅属 node play）" \
+  grep -qE '^\s*- role: containerd' playbooks/control-plane.yml
 check_not "control-plane.yml 不编排 kubelet（T023：kubelet/kube-proxy 仅属 node play）" \
   grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml
 check_not "control-plane.yml 不编排 taints（T023：master 非 Node；taints 仅混合拓扑入口）" \

@@ -7,11 +7,12 @@
 #    （通常由 playbooks/site.yml / `make deploy` 统一调用）
 #
 #  顺序契约：base → pki → etcd → keepalived/haproxy → apiserver
-#            → controller-manager → scheduler → containerd
+#            → controller-manager → scheduler
 #            → cluster-addons（kubeconfig/RBAC/CoreDNS 渲染）
-#  说明：标准拓扑 master 彻底非 Node：kubelet/kube-proxy 不属于控制面，仅由 playbooks/node.yml
-#        在 [k8s_node] 上部署。本 play 会幂等停止/禁用历史残留的 kubelet（仅在主机不属于
-#        [k8s_node] 时），不安装/不启动 kubelet。调度约束（taints）不在本 play 编排；
+#  说明：标准拓扑 master 彻底非 Node：kubelet/kube-proxy/containerd（CRI + CNI plugins）不属于控制面，
+#        仅由 playbooks/node.yml 在 [k8s_node] 上部署。本 play 会幂等停止/禁用历史残留的 kubelet 与
+#        containerd（仅在主机不属于 [k8s_node] 时），不安装/不启动它们、也不卸载二进制。
+#        调度约束（taints）不在本 play 编排；
 #        显式混合拓扑（master 同时加入 [k8s_node]）用 playbooks/taints.yml。
 #  前置：inventory 的 [k8s_master]/[etcd]/[k8s_node] 已按 inventory/hosts.example 填写；
 #        控制面主机已具备 kubectl（cluster-addons 清单 apply 需要）。
@@ -24,9 +25,9 @@
   gather_facts: true
   tags: [control-plane]
   pre_tasks:
-    - name: "control-plane | 采集 systemd 服务清单（识别历史残留 kubelet）"
+    - name: "control-plane | 采集 systemd 服务清单（识别历史残留 kubelet/containerd）"
       ansible.builtin.service_facts:
-      tags: [control-plane, "control-plane:kubelet-guard"]
+      tags: [control-plane, "control-plane:kubelet-guard", "control-plane:containerd-guard"]
 
     # SELinux 下 keepalived_t 默认不能读 haproxy_var_run_t(/run/haproxy.pid)，
     # 导致 chk_haproxy 恒失败、VIP 永不选举 → API VIP 不可达。加载最小 CIL 规则放行只读。
@@ -82,6 +83,17 @@
         - "'kubelet.service' in ansible_facts.services"
         - "inventory_hostname not in (groups['k8s_node'] | default([]))"
       tags: [control-plane, "control-plane:kubelet-guard"]
+
+    # containerd 是 node 的 CRI 运行时，master 无消费者；历史残留只 stop/disable，不删二进制。
+    - name: "control-plane | 停止并禁用残留 containerd（标准拓扑 master 非 Node）"
+      ansible.builtin.systemd:
+        name: containerd
+        state: stopped
+        enabled: false
+      when:
+        - "'containerd.service' in ansible_facts.services"
+        - "inventory_hostname not in (groups['k8s_node'] | default([]))"
+      tags: [control-plane, "control-plane:containerd-guard"]
   roles:
     - role: base
     - role: pki
@@ -91,7 +103,7 @@
     - role: kube-apiserver
     - role: kube-controller-manager
     - role: kube-scheduler
-    - role: containerd
+    # containerd/kubelet/kube-proxy 属 node 运行时，不在控制面编排（T023/T025）
     # master 不装 kubelet、无 kubelet 证书：只渲染 admin.conf，跳过 kubelet leaf 校验/kubelet.conf
     - role: cluster-addons
       vars:
