@@ -9,6 +9,55 @@
 
 ---
 
+## [2026-11-30] Evaluator（主会话）· **T026 r1 = PASS → 项目 DONE（26/26）**
+
+- 独立复现：`tests/t026` 16/0/0 ×2；t023 28/0、t024 29/0、t025 22/0；全门禁 rc=0。
+  牙齿：unit 改回 `TimeoutStartSec=0` → FAIL、删 `wait_cluster_ready` include → FAIL，恢复 16/0/0 且 cmp OK。
+  真机：三 master `etcd active`、`TimeoutStartUSec=1min 30s`（有限）。
+- 冷启动（用户清理后的真实环境）：前 3 轮因 T024 L1 前置缺失 rc=2，但 etcd 段**有界完成**（366/495/568s，闸门执行、
+  无挂起、fail fast）；补齐前置后 `cold4.log` rc=0 / 618s < 900s，闸门 assert passed；幂等轮 rc=0 / 578s、
+  四主机 changed=0 failed=0。
+- 报告 `reports/T026-r1.md`；state `DONE` / `active_task: none` / `done_tasks: 26`；roadmap T026 → done。
+- 遗留沿用 T024 L1/L2/L3；未真机制造 quorum 超时（破坏性），A3 靠静态+牙齿（诊断路径只读，低风险）。
+
+---
+
+## [2026-11-30] Generator · **T026 红→绿完成：etcd 启动有界 + 冷启动健康闸门，真机 rc=0 + 幂等 rc=0，交 Evaluator**
+
+- **做了什么**：①`roles/etcd/templates/etcd.service.j2` 把 `TimeoutStartSec=0` 改为
+  `TimeoutStartSec={{ etcd_start_timeout_sec }}`（defaults 新增，默认 90s，1–300 可配）；②新增
+  `roles/etcd/tasks/wait_cluster_ready.yml`：有界 `etcdctl endpoint health --cluster` 等 quorum（30×2s），
+  未达成则 fail fast 并输出本成员 `systemctl is-active`、peer 端口可达性（变量化、不硬编码 2380）、
+  `journalctl -u <unit>` 定位命令；③`service.yml` 在 systemd 启动后 include 该闸门（when `etcd_manage_service`）；
+  ④`tests/e2e/full_flow.sh` 把 etcd 加入「已 accepted role 例外」（与 haproxy/cluster-addons/pki 同类校准，
+  未删断言）；⑤重生成 `docs/variables.md`（898 变量，新增 3 项）。
+- **改了哪些文件**：`roles/etcd/defaults/main.yml`、`roles/etcd/templates/etcd.service.j2`、
+  `roles/etcd/tasks/service.yml`、`roles/etcd/tasks/wait_cluster_ready.yml`（新建）、`docs/variables.md`、
+  `tests/t026/test_t026.sh`（新建）、`tests/e2e/full_flow.sh`、`contracts/T026.md`、本 handoff、`state.yaml`。
+  **未**动 `roles/pki|taints|containerd|keepalived/`、`tests/t023|t024|t025|etcd/`、`spec.md`/`roadmap.md`/评估报告。
+- **保留 `Type=notify` 默认**（`etcd_service_type` 仍可配）：systemd 侧 90s 给出上限，编排侧 60s 闸门判定 quorum；
+  改成 `simple` 会削弱 READY 语义并需重跑 T005，故未在默认启用（契约 §7 已说明）。
+- **TDD 证据**：红 `/tmp/opencode/t026_red.log` RC=1 / `PASS=12 FAIL=4`（A1×2/A2/A3）；绿 `t026_green{,2,3}.log`
+  三次 RC=0 / `PASS=16 FAIL=0`；牙齿 `/tmp/opencode/t026_teeth.sh`：改回无限超时→A1 判红、删闸门 include→A2 判红、
+  删诊断→A3 判红，`cmp` RESTORE 三向 OK。
+- **自测**：`tests/t023` 28/0、`t024` 29/0、`t025` 22/0；`make lint`/skeleton/`full_flow --static-only`(105/0)/
+  `make syntax INVENTORY=inventory/hosts.ini`/`gen_vars_doc --check` 全 rc=0（`/tmp/opencode/t026_selftest.log`）。
+- **真机**：前 3 次 deploy rc=2 均为清理后 **L1 环境前置缺失**（keepalived/haproxy unit 被删、master 无 kubectl、
+  node 无 kubelet unit、`/etc/cni/net.d` 缺失），但**每次 etcd:service 段都有界完成、健康闸门 assert passed，
+  无一次挂起**（366/495/568s）；手工补齐前置后第 4 次 `timeout 900 make deploy INVENTORY=inventory/hosts.ini`
+  **rc=0 / 618s**（`/tmp/opencode/t026_deploy_cold4.log`），四主机 failed=0，master changed=0、node changed=29。
+  读回：三 master etcd active、`TimeoutStartSec=90`、apiserver active、kubelet/containerd inactive；三成员健康、
+  `/healthz`=ok、`kubectl get nodes` 仅 `k8s-node-01 Ready`。幂等复跑 `t026_deploy_idem.log` rc=0 / 578s、
+  四主机全 `changed=0 failed=0`、0 changed 任务。
+- **L1 手工前置（本次补的，非仓库改动）**：三 master `dnf -y reinstall keepalived haproxy`（恢复 unit）、
+  从控制端 copy `/usr/bin/kubectl`→`/usr/local/bin/kubectl`；node 放一个可启动的 kubelet unit 占位供 pki restart、
+  建 `/etc/cni/net.d` 等目录。干净环境复现仍依赖这些前置，未在仓库内自动收口。
+- **遗留**：未在真机故意制造 quorum 超时观察诊断输出（会破坏刚收敛集群），A3 由静态断言+牙齿覆盖；
+  若用户强制 `serial: 1`，首台会等 peer 至 90s 超时后 fail fast（有界），需改回并行。
+- **下一步**：Evaluator `eval T026`；roadmap T026 保持 todo，`eval_round=0`。
+
+---
+
 ## [2026-11-30] Planner · **plan v1.20：T026 修复 etcd 冷启动卡死（服务启动有界性）**
 
 - **用户操作**：按前述清理流程删除全部 k8s 组件后手动重装，`make deploy INVENTORY=inventory/hosts.ini` 永久卡在
