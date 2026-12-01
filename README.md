@@ -58,6 +58,45 @@ make test-e2e-full
 
 ---
 
+## 查看集群状态
+
+在任一 master 上执行（本项目把 `kubectl` 装在 `/usr/local/bin/kubectl`，kubeconfig 为 `/etc/kubernetes/admin.conf`）：
+
+```bash
+export KUBECONFIG=/etc/kubernetes/admin.conf
+
+# 1) 集群层：节点 / 全部 Pod / 控制面工作负载 / API 健康
+kubectl get nodes -o wide            # 标准拓扑下只有 [k8s_node] 是 Node，master 不在列表中
+kubectl get pods -A
+kubectl -n kube-system get deploy,svc
+kubectl get --raw /healthz           # 期望输出 ok
+```
+
+```bash
+# 2) 项目自带冒烟（见 docs/usage.md 的「验证」章节）
+KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
+```
+
+```bash
+# 3) 组件层：控制面服务 + etcd 三成员健康
+systemctl status etcd kube-apiserver kube-controller-manager kube-scheduler keepalived haproxy
+systemctl is-active kubelet containerd   # master 上期望 inactive（master 非 Node）
+ETCDCTL_API=3 /usr/local/bin/etcdctl \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  --endpoints=https://127.0.0.1:2379 endpoint health --cluster
+```
+
+排查异常 Pod（如 CoreDNS）：
+
+```bash
+kubectl -n kube-system describe pod -l k8s-app=kube-dns
+kubectl -n kube-system logs -l k8s-app=kube-dns --previous
+```
+
+---
+
 ## [项目初始化(参考这里)](docs/init.md)
 
 ---
