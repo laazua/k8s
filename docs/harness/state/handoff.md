@@ -9,6 +9,17 @@
 
 ---
 
+## [2026-12-01] Evaluator（主会话，角色隔离降级）· **T027 r1 = PASS → 进入 T028**
+
+- 独立复现：t027 30/0/0 ×2；t023 35/0、t024 29/0、t025 23/0、t026 16/0；全门禁 rc=0（static 107/0）。
+- 牙齿（真实改坏判红并恢复）：删 kubelet role→FAIL=2；`k8s_topology=bogus`→FAIL=1；关 `cluster_addons_kubelet_enabled`→FAIL=1。
+- 真机读回：4 台 Node Ready；三 master containerd/kubelet/kube-proxy active + crictl ok；master 无污点（符合 T027 范围）。
+- 证据日志：hybrid rc=0/1230s、幂等 rc=0 changed=0 failed=0（changed 任务 0）、control-plane-only rc=0/685s 三组件 inactive、恢复 hybrid rc=0。
+- 报告 `reports/T027-r1.md`；state `BUILDING` / `active_task: T028` / `contract_status: accepted` / `done_tasks: 27` / `next_action: build T028`。
+- 遗留：master 无 control-plane:NoSchedule 污点（T028）；control-plane-only 切换保留陈旧 Node 对象（契约 §5，T029 文档化）；t027 未覆盖 kube-proxy mode 幂等翻转牙齿（非阻塞）。
+
+---
+
 ## [2026-12-01] Generator（主会话续跑）· **T027 ready_for_eval（harness 子代理额度超限，按既往做法由主会话代做）**
 
 - 原因：子 agent（general/harness-generator）连续返回 `Free usage limit reached`，child 半成品已落盘；主会话核对后续跑到绿。

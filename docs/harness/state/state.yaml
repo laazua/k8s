@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING      # v1.21 T027 ready_for_eval
-active_task: T027      # 拓扑开关 + control-plane 显式装配 containerd/kubelet/kube-proxy
-contract_status: ready_for_eval  # T027
-eval_round: 0
-next_action: "eval T027"
+phase: BUILDING        # v1.21：T027 accepted，推进 T028 污点与调度隔离
+active_task: T028      # 控制面污点与调度隔离（业务只落 node）
+contract_status: accepted    # T027 r1 = PASS
+eval_round: 1          # T027 r1 = PASS
+next_action: "build T028"
 
 # 计划摘要（planner 写）
 planned_tasks: 29
-done_tasks: 26         # T001–T026 全部 accepted；T027–T029 v1.21 增量
+done_tasks: 27         # T001–T027 accepted；T028/T029 待做
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
