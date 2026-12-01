@@ -2,16 +2,16 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: DONE            # 26/26 accepted；清理后冷启动 make deploy 有界 rc=0
-active_task: none      # 所有任务完成
-contract_status: accepted    # T026 r1 = PASS
-eval_round: 1          # T026 r1 = PASS
-next_action: "none (项目 DONE：26/26 accepted)"
+phase: BUILDING        # v1.21：T027 混合拓扑（master 兼作 Node + 显式装配 kubelet）
+active_task: T027      # 拓扑开关 + control-plane 显式装配 containerd/kubelet/kube-proxy
+contract_status: none   # T027 需新建契约
+eval_round: 0          # T027 新任务重置
+next_action: "build T027"
 
 # 计划摘要（planner 写）
-planned_tasks: 26
-done_tasks: 26         # T001–T026 全部 accepted
-critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025]
+planned_tasks: 29
+done_tasks: 26         # T001–T026 全部 accepted；T027–T029 v1.21 增量
+critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
 defaults:
@@ -19,7 +19,8 @@ defaults:
   cni: cilium
   ha_mechanism: "keepalived+haproxy (可配置为 kube-vip)"
   etcd_nodes: 3
-  workloads_on_master: false   # master 非 Node（v1.18 决策 B），业务只调度到 node
+  topology: "hybrid（默认；k8s_topology=control-plane-only 可选）"
+  workloads_on_master: false   # 混合拓扑下 master 是 Node 但带 control-plane:NoSchedule 污点，业务仍只调度到 node（v1.21 决策 C）
   k8s_min_version: "1.24"
   kube_proxy: "保留（Cilium kubeProxyReplacement 可配置，默认关闭）"
   cilium_mode: "VXLAN"
@@ -32,8 +33,14 @@ defaults:
   exec_user_model: "普通用户免密 SSH + 免密 sudo（ansible_user=<user>，play 级 become: true → root）；不 root 直连、不硬编码 /root、不显式 sudo/su；delegate_to 任务继承 become（控制端亦需 sudo）"
   license: "MIT（版权 laazua 2026）"
 
-blockers: []          # 无阻塞；遗留 L1–L3 见 handoff
+blockers: []          # T027–T029 无阻塞；遗留 L1–L3 见 handoff
 notes: |
+  **增量计划 v1.21（2026-12-01，Planner）· 用户决策 C：改为混合拓扑**。默认 `k8s_topology: hybrid`：
+  master 兼作 Node，`control-plane` play 显式装配 containerd/kubelet/kube-proxy（kubelet 凭据由 PKI 权威机分发），
+  并写 `node-role.kubernetes.io/control-plane` 标签 + `NoSchedule` 污点；业务仍只落 `[k8s_node]`。
+  `control-plane-only` 保留为可选模式（v1.19 行为不回退）。spec 改写 C4/C17/A13/A19/D6 + 新增 A22/D9；
+  roadmap 新增 T027（拓扑开关+运行时装配）、T028（污点+调度隔离）、T029（双拓扑回归+端到端验收）；
+  planned 29；active T027；next_action build T027。
   **项目 DONE（2026-11-30）：26/26 accepted**。T026 r1 = PASS（主会话独立复现）：tests/t026 16/0/0 ×2、
   t023/t024/t025 无回退、全门禁绿、A1/A2 牙齿真实判红并 cmp 恢复；真机 etcd active/TimeoutStartUSec=1min30s。
   清理后冷启动 deploy rc=0（618s<900s，前 3 轮 L1 前置失败均有界 fail fast）+ 幂等 rc=0 四主机 changed=0。
@@ -122,4 +129,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-11-30T09:50:00Z"   # ISO8601
+updated: "2026-12-01T02:00:00Z"   # ISO8601

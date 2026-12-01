@@ -9,6 +9,20 @@
 
 ---
 
+## [2026-12-01] Planner · **plan v1.21：改为混合拓扑（master 兼作 Node + 显式装配 kubelet + 污点）**
+
+- **用户决策 C**（取代 v1.18 决策 B）：默认 `k8s_topology: hybrid` —— master 兼作 Node，`control-plane` play
+  **显式装配** `containerd`/`kubelet`/`kube-proxy`，kubelet 凭据由 PKI 权威机签发/分发（同 node 流程），
+  并写 `node-role.kubernetes.io/control-plane` 标签 + `NoSchedule` 污点；业务仍只落 `[k8s_node]`。
+- `control-plane-only` 保留为可选模式（v1.19 已验证行为不回退，测试双模式覆盖）。
+- **spec v1.21**：改写 C4/C17/A13/A19/D6；新增 A22（混合拓扑端到端）、D9（污点与调度隔离）。
+- **roadmap v1.21**：T027 拓扑开关+运行时装配 → T028 污点与调度隔离 → T029 双拓扑回归+端到端验收；任务数 29。
+- 已知前提（规划层核对）：Cilium agent tolerations `operator: Exists`、CoreDNS 容忍 `control-plane:NoSchedule`，
+  故污点不会让 master NotReady；kube-proxy 为 systemd 二进制（非 DaemonSet），随 control-plane play 装配。
+- **下一步**：Generator 起 T027（先写 `contracts/T027.md` 与 `tests/t027` 红阶段，再实现到绿，真机双模式 deploy）。
+
+---
+
 ## [2026-11-30] Evaluator（主会话）· **T026 r1 = PASS → 项目 DONE（26/26）**
 
 - 独立复现：`tests/t026` 16/0/0 ×2；t023 28/0、t024 29/0、t025 22/0；全门禁 rc=0。

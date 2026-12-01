@@ -1,6 +1,11 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.20，Planner，2026-11-30）**，取代 v1.19。上游：`spec.md`（G1–G13 / A1–A21 / C1–C19 / D1–D8 / R8）。
+> 状态：**已复核定稿（v1.21，Planner，2026-12-01）**，取代 v1.20。上游：`spec.md`（G1–G13 / A1–A22 / C1–C19 / D1–D9 / R8）。
+> v1.21 变更（用户决策 C）：**改为混合拓扑**——默认 `k8s_topology: hybrid`，master 兼作 Node，
+> `control-plane` play **显式装配** `containerd`/`kubelet`/`kube-proxy` 并打 `control-plane:NoSchedule` 污点；
+> `control-plane-only` 保留为可选模式（v1.19 行为不回退）。新增 **T027**（拓扑开关+运行时装配）、
+> **T028**（污点与调度隔离）、**T029**（双拓扑回归+端到端验收）；C4/C17/A13/A19/D6 改写，新增 A22/D9；
+> 任务数 **29**；state `BUILDING` / `T027` / `next_action: "build T027"`。
 > v1.20 变更：用户清理全部 k8s 组件后手动重装，`make deploy` 永久卡在 `etcd:service`
 > **项目 DONE（2026-11-30）**：T026 r1 = PASS（`reports/T026-r1.md`）——清理后冷启动
 > `make deploy` rc=0（618s<900s 有界）、etcd 启动有界+fail fast、幂等 rc=0；**26/26 accepted**。
@@ -81,6 +86,14 @@
 | T025 | done | 控制面移除 containerd（node-only 运行时收口） | `playbooks/control-plane.yml`, `tests/t025/`, `docs/usage.md` | `control-plane` play 的 roles 不含 `containerd`；master 上 containerd 非 active（历史残留幂等 stop/disable）；`node` play 仍含 `containerd` 且 node 上 active、`crictl info`/Node Ready 不回退；真机 `make deploy INVENTORY=inventory/hosts.ini` rc=0 且四主机 changed=0 [C17/A19/D6] | T024 | 静态断言（含牙齿）+ 真机 deploy + 服务状态读回 | normal |
 | T026 | done | etcd 服务启动有界性（冷启动不挂起） | `roles/etcd/`, `tests/t026/` | `etcd.service` `TimeoutStartSec` 有限（非 0/infinity）；空数据目录冷启动下 `make deploy` 的 etcd:service 步骤有界（rc=0 或明确 fail，不得无限挂起），超时输出可诊断信息；已有集群幂等重跑不回退 [C19/A21/D8] | T025 | 静态断言 + 冷启动真机复跑（有界计时） | normal |
 
+## 增量任务（v1.21）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T027 | todo | 混合拓扑开关 + 控制面显式装配运行时（kubelet/containerd/kube-proxy） | `playbooks/control-plane.yml`, `playbooks/site.yml`, `roles/kubelet/`, `roles/containerd/`, `roles/kube-proxy/`, `roles/pki/`, `tests/t027/`, `docs/usage.md` | `k8s_topology` 支持 `hybrid`（默认）/`control-plane-only` 且非法值 fail fast；`hybrid` 时 `control-plane` play 显式含 `containerd`/`kubelet`/`kube-proxy`，kubelet 凭据由 PKI 权威机签发/分发，真机三 master 注册为 Node 且 `Ready`、三者 active、`crictl info` 正常；`control-plane-only` 时 master 仍非 Node、三者非 active；真机 `make deploy` rc=0 且二次执行 `changed=0` [C17/A19/A22] | T026 | 静态断言（含牙齿：删角色/改开关）+ 真机 deploy + Node/服务读回 | normal |
+| T028 | todo | 控制面污点与调度隔离（业务只落 node） | `roles/taints/`, `playbooks/control-plane.yml`（或 `site.yml`）, `tests/t028/` | `hybrid` 下三 master 带 `node-role.kubernetes.io/control-plane:NoSchedule` 污点与角色标签（API 读回、二次执行 `changed=0`）；不带 toleration 的工作负载 **0 副本落 master**、带 toleration 可落 master；`[k8s_node]` 业务调度不回退；`control-plane-only` 不产生污点任务 [C4/C17/A13/D9] | T027 | 静态断言 + 真实 kube-scheduler 绑定判定 + API 读回 | normal |
+| T029 | todo | 双拓扑回归 + 文档收口 + 端到端验收 | `tests/t023/`, `tests/t025/`, `tests/e2e/full_flow.sh`, `README.md`, `docs/usage.md`, `docs/variables.md`, `tests/t029/` | t023/t025 按 `k8s_topology` 双模式断言（hybrid 正向 + control-plane-only 不回退）；README/usage 写明默认混合拓扑与 `get nodes` 可见 master、业务隔离靠污点；真机 `make deploy` rc=0、二次 `changed=0`、三 master Ready+污点、node Ready、etcd healthy、`/healthz` ok；全门禁 rc=0 [A13/A19/A22] | T028 | 真机端到端（两模式）+ 全量门禁 | normal |
+
 ## 依赖与并行
 
 ```
@@ -110,6 +123,9 @@ T001 ─┬─ T002 ─┐
 
 > 真实部署闭环（v1.18）：**T022 → T023（master 彻底非 Node）→ T024（PKI 集群一致性）**；T024 以真机
 > `make deploy INVENTORY=inventory/hosts.ini` **rc=0** 与 etcd 健康收尾。
+>
+> 混合拓扑闭环（v1.21）：**T027（拓扑开关+运行时）→ T028（污点/调度隔离）→ T029（双拓扑回归 + 端到端验收）**；
+> 以默认 `hybrid` 与 `control-plane-only` 两种模式各自真机 `make deploy` rc=0 + 幂等 `changed=0` 收尾。
 
 ## 里程碑
 
