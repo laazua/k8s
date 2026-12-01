@@ -9,6 +9,24 @@
 
 ---
 
+## [2026-12-01] Generator（主会话续跑）· **T027 ready_for_eval（harness 子代理额度超限，按既往做法由主会话代做）**
+
+- 原因：子 agent（general/harness-generator）连续返回 `Free usage limit reached`，child 半成品已落盘；主会话核对后续跑到绿。
+  child 已完成：`k8s_topology`+`k8s_hybrid_topology`、`topology_check.yml`、control-plane 装配三组件、pki kubelet 主机并入、
+  t023/t025 双模式、t027（30/0/0）、契约 `contracts/T027.md`。本轮补齐并修两处。
+- 修复（不放宽验收）：① hybrid 预任务先建 `/etc/cni/net.d`；
+  ② 幂等 `changed=2/主机` → kube-apiserver(0755)/kube-proxy(0750) 互翻共享 `/etc/kubernetes` + kube-proxy 重复建目录；
+  kube-proxy 不再强制共享目录 mode/owner/group，unit 目录单独 0755（kube-proxy 文件仍 0600）；
+  ③ 加 kube-proxy **stop/disable guard**（control-plane-only 三组件 inactive）；
+  ④ full_flow 保护角色加 T027 例外 kube-proxy/containerd/kubelet。
+- 自测：t027 30/0/0；t023 35/0、t024 29/0、t025 23/0、t026 16/0；lint/skeleton 27/0/full_flow 107/0/syntax/varsdoc 全 rc=0。
+- 真机：hybrid rc=0 1230s + **幂等 rc=0 changed=0**；4 台 `Ready`；三 master 三组件 active + crictl ok；
+  control-plane-only rc=0 685s 三组件 inactive + 未来新装不注册 Node；恢复 hybrid rc=0 802s。
+- **角色隔离说明**：本轮为「Generator 主会话代做」，自测不等于判 PASS；不给自己评分，交 Evaluator。
+- 移交：T028 污点/调度隔离；T029 陈旧 Node 清理+双拓扑 e2e+文档。state `EVALUATING` / `ready_for_eval` / `eval T027`。
+
+---
+
 ## [2026-12-01] Planner · **plan v1.21：改为混合拓扑（master 兼作 Node + 显式装配 kubelet + 污点）**
 
 - **用户决策 C**（取代 v1.18 决策 B）：默认 `k8s_topology: hybrid` —— master 兼作 Node，`control-plane` play

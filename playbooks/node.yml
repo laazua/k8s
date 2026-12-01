@@ -12,6 +12,8 @@
 #  凭据来源（T024）：kubelet CA/cert/key 由控制面权威机经 pki:cluster 分发；
 #        kube-proxy 沿用 source 模式，admin.conf 从同一权威机分发（0600）。
 # =============================================================================
+- import_playbook: topology_check.yml
+
 - name: Deploy Kubernetes worker nodes
   hosts: k8s_node
   become: true

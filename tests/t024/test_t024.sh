@@ -12,7 +12,7 @@
 #    A3 node 凭据分发：cluster 同步范围覆盖 node 的 kubelet cert/key + CA；node play 分发 kube-proxy kubeconfig
 #    A4 收敛前备份：pki 目录 + etcd 数据目录备份任务带 when 收敛 + creates
 #    A5 不降低 TLS：全仓无 --validate=false / insecure-skip-tls-verify / --insecure
-#    A6 T023 不回退：control-plane 无 kubelet/kube-proxy/taints/等待 Node、kubelet guard 保留
+#    A6 T023 不回退（按 k8s_topology：hybrid 显式装配 kubelet / control-plane-only 不装配）
 #    A7 门禁：lint / skeleton / full_flow static / syntax / varsdoc
 #    A14 牙齿：合成输入喂给 A1/A3 的判定逻辑时必须判红
 #
@@ -110,10 +110,16 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-echo "-- A6 T023 成果不回退"
+echo "-- A6 T023 成果不回退（按 k8s_topology 参数化）"
 # ---------------------------------------------------------------------------
-check "A6 control-plane 无 kubelet role" \
-  bash -c "! grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml"
+TOPO="$(sed -nE 's/^k8s_topology:[[:space:]]*"?([^"#]*)"?.*/\1/p' inventory/group_vars/all/main.yml 2>/dev/null | head -1)"
+if [[ "$TOPO" == "hybrid" ]]; then
+  check "A6(hybrid) control-plane 显式装配 kubelet role 且带 hybrid 门控" \
+    bash -c "grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml && grep -qF 'k8s_hybrid_topology' playbooks/control-plane.yml"
+else
+  check "A6(control-plane-only) control-plane 无 kubelet role" \
+    bash -c "! grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml"
+fi
 check "A6 control-plane 无 taints role" \
   bash -c "! grep -qE '^\s*- role: taints' playbooks/control-plane.yml"
 check "A6 control-plane 无「等待控制面 Node」" \

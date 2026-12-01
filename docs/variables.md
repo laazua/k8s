@@ -813,6 +813,7 @@
 | `pki_master_group` | `k8s_master` | - |
 | `pki_node_group` | `k8s_node` | - |
 | `pki_etcd_group` | `etcd` | - |
+| `pki_kubelet_hosts` | `（多行，见 defaults）` | 需要 kubelet 凭据的主机：node 组；hybrid 拓扑（D6/C17）下 master 兼作 Node，一并并入。 签发/分发沿用同一流程（CN=system:node:<主机>、O=system:nodes）。 |
 | `k8s_vip` | `""` | 集群 VIP（复用全局变量 k8s_vip；未定义/为空则不写入 apiserver SAN） |
 | `pki_host_addresses` | `{}` | 主机地址显式覆盖：{ "<inventory_host>": "<address>" }；缺省取 hostvars[*].ansible_host |
 | `pki_dns_domain` | `"{{ k8s_dns_domain \| default('cluster.local') }}"` | - |
@@ -922,4 +923,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **898** 个默认变量。
+共 **899** 个默认变量。

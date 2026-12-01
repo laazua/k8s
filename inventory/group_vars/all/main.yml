@@ -17,6 +17,13 @@ k8s_service_cidr: "10.96.0.0/12"
 k8s_pod_cidr: "10.244.0.0/16"
 k8s_dns_domain: "cluster.local"
 
+# --- 拓扑（D6 / C17，v1.21 用户决策 C） ---
+# hybrid（默认）：master 兼作 Node，control-plane play 装配 containerd/kubelet/kube-proxy；
+# control-plane-only：master 非 Node，不装/不启运行时，仅幂等 stop/disable 历史残留。
+# 非法取值会被 playbooks/topology_check.yml 在任何主机变更前 fail fast。
+k8s_topology: "hybrid"
+k8s_hybrid_topology: "{{ k8s_topology == 'hybrid' }}"
+
 # --- 高可用（D1：keepalived+haproxy，可切 kube-vip） ---
 k8s_ha_mode: "keepalived"
 k8s_vip: "10.0.0.100"

@@ -68,6 +68,12 @@ pki_cluster_etcd_data_dir: "{{ k8s_etcd_data_dir | default('/var/lib/etcd') }}"
 pki_master_group: k8s_master
 pki_node_group: k8s_node
 pki_etcd_group: etcd
+# 需要 kubelet 凭据的主机：node 组；hybrid 拓扑（D6/C17）下 master 兼作 Node，一并并入。
+# 签发/分发沿用同一流程（CN=system:node:<主机>、O=system:nodes）。
+pki_kubelet_hosts: >-
+  {{ ((groups[pki_node_group] | default([]))
+      + ((groups[pki_master_group] | default([]))
+         if (k8s_hybrid_topology | default(false) | bool) else [])) | unique | list }}
 # 集群 VIP（复用全局变量 k8s_vip；未定义/为空则不写入 apiserver SAN）
 k8s_vip: ""
 # 主机地址显式覆盖：{ "<inventory_host>": "<address>" }；缺省取 hostvars[*].ansible_host

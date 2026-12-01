@@ -8,17 +8,20 @@
 #
 #  顺序契约：base → pki → etcd → keepalived/haproxy → apiserver
 #            → controller-manager → scheduler
-#            → cluster-addons（kubeconfig/RBAC/CoreDNS 渲染）
-#  说明：标准拓扑 master 彻底非 Node：kubelet/kube-proxy/containerd（CRI + CNI plugins）不属于控制面，
-#        仅由 playbooks/node.yml 在 [k8s_node] 上部署。本 play 会幂等停止/禁用历史残留的 kubelet 与
-#        containerd（仅在主机不属于 [k8s_node] 时），不安装/不启动它们、也不卸载二进制。
-#        调度约束（taints）不在本 play 编排；
-#        显式混合拓扑（master 同时加入 [k8s_node]）用 playbooks/taints.yml。
+#            → containerd → cluster-addons（kubeconfig/RBAC/CoreDNS 渲染）
+#            → kubelet → kube-proxy（仅 hybrid）
+#  拓扑（T027 / C17）：k8s_topology=hybrid（默认）时 master 兼作 Node，本 play 显式装配
+#        containerd/kubelet/kube-proxy；kubelet 凭据由 PKI 权威机按 node 同一流程签发/分发。
+#        k8s_topology=control-plane-only 时三者 role 全部跳过，历史残留 kubelet/containerd
+#        幂等 stop/disable（不卸载二进制、不注册 Node）。
+#        污点/角色标签属 T028，本 play 不编排 taints。
 #  前置：inventory 的 [k8s_master]/[etcd]/[k8s_node] 已按 inventory/hosts.example 填写；
 #        控制面主机已具备 kubectl（cluster-addons 清单 apply 需要）。
 #  受限：本仓库不负责安装 keepalived/haproxy/kubectl 系统包之外的发行版依赖，
 #        真机请先满足 docs/usage.md「前置条件」。
 # =============================================================================
+- import_playbook: topology_check.yml
+
 - name: Deploy Kubernetes control plane
   hosts: k8s_master
   become: true
@@ -74,26 +77,83 @@
         - control_plane_selinux_mode.stdout | default('') == 'Enforcing'
       tags: [control-plane, "control-plane:ha-selinux"]
 
-    - name: "control-plane | 停止并禁用残留 kubelet（标准拓扑 master 非 Node）"
+    # control-plane-only 时三组件都不得运行；若从 hybrid 切换而来，幂等 stop/disable。
+    - name: "control-plane | 停止并禁用残留 kube-proxy（仅 control-plane-only：master 非 Node）"
+      ansible.builtin.systemd:
+        name: kube-proxy
+        state: stopped
+        enabled: false
+      when:
+        - not (k8s_hybrid_topology | default(false) | bool)
+        - "'kube-proxy.service' in ansible_facts.services"
+      tags: [control-plane, "control-plane:kube-proxy-guard"]
+
+    - name: "control-plane | 停止并禁用残留 kubelet（仅 control-plane-only：master 非 Node）"
       ansible.builtin.systemd:
         name: kubelet
         state: stopped
         enabled: false
       when:
+        - not (k8s_hybrid_topology | default(false) | bool)
         - "'kubelet.service' in ansible_facts.services"
         - "inventory_hostname not in (groups['k8s_node'] | default([]))"
       tags: [control-plane, "control-plane:kubelet-guard"]
 
-    # containerd 是 node 的 CRI 运行时，master 无消费者；历史残留只 stop/disable，不删二进制。
-    - name: "control-plane | 停止并禁用残留 containerd（标准拓扑 master 非 Node）"
+    # containerd 是 node 的 CRI 运行时；hybrid 下 master 也是 Node 需保留运行。
+    # control-plane-only 时历史残留只 stop/disable，不删二进制。
+    - name: "control-plane | 停止并禁用残留 containerd（仅 control-plane-only：master 非 Node）"
       ansible.builtin.systemd:
         name: containerd
         state: stopped
         enabled: false
       when:
+        - not (k8s_hybrid_topology | default(false) | bool)
         - "'containerd.service' in ansible_facts.services"
         - "inventory_hostname not in (groups['k8s_node'] | default([]))"
       tags: [control-plane, "control-plane:containerd-guard"]
+
+    # hybrid 下 master 注册为 Node：kubelet 需要 CNI 配置才会把 NetworkReady 置真，
+    # kube-proxy 需要 iptables。与 playbooks/node.yml 同源内容（idempotent copy）。
+    - name: "control-plane | 安装 kube-proxy iptables 依赖（hybrid：master 也是 Node）"
+      ansible.builtin.package:
+        name: iptables
+        state: present
+      when:
+        - k8s_hybrid_topology | default(false) | bool
+        - inventory_hostname not in (groups['k8s_node'] | default([]))
+      tags: [control-plane, "control-plane:node-prereq"]
+
+    - name: "control-plane | 确保 CNI 配置目录存在（hybrid：master 也是 Node）"
+      ansible.builtin.file:
+        path: /etc/cni/net.d
+        state: directory
+        mode: "0755"
+      when:
+        - k8s_hybrid_topology | default(false) | bool
+        - inventory_hostname not in (groups['k8s_node'] | default([]))
+      tags: [control-plane, "control-plane:node-prereq"]
+
+    - name: "control-plane | 写入最小 CNI 配置（hybrid：master 也是 Node，保证 NetworkReady）"
+      ansible.builtin.copy:
+        dest: "/etc/cni/net.d/10-bridge.conflist"
+        content: |
+          {
+            "cniVersion": "0.4.0",
+            "name": "bridge",
+            "plugins": [
+              { "type": "bridge", "bridge": "cni0", "isGateway": true, "ipMasq": true,
+                "ipam": { "type": "host-local", "subnet": "{{ k8s_pod_cidr | default('10.244.0.0/16') }}",
+                          "routes": [{ "dst": "0.0.0.0/0" }] } },
+              { "type": "portmap", "capabilities": { "portMappings": true } }
+            ]
+          }
+        mode: "0644"
+        owner: root
+        group: root
+      when:
+        - k8s_hybrid_topology | default(false) | bool
+        - inventory_hostname not in (groups['k8s_node'] | default([]))
+      tags: [control-plane, "control-plane:node-prereq"]
   roles:
     - role: base
     - role: pki
@@ -103,11 +163,17 @@
     - role: kube-apiserver
     - role: kube-controller-manager
     - role: kube-scheduler
-    # containerd/kubelet/kube-proxy 属 node 运行时，不在控制面编排（T023/T025）
-    # master 不装 kubelet、无 kubelet 证书：只渲染 admin.conf，跳过 kubelet leaf 校验/kubelet.conf
+    # hybrid：master 兼作 Node（T027/C17）。三个 role 在 control-plane-only 下整体跳过。
+    - role: containerd
+      when: k8s_hybrid_topology | default(false) | bool
+    # admin.conf 由 cluster-addons 渲染；kube-proxy 消费它，故 cluster-addons 必须在其之前。
     - role: cluster-addons
       vars:
-        cluster_addons_kubelet_enabled: false
+        cluster_addons_kubelet_enabled: "{{ k8s_hybrid_topology | default(false) | bool }}"
+    - role: kubelet
+      when: k8s_hybrid_topology | default(false) | bool
+    - role: kube-proxy
+      when: k8s_hybrid_topology | default(false) | bool
   tasks:
     - name: "control-plane | 新装 SELinux 规则后重启 keepalived（恢复 VIP 选举）"
       ansible.builtin.systemd:

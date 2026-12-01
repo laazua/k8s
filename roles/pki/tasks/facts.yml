@@ -89,7 +89,7 @@
           + pki_etcd_peer_extra_sans) | unique | list }}
   tags: ["pki", "pki:facts"]
 
-- name: "pki:facts | 组装 kubelet 证书清单（每节点一份，CN=system:node:<节点>）"
+- name: "pki:facts | 组装 kubelet 证书清单（每台 kubelet 主机一份，CN=system:node:<主机>）"
   ansible.builtin.set_fact:
     pki_kubelet_cert_items: >-
       {{ (pki_kubelet_cert_items | default([]))
@@ -104,7 +104,7 @@
              'sans': ([n, pki_host_addrs[n]] + pki_localhost_sans + pki_kubelet_extra_sans)
                      | unique | list,
            } ] }}
-  loop: "{{ pki_node_hosts }}"
+  loop: "{{ pki_kubelet_hosts }}"
   loop_control:
     loop_var: n
     label: "{{ n }}"

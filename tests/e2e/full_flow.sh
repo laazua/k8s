@@ -439,11 +439,20 @@ check "control-plane.yml 编排 HA（keepalived+haproxy）" \
 for r in kube-apiserver kube-controller-manager kube-scheduler cluster-addons; do
   check "control-plane.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/control-plane.yml
 done
-check_not "control-plane.yml 不编排 containerd（T025：CRI/CNI 运行时仅属 node play）" \
-  grep -qE '^\s*- role: containerd' playbooks/control-plane.yml
-check_not "control-plane.yml 不编排 kubelet（T023：kubelet/kube-proxy 仅属 node play）" \
-  grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml
-check_not "control-plane.yml 不编排 taints（T023：master 非 Node；taints 仅混合拓扑入口）" \
+TOPO_DEFAULT="$(sed -nE 's/^k8s_topology:[[:space:]]*"?([^"#]*)"?.*/\1/p' inventory/group_vars/all/main.yml 2>/dev/null | head -1)"
+if [[ "$TOPO_DEFAULT" == "hybrid" ]]; then
+  for r in containerd kubelet kube-proxy; do
+    check "control-plane.yml 显式装配 $r（hybrid，T027）" grep -qE "^\s*- role: $r" playbooks/control-plane.yml
+  done
+  check "control-plane.yml 的运行时 role 带 hybrid 拓扑门控" \
+    grep -q 'k8s_hybrid_topology' playbooks/control-plane.yml
+else
+  check_not "control-plane.yml 不编排 containerd（T025：control-plane-only）" \
+    grep -qE '^\s*- role: containerd' playbooks/control-plane.yml
+  check_not "control-plane.yml 不编排 kubelet（T023：control-plane-only）" \
+    grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml
+fi
+check_not "control-plane.yml 不编排 taints（T023/T027：污点属 T028）" \
   grep -qE '^\s*- role: taints' playbooks/control-plane.yml
 check_not "control-plane.yml 无「等待控制面 Node」任务（T023）" \
   grep -q '等待控制面 Node' playbooks/control-plane.yml
@@ -558,8 +567,8 @@ src = open("tests/add-node/test_add_node_flow.sh", encoding="utf-8").read()
 # 断言测试里存在对 verify.yml 的 YAML/schema 解析，而不是只 grep 文本
 sys.exit(0 if ("verify_schema" in src or "yaml.safe_load" in src) and "schema" in src else 1)
 PY
-check "已 accepted 的 role 均未被改动（T022 例外 haproxy；T023 例外 cluster-addons；T024 例外 pki；T026 例外 etcd）" \
-  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons|pki|etcd)(/|$)")" ]]'
+check "已 accepted 的 role 均未被改动（T022 例外 haproxy；T023 例外 cluster-addons；T024 例外 pki；T026 例外 etcd；T027 例外 kube-proxy+containerd+kubelet）" \
+  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons|pki|etcd|kube-proxy|containerd|kubelet)(/|$)")" ]]'
 
 if [[ "$MODE" == "static" ]]; then
   echo

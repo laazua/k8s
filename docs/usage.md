@@ -4,7 +4,7 @@
 控制面高可用，业务只调度到 worker，可加节点、可升级/回滚。
 
 - 需求与架构：[`spec.md`](harness/state/spec.md)
-- 全部可配置项（886 个默认变量，自动生成）：[`variables.md`](variables.md)
+- 全部可配置项（899 个默认变量，自动生成）：[`variables.md`](variables.md)
 - 端到端验收：`make test-e2e-full`（见 [`tests/e2e/README.md`](../tests/e2e/README.md)）
 
 ## 前置条件
@@ -86,6 +86,7 @@ k8s-node-01 ansible_host=10.0.0.21
 | 变量 | 作用 | 默认 |
 | --- | --- | --- |
 | `k8s_version` | Kubernetes 版本（只改这里） | `1.31.0` |
+| `k8s_topology` | 拓扑：`hybrid`（默认，master 兼作 Node）/ `control-plane-only` | `hybrid` |
 | `k8s_vip` | 控制面 VIP（keepalived/kube-vip） | `10.0.0.100` |
 | `k8s_apiserver_port` | apiserver 端口 | `6443` |
 | `k8s_service_cidr` | Service 网段 | `10.96.0.0/12` |
@@ -176,16 +177,24 @@ KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
 
 ## 调度约束
 
-标准拓扑下 master **不装 kubelet、不是 Node**，业务只调度到 `[k8s_node]`，无需给 master 打污点。
-master 不装、不运行 containerd（CRI + CNI plugins）；containerd 运行时只属 `[k8s_node]`，由 `node.yml` 装配，
-node 上 containerd/kubelet 均 active、Node Ready 不受影响。
-`control-plane.yml` 会幂等停止/禁用历史上残留的 kubelet 与 containerd（仅当该主机不在 `[k8s_node]`），
-不安装也不启动它们，也不卸载二进制。
+拓扑由 `k8s_topology` 显式决定（非法值在任何主机变更前 fail fast）：
 
-仅当显式混合拓扑（master 同时加入 `[k8s_node]`）时，才用 `taints.yml` 给这些主机打 `NoSchedule` 污点并加角色标签。
+- **`hybrid`（默认）**：master 兼作 Node——`control-plane.yml` **显式装配** `containerd`/`kubelet`/`kube-proxy`
+  （kube-proxy 为 systemd 二进制，不是 DaemonSet）；kubelet 凭据由 PKI 权威机按 node 同一流程签发/分发，
+  master 真实注册为 Node 且 `Ready`。业务仍只调度到 `[k8s_node]`（调度隔离/污点由 T028 收口）。
+- **`control-plane-only`**：master 非 Node。master 不装、不运行 containerd（CRI + CNI plugins）——
+  control-plane-only 下 containerd 运行时只属 `[k8s_node]`，由 `node.yml` 装配，kubelet 同理；
+  `control-plane.yml` 会幂等停止/禁用历史上残留的 kubelet 与 containerd
+  （仅当该主机不在 `[k8s_node]`），不安装也不启动它们，也不卸载二进制。
+
+两种模式都要求 CNI/DNS 容忍控制面污点（Cilium `operator: Exists`、CoreDNS 容忍 `control-plane:NoSchedule`）。
+显式给控制面主机打 `NoSchedule` 污点与角色标签用 `taints.yml`（T028 起由 hybrid 默认路径覆盖）。
 重复执行 `changed=0`；`--check` 只读、不写 API。
 
 ```bash
+# 默认 hybrid；切换到 control-plane-only（master 非 Node，不装运行时）
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml -e k8s_topology=control-plane-only
+
 ansible-playbook -i inventory/hosts.ini playbooks/taints.yml --tags taints
 ansible-playbook -i inventory/hosts.ini playbooks/taints.yml --tags taints --check
 kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints

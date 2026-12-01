@@ -4,18 +4,22 @@
 #   内容不变 → changed=0，不触发 restart。
 # =============================================================================
 
-- name: "kube-proxy:config | 创建配置/unit 目录"
+# 配置目录是共享的 /etc/kubernetes：不强制 mode/owner/group（控制面 kube-apiserver 0755、
+# kubelet/cluster-addons 也会写入），否则与 kube-apiserver 的目录模式任务互相翻转、每次 changed。
+# kube-proxy 自身文件仍 0600 root:root；unit 目录单独 0755。
+- name: "kube-proxy:config | 确保 kube-proxy 配置目录存在"
   ansible.builtin.file:
-    path: "{{ item.path }}"
+    path: "{{ kube_proxy_config_dir }}"
     state: directory
-    mode: "{{ item.mode }}"
+  tags: ["kube-proxy", "kube-proxy:config"]
+
+- name: "kube-proxy:config | 创建 systemd unit 目录"
+  ansible.builtin.file:
+    path: "{{ kube_proxy_unit_dir }}"
+    state: directory
+    mode: "0755"
     owner: "{{ kube_proxy_root_owner }}"
     group: "{{ kube_proxy_root_group }}"
-  loop:
-    - { path: "{{ kube_proxy_config_dir }}", mode: "{{ kube_proxy_config_dir_mode }}" }
-    - { path: "{{ kube_proxy_unit_dir }}", mode: "0755" }
-  loop_control:
-    label: "{{ item.path }}"
   tags: ["kube-proxy", "kube-proxy:config"]
 
 - name: "kube-proxy:config | 渲染 kube-proxy.yaml（KubeProxyConfiguration）"

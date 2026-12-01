@@ -1,0 +1,20 @@
+---
+# =============================================================================
+#  拓扑参数校验（T027 / C17 / D6）
+#  被 control-plane.yml 与 node.yml 在最前面 import：非法 k8s_topology
+#  在任何主机变更前立即失败，并给出可诊断信息。
+# =============================================================================
+- name: Validate k8s_topology
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: "topology | 校验 k8s_topology 取值（hybrid | control-plane-only）"
+      ansible.builtin.assert:
+        that:
+          - k8s_topology | default('hybrid') in ['hybrid', 'control-plane-only']
+        fail_msg: >-
+          k8s_topology='{{ k8s_topology | default("") }}' 非法。仅支持两种取值：
+          hybrid（默认；master 兼作 Node，control-plane play 装配 containerd/kubelet/kube-proxy）
+          或 control-plane-only（master 非 Node，不安装/不启动运行时）。
+          请在 inventory/group_vars/all/main.yml 或使用 -e k8s_topology=<取值> 修正后重跑。
+        quiet: true
