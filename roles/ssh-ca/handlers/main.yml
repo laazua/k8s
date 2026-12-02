@@ -1,0 +1,12 @@
+---
+- name: Validate sshd config
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  listen: Reload sshd
+
+- name: Reload sshd
+  ansible.builtin.service:
+    name: "{{ ssh_ca_sshd_service }}"
+    state: reloaded
+  when: ssh_ca_sshd_reload | bool
+  listen: Reload sshd

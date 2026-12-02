@@ -1,0 +1,151 @@
+---
+# =============================================================================
+# roles/ssh-ca — SSH User CA 信任 + 免密提权运维用户
+# 安全：只消费 CA 公钥，不生成/不落盘私钥。
+# =============================================================================
+
+- name: "ssh-ca:preflight | 断言 CA 公钥输入已提供"
+  ansible.builtin.assert:
+    that:
+      - (ssh_ca_pubkey | default('') | string | trim | length > 0)
+        or (ssh_ca_pubkey_file | default('') | string | trim | length > 0)
+    fail_msg: >-
+      ssh-ca fail fast: 缺少 SSH User CA 公钥输入。
+      请设置 ssh_ca_pubkey（公钥内容）或 ssh_ca_pubkey_file（控制端公钥文件路径）。
+      修复：在 inventory/group_vars/all/main.yml 或 -e 中提供 CA 公钥；CA 私钥不得入库。
+    success_msg: "ssh-ca: CA 公钥输入已提供"
+  tags: [ssh-ca, "ssh-ca:preflight"]
+
+- name: "ssh-ca:preflight | 从控制端文件读取 CA 公钥（如指定）"
+  ansible.builtin.set_fact:
+    ssh_ca_pubkey_effective: "{{ lookup('ansible.builtin.file', ssh_ca_pubkey_file) | trim }}"
+  when:
+    - ssh_ca_pubkey_file | default('') | string | trim | length > 0
+  no_log: false
+  tags: [ssh-ca, "ssh-ca:preflight"]
+
+- name: "ssh-ca:preflight | 使用内联 CA 公钥内容"
+  ansible.builtin.set_fact:
+    ssh_ca_pubkey_effective: "{{ ssh_ca_pubkey | trim }}"
+  when:
+    - ssh_ca_pubkey_file | default('') | string | trim | length == 0
+  no_log: false
+  tags: [ssh-ca, "ssh-ca:preflight"]
+
+- name: "ssh-ca:preflight | 断言 CA 公钥内容非空且形似公钥"
+  ansible.builtin.assert:
+    that:
+      - ssh_ca_pubkey_effective | default('') | trim | length > 0
+      - ssh_ca_pubkey_effective is match('^(ssh-|ecdsa-|sk-ssh-|sk-ecdsa-)')
+    fail_msg: >-
+      ssh-ca fail fast: ssh_ca_pubkey 无效或为空。当前值未通过 SSH 公钥格式检查。
+      修复：提供有效的 SSH User CA 公钥内容（ssh-ed25519/ssh-rsa/ecdsa-* 等），
+      或设置 ssh_ca_pubkey_file 指向控制端公钥文件。
+    success_msg: "ssh-ca: CA 公钥格式检查通过"
+  tags: [ssh-ca, "ssh-ca:preflight"]
+
+- name: "ssh-ca:ca | 确保 ssh 目录存在"
+  ansible.builtin.file:
+    path: "{{ ssh_ca_trusted_user_ca_keys_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [ssh-ca, "ssh-ca:ca"]
+
+- name: "ssh-ca:ca | 落盘 TrustedUserCAKeys（CA 公钥）"
+  ansible.builtin.copy:
+    content: "{{ ssh_ca_pubkey_effective }}\n"
+    dest: "{{ ssh_ca_trusted_user_ca_keys_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload sshd
+  tags: [ssh-ca, "ssh-ca:ca"]
+
+- name: "ssh-ca:principals | 确保 principals 目录存在"
+  ansible.builtin.file:
+    path: "{{ ssh_ca_principals_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when:
+    - ssh_ca_principals_file | default('') | string | trim | length > 0
+    - ssh_ca_principals | default([]) | length > 0
+  tags: [ssh-ca, "ssh-ca:principals"]
+
+- name: "ssh-ca:principals | 落盘 AuthorizedPrincipalsFile"
+  ansible.builtin.copy:
+    content: "{{ ssh_ca_principals | join('\n') }}\n"
+    dest: "{{ ssh_ca_principals_file }}"
+    owner: root
+    group: root
+    mode: "{{ ssh_ca_principals_mode }}"
+  when:
+    - ssh_ca_principals_file | default('') | string | trim | length > 0
+    - ssh_ca_principals | default([]) | length > 0
+  notify: Reload sshd
+  tags: [ssh-ca, "ssh-ca:principals"]
+
+- name: "ssh-ca:sshd | 确保 sshd_config.d 目录存在"
+  ansible.builtin.file:
+    path: "{{ ssh_ca_sshd_config_file | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  tags: [ssh-ca, "ssh-ca:sshd"]
+
+- name: "ssh-ca:sshd | 确保 sshd_config 包含 drop-in Include"
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '(?i)^\s*Include\s+/etc/ssh/sshd_config\.d/\*\.conf\s*$'
+    line: "Include /etc/ssh/sshd_config.d/*.conf"
+    insertbefore: BOF
+    state: present
+    validate: "sshd -t -f %s"
+  notify: Reload sshd
+  tags: [ssh-ca, "ssh-ca:sshd"]
+
+- name: "ssh-ca:sshd | 写入受管 sshd CA 配置（drop-in）"
+  ansible.builtin.template:
+    src: ssh-ca.conf.j2
+    dest: "{{ ssh_ca_sshd_config_file }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload sshd
+  tags: [ssh-ca, "ssh-ca:sshd"]
+
+- name: "ssh-ca:sshd | 校验完整 sshd 配置"
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  tags: [ssh-ca, "ssh-ca:sshd"]
+
+- name: "ssh-ca:user | 确保免密提权运维用户存在"
+  ansible.builtin.user:
+    name: "{{ ssh_ca_user }}"
+    shell: "{{ ssh_ca_user_shell }}"
+    state: present
+  when: ssh_ca_user_manage | bool
+  tags: [ssh-ca, "ssh-ca:user", "ssh-ca:sudo"]
+
+- name: "ssh-ca:sudo | 确保 sudoers.d 目录存在"
+  ansible.builtin.file:
+    path: /etc/sudoers.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0750"
+  tags: [ssh-ca, "ssh-ca:sudo"]
+
+- name: "ssh-ca:sudo | 写入 sudoers NOPASSWD 规则（幂等）"
+  ansible.builtin.copy:
+    content: "# Managed by Ansible role ssh-ca\n{{ ssh_ca_sudoers_rule }}\n"
+    dest: "{{ ssh_ca_sudoers_file }}"
+    owner: root
+    group: root
+    mode: "{{ ssh_ca_sudoers_mode }}"
+    validate: "visudo -cf %s"
+  tags: [ssh-ca, "ssh-ca:sudo"]

@@ -849,6 +849,22 @@
 | `pki_sa_pub_path` | `"{{ pki_dir }}/sa.pub"` | - |
 | `pki_cas` | `（映射/列表，见 defaults）` | - |
 | `pki_certs` | `（映射/列表，见 defaults）` | sans 引用 tasks/facts.yml 推导出的变量（inventory 分组 + k8s_vip + 服务网段） |
+| **role: ssh-ca** | | |
+| `ssh_ca_pubkey` | `""` | CA 公钥内容（推荐：直接填公钥字符串，如 "ssh-ed25519 AAAA..."） |
+| `ssh_ca_pubkey_file` | `""` | 可选：控制端 CA 公钥文件路径（设置后优先读取文件内容；留空则使用 ssh_ca_pubkey） |
+| `ssh_ca_trusted_user_ca_keys_file` | `/etc/ssh/trusted-user-ca-keys.pem` | CA 公钥落盘路径（sshd TrustedUserCAKeys 指向此文件） |
+| `ssh_ca_sshd_config_file` | `/etc/ssh/sshd_config.d/99-ssh-ca.conf` | 受管 drop-in 配置路径（优先 sshd_config.d，幂等收敛） |
+| `ssh_ca_sshd_service` | `sshd` | sshd 服务名（按发行版可覆盖） |
+| `ssh_ca_sshd_reload` | `true` | 是否在变更后 reload sshd（建议 true；reload 不中断现有连接） |
+| `ssh_ca_principals_file` | `""` | principals 文件路径；为空字符串时不写 AuthorizedPrincipalsFile 指令 |
+| `ssh_ca_principals` | `[]` | principals 列表（每行一个 principal）；非空时渲染 principals 文件 |
+| `ssh_ca_principals_mode` | `"0644"` | principals 文件属主/权限 |
+| `ssh_ca_user` | `"{{ ansible_user \| default('ops') }}"` | 运维用户（默认对齐 ansible_user） |
+| `ssh_ca_user_manage` | `true` | 是否确保用户存在 |
+| `ssh_ca_user_shell` | `/bin/bash` | 用户 shell |
+| `ssh_ca_sudoers_file` | `"/etc/sudoers.d/{{ ssh_ca_user }}"` | sudoers drop-in 文件路径（/etc/sudoers.d/ 下，幂等） |
+| `ssh_ca_sudoers_rule` | `"{{ ssh_ca_user }} ALL=(ALL) NOPASSWD:ALL"` | sudoers 规则（NOPASSWD，范围可变量收窄；默认受控 ALL） |
+| `ssh_ca_sudoers_mode` | `"0440"` | sudoers 文件权限（必须 0440） |
 | **role: taints** | | |
 | `taints_kubectl` | `/usr/local/bin/kubectl` | 必须是绝对路径（validate 会 stat 并断言可执行）。 |
 | `taints_kubeconfig` | `/etc/kubernetes/admin.conf` | - |
@@ -928,4 +944,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **904** 个默认变量。
+共 **919** 个默认变量。

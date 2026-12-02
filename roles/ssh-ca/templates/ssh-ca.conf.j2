@@ -1,0 +1,6 @@
+# Managed by Ansible role ssh-ca — do not edit manually.
+# SSH User CA trust (C21/A24)
+TrustedUserCAKeys {{ ssh_ca_trusted_user_ca_keys_file }}
+{% if ssh_ca_principals_file | default('') | string | trim | length > 0 and ssh_ca_principals | default([]) | length > 0 %}
+AuthorizedPrincipalsFile {{ ssh_ca_principals_file }}
+{% endif %}

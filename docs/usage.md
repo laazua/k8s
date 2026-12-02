@@ -252,6 +252,30 @@ ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
   -e upgrade_rollback_etcd_initial_cluster=etcd1=https://10.0.0.11:2380,etcd2=https://10.0.0.12:2380,etcd3=https://10.0.0.13:2380
 ```
 
+## SSH CA 免密登录与免密提权
+
+通过 SSH User CA 信任节点登录，并为运维用户配置受控 sudo NOPASSWD。**CA 私钥/用户私钥不入库**，
+只消费 CA 公钥内容或控制端公钥文件路径。
+
+```bash
+# 1) 在 inventory/group_vars/all/main.yml（或 -e）提供 CA 公钥
+# ssh_ca_pubkey: "ssh-ed25519 AAAAC3... ca@ops"
+# 或 ssh_ca_pubkey_file: "/secure/path/user_ca.pub"  # 控制端文件
+# ssh_ca_user: "ops"                                 # 默认对齐 ansible_user
+# ssh_ca_sudoers_rule: "ops ALL=(ALL) NOPASSWD:ALL"  # 可按需收窄
+
+# 2) 仅运行 ssh-ca role（最小范围）
+ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+
+# 3) 幂等验证
+ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+```
+
+关键变量（完整见 `docs/variables.md`）：`ssh_ca_pubkey`/`ssh_ca_pubkey_file`、
+`ssh_ca_trusted_user_ca_keys_file`、`ssh_ca_principals_file`/`ssh_ca_principals`、
+`ssh_ca_user`、`ssh_ca_sudoers_file`、`ssh_ca_sudoers_rule`。缺少 CA 公钥时 role 会 fail fast
+并提示修复变量；sshd 配置写入前执行 `sshd -t` 校验，sudoers 使用 `visudo -cf` 校验。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，

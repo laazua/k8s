@@ -1,0 +1,47 @@
+---
+# =============================================================================
+# roles/ssh-ca — 默认变量
+#
+# 目标：通过 SSH User CA 信任实现节点免密登录，并配置受控免密提权运维用户。
+# 安全：仅消费 CA 公钥（内容/路径变量），CA 私钥/用户私钥不入库、不生成。
+# =============================================================================
+
+# --- SSH User CA 公钥（必填其一） --------------------------------------------
+# CA 公钥内容（推荐：直接填公钥字符串，如 "ssh-ed25519 AAAA..."）
+ssh_ca_pubkey: ""
+# 可选：控制端 CA 公钥文件路径（设置后优先读取文件内容；留空则使用 ssh_ca_pubkey）
+ssh_ca_pubkey_file: ""
+
+# CA 公钥落盘路径（sshd TrustedUserCAKeys 指向此文件）
+ssh_ca_trusted_user_ca_keys_file: /etc/ssh/trusted-user-ca-keys.pem
+
+# --- sshd 配置 --------------------------------------------------------------
+# 受管 drop-in 配置路径（优先 sshd_config.d，幂等收敛）
+ssh_ca_sshd_config_file: /etc/ssh/sshd_config.d/99-ssh-ca.conf
+# sshd 服务名（按发行版可覆盖）
+ssh_ca_sshd_service: sshd
+# 是否在变更后 reload sshd（建议 true；reload 不中断现有连接）
+ssh_ca_sshd_reload: true
+
+# --- principals / 授权用户映射（可选） ---------------------------------------
+# principals 文件路径；为空字符串时不写 AuthorizedPrincipalsFile 指令
+ssh_ca_principals_file: ""
+# principals 列表（每行一个 principal）；非空时渲染 principals 文件
+ssh_ca_principals: []
+# principals 文件属主/权限
+ssh_ca_principals_mode: "0644"
+
+# --- 免密提权运维用户 --------------------------------------------------------
+# 运维用户（默认对齐 ansible_user）
+ssh_ca_user: "{{ ansible_user | default('ops') }}"
+# 是否确保用户存在
+ssh_ca_user_manage: true
+# 用户 shell
+ssh_ca_user_shell: /bin/bash
+
+# sudoers drop-in 文件路径（/etc/sudoers.d/ 下，幂等）
+ssh_ca_sudoers_file: "/etc/sudoers.d/{{ ssh_ca_user }}"
+# sudoers 规则（NOPASSWD，范围可变量收窄；默认受控 ALL）
+ssh_ca_sudoers_rule: "{{ ssh_ca_user }} ALL=(ALL) NOPASSWD:ALL"
+# sudoers 文件权限（必须 0440）
+ssh_ca_sudoers_mode: "0440"
