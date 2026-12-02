@@ -117,7 +117,7 @@
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T032 | todo | SSH 用户证书签发/续签受控流程 | `scripts/` 或等价入口, `docs/usage.md`, `tests/t032/`, `Makefile`（可选） | 提供受控签发/续签入口：接受 CA 私钥外部路径、用户公钥、principals、identity、有效期（默认 `+8h` 可覆盖）；缺输入/CA 私钥不存在/ssh-keygen 不可用 fail fast；生成的用户证书含预期 principals/identity/有效期且权限 0600；文档含续签（重签替换）与轮换约定；不将 CA 私钥写入仓库 [C22/A25/D12] | T031 | 静态断言 + 牙齿（删 -V/删 fail-fast/放宽权限）+ 临时 CA 沙箱真实签发验签 | normal |
+| T032 | done | SSH 用户证书签发/续签受控流程 | `scripts/` 或等价入口, `docs/usage.md`, `tests/t032/`, `Makefile`（可选） | 提供受控签发/续签入口：接受 CA 私钥外部路径、用户公钥、principals、identity、有效期（默认 `+8h` 可覆盖）；缺输入/CA 私钥不存在/ssh-keygen 不可用 fail fast；生成的用户证书含预期 principals/identity/有效期且权限 0600；文档含续签（重签替换）与轮换约定；不将 CA 私钥写入仓库 [C22/A25/D12] | T031 | 静态断言 + 牙齿（删 -V/删 fail-fast/放宽权限）+ 临时 CA 沙箱真实签发验签 | normal |
 
 ## 依赖与并行
 
