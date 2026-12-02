@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # v1.24：T032 SSH 用户证书签发/续签受控流程
-active_task: T032      # SSH 用户证书签发/续签受控流程
-contract_status: none   # T032 需新建契约
-eval_round: 0          # T032 新任务重置
-next_action: "build T032"
+phase: DONE            # 32/32 accepted；v1.24 SSH 用户证书签发/续签完成
+active_task: none      # 所有任务完成
+contract_status: accepted    # T032 r1 = PASS
+eval_round: 1          # T032 r1 = PASS
+next_action: "none (项目 DONE：32/32 accepted)"
 
 # 计划摘要（planner 写）
 planned_tasks: 32
-done_tasks: 31         # T001–T031 accepted；T032 待做
+done_tasks: 32         # T001–T032 全部 accepted
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031, T032]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -154,4 +154,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-12-02T21:00:00Z"   # ISO8601
+updated: "2026-12-02T21:30:00Z"   # ISO8601

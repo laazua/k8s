@@ -9,6 +9,24 @@
 
 ---
 
+## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T032 r1 = PASS → 项目 DONE（32/32）**
+
+- 独立复现：t032 38/0/0 ×2（含临时 CA 沙箱真实签发+`ssh-keygen -L` 验签）；lint/skel 27/0/static 109/0/syntax/varsdoc rc=0。
+- 牙齿 4 项判红恢复：删 `-V`、删 principals fail-fast、chmod 600→644、删 CA 私钥不存在检查；cmp RESTORE_OK。
+- 报告 `reports/T032-r1.md`；state `DONE/32/32`；roadmap T032 done。
+
+---
+
+## [2026-12-02] Generator · **T032 ready_for_eval（SSH 用户证书签发/续签受控流程）**
+
+- **做了什么**：新增受控入口 `scripts/ssh_user_cert.sh`（`--ca-key/--pubkey/--principals/--identity/--validity/--out`，默认 `+8h`；`ssh-keygen -s` 签发；缺输入/CA 私钥不存在/用户公钥不存在/ssh-keygen 不可用 fail-fast；证书 `chmod 600`；输出路径/principals/identity/validity+`ssh-keygen -L`）。`docs/usage.md` 新增“SSH 用户证书签发与续签”章节（续签=重签替换，节点 TrustedUserCAKeys 不变；CA 私钥不入库；轮换约定）。新增 `tests/t032/test_t032.sh`。未改 spec/roadmap/报告/roles/playbooks；未提交私钥。
+- **TDD/牙齿**：红 `/tmp/opencode/t032_red.log` `FAIL=21 PASS=11 SKIP=4`；绿 `/tmp/opencode/t032_green5.log` `PASS=38 FAIL=0 SKIP=0`。牙齿判红恢复：删 `-V "$VALIDITY"`→T1 RC=1 FAIL=1；删 principals 必填 fail-fast→T2 RC=1 FAIL=1；`chmod 600`→`644`→T3 RC=1 FAIL=2；删 CA 私钥不存在检查→T4 RC=1 FAIL=1；恢复 `/tmp/opencode/t032_tooth_restore6.log` PASS。
+- **沙箱签发验签（真实临时 CA，/tmp）**：测试内生成临时 ed25519 CA+用户密钥，脚本签发 rc=0，`stat 0600`，`ssh-keygen -L` 含 principals=`tuser`、identity=`t032-test-id`、有效期；重签覆盖 rc=0。日志：`/tmp/opencode/t032_sign1.log`、`t032_sshkeygenL.log`、`t032_sign2.log`；沙箱 trap 清理。
+- **回归/门禁**：A9 内 `make lint`、`tests/skeleton/test_skeleton.sh`、`bash tests/e2e/full_flow.sh --static-only`、`make syntax INVENTORY=inventory/hosts.ini`、`python3 scripts/gen_vars_doc.py --check` 全 rc=0。
+- **下一步**：Evaluator `eval T032`；roadmap T032 保持 todo。
+
+---
+
 ## [2026-12-02] Planner · **plan v1.24：SSH 用户证书签发/续签受控流程**
 
 - 补充需求：T031 已覆盖节点侧 CA 信任；补齐用户证书**过期时长与续签机制**的受控流程。

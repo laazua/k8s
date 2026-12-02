@@ -276,6 +276,30 @@ ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
 `ssh_ca_user`、`ssh_ca_sudoers_file`、`ssh_ca_sudoers_rule`。缺少 CA 公钥时 role 会 fail fast
 并提示修复变量；sshd 配置写入前执行 `sshd -t` 校验，sudoers 使用 `visudo -cf` 校验。
 
+### SSH 用户证书签发与续签
+
+节点侧信任由 `ssh-ca` role 完成（`TrustedUserCAKeys` 不变）；用户侧证书由受控脚本
+`scripts/ssh_user_cert.sh` 签发/续签。**CA 私钥不入库、不复制进仓库**，必须通过外部路径传入。
+
+```bash
+# 签发用户证书（默认有效期 +8h，可用 --validity 覆盖）
+scripts/ssh_user_cert.sh \
+  --ca-key /secure/ssh_ca \           # CA 私钥外部路径（仓库外）
+  --pubkey ~/.ssh/id_ed25519.pub \    # 用户公钥
+  --principals ops \                  # principals（逗号分隔）
+  --identity "ops-$(date +%F)" \      # 证书 identity
+  --validity +8h \                    # 可覆盖，如 +1d
+  --out ~/.ssh/id_ed25519-cert.pub
+```
+
+脚本行为：缺输入/CA 私钥不存在/用户公钥不存在/ssh-keygen 不可用时 fail fast；签发成功后将证书权限设为
+`0600`，并输出证书路径、principals、identity、有效期及 `ssh-keygen -L` 详情。
+
+**续签（重签替换）**：证书到期前用同一命令重新签发，覆盖旧 `*-cert.pub`；节点 `TrustedUserCAKeys` 不变，无需改节点配置。
+建议 identity 带日期/批次便于审计。
+
+**轮换约定**：CA 密钥轮换时，先用新 CA 公钥更新节点 `ssh_ca_pubkey` 并执行 `playbooks/ssh-ca.yml`（可过渡期同时信任新旧 CA，视运维窗口），再用新 CA 私钥签发用户证书；旧 CA 退出后从节点移除。CA 私钥始终离线保管，不入库。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，
