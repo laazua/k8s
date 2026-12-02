@@ -2,16 +2,16 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: DONE            # 29/29 accepted；v1.21 混合拓扑默认生效
-active_task: none      # 所有任务完成
-contract_status: accepted    # T029 r1 = PASS
-eval_round: 1          # T029 r1 = PASS
-next_action: "none (项目 DONE：29/29 accepted)"
+phase: BUILDING        # v1.22：T030 基础工具依赖前置（openssl/tar/unzip）
+active_task: T030      # 基础工具依赖前置（openssl/tar/unzip）
+contract_status: none   # T030 需新建契约
+eval_round: 0          # T030 新任务重置
+next_action: "build T030"
 
 # 计划摘要（planner 写）
-planned_tasks: 29
-done_tasks: 29         # T001–T029 全部 accepted
-critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029]
+planned_tasks: 30
+done_tasks: 29         # T001–T029 accepted；T030 待做
+critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
 defaults:
@@ -32,9 +32,13 @@ defaults:
   harness_scope_note: "README 的 harness 章节已由 AGENTS.md + docs/harness/ 交付，不在本 roadmap 范围"
   exec_user_model: "普通用户免密 SSH + 免密 sudo（ansible_user=<user>，play 级 become: true → root）；不 root 直连、不硬编码 /root、不显式 sudo/su；delegate_to 任务继承 become（控制端亦需 sudo）"
   license: "MIT（版权 laazua 2026）"
+  prereq_tools: "openssl/tar/unzip 由 base/prereq 统一安装校验；包名按 ansible_os_family 映射可变量覆盖（RHEL: openssl,tar,unzip）"
 
-blockers: []          # T027–T029 无阻塞；遗留 L1–L3 见 handoff
+blockers: []          # 遗留 L1–L3 见 handoff
 notes: |
+  **增量计划 v1.22（2026-12-02，Planner）**：补充需求——证书生成依赖 `openssl`，制品解压依赖 `tar`/`unzip`
+  （RHEL 示例包名 `tar.x86_64`/`unzip.x86_64`，实际按 OS family 映射可覆盖）。新增 C20/A23/D10/T030：
+  base/prereq 统一安装+校验，缺失 fail fast 可诊断，幂等；planned 30，active T030，next_action build T030。
   **T029 ready_for_eval（2026-12-02，Generator）**：t029 34/0/0；t023 37/0/0、t025 26/0/0 双模式断言；
   README/usage 按 v1.21 hybrid 默认收口（保留 cpo 说明+陈旧 Node 遗留）。真机最少次数：hybrid idem rc=0 changed=0；
   cpo deploy rc=0（三 master 三组件 inactive，/healthz+etcd healthy；陈旧 Node 对象残留已标注）；
@@ -133,4 +137,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-12-02T00:00:00Z"   # ISO8601
+updated: "2026-12-02T12:00:00Z"   # ISO8601

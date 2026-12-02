@@ -1,6 +1,9 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.21，Planner，2026-12-01）**，取代 v1.20。上游：`spec.md`（G1–G13 / A1–A22 / C1–C19 / D1–D9 / R8）。
+> 状态：**已复核定稿（v1.22，Planner，2026-12-02）**，取代 v1.21。上游：`spec.md`（G1–G13 / A1–A23 / C1–C20 / D1–D10 / R8）。
+> v1.22 变更：补充需求——证书生成依赖 `openssl`，制品解压依赖 `tar`/`unzip`（RHEL 可为 `tar.x86_64`/`unzip.x86_64`）。
+> 新增 **T030 基础工具依赖前置**（base/prereq 统一安装+校验，包名按 OS 映射可变量覆盖，fail fast 可诊断，幂等）；
+> C20/A23/D10；任务数 **30**；state `BUILDING` / `T030` / `next_action: "build T030"`。
 > v1.21 变更（用户决策 C）：**改为混合拓扑**——默认 `k8s_topology: hybrid`，master 兼作 Node，
 > `control-plane` play **显式装配** `containerd`/`kubelet`/`kube-proxy` 并打 `control-plane:NoSchedule` 污点；
 > `control-plane-only` 保留为可选模式（v1.19 行为不回退）。新增 **T027**（拓扑开关+运行时装配）、
@@ -93,6 +96,12 @@
 | T027 | done | 混合拓扑开关 + 控制面显式装配运行时（kubelet/containerd/kube-proxy） | `playbooks/control-plane.yml`, `playbooks/site.yml`, `roles/kubelet/`, `roles/containerd/`, `roles/kube-proxy/`, `roles/pki/`, `tests/t027/`, `docs/usage.md` | `k8s_topology` 支持 `hybrid`（默认）/`control-plane-only` 且非法值 fail fast；`hybrid` 时 `control-plane` play 显式含 `containerd`/`kubelet`/`kube-proxy`，kubelet 凭据由 PKI 权威机签发/分发，真机三 master 注册为 Node 且 `Ready`、三者 active、`crictl info` 正常；`control-plane-only` 时 master 仍非 Node、三者非 active；真机 `make deploy` rc=0 且二次执行 `changed=0` [C17/A19/A22] | T026 | 静态断言（含牙齿：删角色/改开关）+ 真机 deploy + Node/服务读回 | normal |
 | T028 | done | 控制面污点与调度隔离（业务只落 node） | `roles/taints/`, `playbooks/control-plane.yml`（或 `site.yml`）, `tests/t028/` | `hybrid` 下三 master 带 `node-role.kubernetes.io/control-plane:NoSchedule` 污点与角色标签（API 读回、二次执行 `changed=0`）；不带 toleration 的工作负载 **0 副本落 master**、带 toleration 可落 master；`[k8s_node]` 业务调度不回退；`control-plane-only` 不产生污点任务 [C4/C17/A13/D9] | T027 | 静态断言 + 真实 kube-scheduler 绑定判定 + API 读回 | normal |
 | T029 | done | 双拓扑回归 + 文档收口 + 端到端验收 | `tests/t023/`, `tests/t025/`, `tests/e2e/full_flow.sh`, `README.md`, `docs/usage.md`, `docs/variables.md`, `tests/t029/` | t023/t025 按 `k8s_topology` 双模式断言（hybrid 正向 + control-plane-only 不回退）；README/usage 写明默认混合拓扑与 `get nodes` 可见 master、业务隔离靠污点；真机 `make deploy` rc=0、二次 `changed=0`、三 master Ready+污点、node Ready、etcd healthy、`/healthz` ok；全门禁 rc=0 [A13/A19/A22] | T028 | 真机端到端（两模式）+ 全量门禁 | normal |
+
+## 增量任务（v1.22）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T030 | todo | 基础工具依赖前置（openssl/tar/unzip） | `roles/base/`（或 prereq）, `roles/pki/`, `roles/download/`, `tests/t030/`, `docs/variables.md` | 目标主机确保 `openssl`、`tar`、`unzip` 可用（包名按 `ansible_os_family` 映射且可变量覆盖，如 RHEL `tar`/`unzip`）；base/prereq 安装幂等（二次 `changed=0`）；缺失/安装失败时 fail fast 输出工具名+期望包名+修复提示；pki 的 openssl 探测与 download/unarchive 不因缺工具中途晦涩失败 [C20/A23/D10] | T029 | 静态断言 + 牙齿（移除工具/改包名变量）+ 受限环境真实执行/真机复验 | normal |
 
 ## 依赖与并行
 

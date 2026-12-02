@@ -1,10 +1,13 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.21，Planner，2026-12-01）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.22，Planner，2026-12-02）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.22（2026-12-02）：补充需求——**证书生成与制品解压的基础工具依赖**。PKI 依赖 `openssl`，二进制制品解压依赖
+>   `tar`/`unzip`（按 OS 包名可配置，如 RHEL `tar.x86_64`/`unzip.x86_64`）。新增 **C20 / A23 / D10** 与 **T030**：
+>   base/prereq 统一安装并校验这些工具，缺失时 fail fast 给出可诊断信息；幂等、支持 RedHat/Debian 包名映射；任务数 30。
 > - v1.21（2026-12-01）：**用户决策 C——改为混合拓扑**（取代 v1.18 决策 B）。默认 `k8s_topology: hybrid`：
 >   master 兼作 Node，`control-plane` play **显式装配** `containerd`/`kubelet`/`kube-proxy`（kubelet 凭据由 PKI 权威机
 >   签发/分发），并写 `node-role.kubernetes.io/control-plane` 标签 + `NoSchedule` 污点，业务仍只落 `[k8s_node]`。
@@ -186,6 +189,10 @@
 19. **服务启动的有界性（v1.20 新增，T026 起适用）**：任何由 role 启动的 systemd 服务，其"启动成功"必须有界且可判定；
     对 `Type=notify` 服务必须设置有限 `TimeoutStartSec` 或等价的 READY 等待上界，超时须 **fail fast 并给出可诊断信息**，
     禁止无限等待导致 playbook 永久挂起。冷启动（空数据目录/首次部署、peer 尚未就绪）场景必须能在有限时间内收敛或明确失败 [C19]。
+20. **基础工具依赖（v1.22 新增，T030 起适用）**：生成证书必须依赖 `openssl`；解压二进制制品必须依赖 `tar` 与 `unzip`
+    （或等价能力，按发行版包名映射，如 RHEL 系 `tar`/`unzip`，Debian 系 `tar`/`unzip`）。工具安装必须**变量化、幂等**，
+    在 base/prereq 阶段统一处理；缺失且无法安装时必须 **fail fast** 并给出可诊断信息（工具名、期望包名、检测命令），
+    不得延迟到 pki/download 运行中途才报晦涩错误 [C20]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -239,6 +246,7 @@
 | A20 | PKI 集群一致性（v1.18 新增） | 三 master 的 `kubernetes-ca`/`etcd-ca`/`front-proxy-ca` sha256 指纹逐一对齐；etcd 3 成员 `endpoint health` 全 healthy；node 的 kubelet 凭据由控制面分发且 kubelet active、Node Ready | 真机 `make deploy` rc=0 + 二次执行不回退 [C18] |
 | A21 | 服务启动有界性（v1.20 新增） | `etcd.service` 的 `TimeoutStartSec` 有限（非 0/infinity）；冷启动（空 `/var/lib/etcd`）下 `make deploy` 的 etcd:service 步骤有界（rc=0 或明确 fail），不得无限挂起；超时有可诊断信息 [C19] |
 | A22 | 混合拓扑端到端（v1.21 新增） | 默认 `k8s_topology: hybrid` 下真机 `make deploy` rc=0：三 master 注册为 Node 且 `Ready`、containerd/kubelet/kube-proxy active、`crictl info` 正常；污点/角色标签 API 读回；CoreDNS/Cilium 在 master 上可调度或容忍污点；无 toleration 业务 Pod 0 副本落 master；二次执行四主机 `changed=0`；`control-plane-only` 变体仍 rc=0 且 master 非 Node [C17/A13/A19] |
+| A23 | 基础工具依赖（v1.22 新增） | 目标主机安装/可用 `openssl`、`tar`、`unzip`（或变量覆盖的等价包）；base/prereq 任务幂等（二次 `changed=0`）；缺失时 fail fast 含工具名与修复提示；pki 证书生成与制品解压不因工具缺失中途失败 [C20] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -354,6 +362,11 @@
 - 假设：业务清单若显式带 toleration 可落 master（用户自担）；默认路径不提供。
 - 理由：master 有 kubelet 后必须防止业务抢占控制面资源；taints 入口已存在，扩展其默认作用对象即可。
 
+**D10 · 基础工具依赖（v1.22）**
+- 决策：`openssl`/`tar`/`unzip` 由 base/prereq 统一安装并校验，包名按 `ansible_os_family` 映射且可变量覆盖；pki/download 只做能力探测+fail fast，不重复实现安装逻辑。
+- 假设：目标主机可通过配置的包管理器安装这些基础包（离线/受限环境由用户提前准备或配置本地 repo）；工具版本不强绑，满足 `openssl version`、`tar --version`、`unzip -v` 可执行即可。
+- 理由：实测类环境常缺少 unzip 或 openssl 导致 pki/解压中途失败且报错晦涩；前置统一处理可把失败前移、信息可诊断、行为幂等。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -385,3 +398,4 @@
 | 控制面组件归属（control-plane-only 可选模式，用户决策 B，v1.19） | C17 / A19 / D6 / T023 / T025 |
 | PKI 集群一致性（真实多主机，v1.18） | C18 / A20 / D7 / T024 |
 | 服务启动有界性（清理后冷启动，v1.20） | C19 / A21 / D8 / T026 |
+| 基础工具依赖（openssl/tar/unzip，v1.22） | C20 / A23 / D10 / T030 |

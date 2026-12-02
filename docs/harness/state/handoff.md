@@ -9,6 +9,16 @@
 
 ---
 
+## [2026-12-02] Planner · **plan v1.22：基础工具依赖前置（openssl/tar/unzip）**
+
+- 补充需求：生成证书依赖 `openssl`，解压制品依赖 `tar`/`unzip`（RHEL 示例 `tar.x86_64`/`unzip.x86_64`），需优化为统一前置。
+- **spec v1.22**：新增 C20（基础工具依赖）、A23（可判定验收）、D10（base/prereq 统一安装+OS 映射+fail fast）；覆盖表补 T030。
+- **roadmap v1.22**：新增 T030（`roles/base`/prereq + pki/download 探测对齐 + tests/t030，依赖 T029，QAgate normal）。
+- **默认假设**：包名按 `ansible_os_family` 映射且可变量覆盖；离线环境用户自备 repo；版本不强绑，只要求命令可用。
+- state：`BUILDING` / `T030` / `next_action: build T030` / `planned_tasks: 30` / `done_tasks: 29`。
+
+---
+
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T029 r1 = PASS → 项目 DONE（29/29）**
 
 - 独立复现（未跑 make deploy）：t029 34/0/0 ×2；t023-t028 全绿（t028 首次并行出现 1 次瞬时 FAIL，重跑两次 27/0 未复现）；lint/skel 27/0/static 108/0/syntax/varsdoc rc=0。
