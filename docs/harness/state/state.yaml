@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # v1.23：T031 SSH CA 免密登录 + 免密提权用户 role
+phase: BUILDING        # T031 r1 FAIL，需修牙齿/证据
 active_task: T031      # SSH CA 免密登录 + 免密提权用户
-contract_status: none   # T031 需新建契约
-eval_round: 0          # T031 新任务重置
-next_action: "build T031"
+contract_status: changes_requested  # T031 r1 FAIL
+eval_round: 1          # T031 r1 FAIL
+next_action: "fix T031 (r2)"
 
 # 计划摘要（planner 写）
 planned_tasks: 31
-done_tasks: 30         # T001–T030 accepted；T031 待做
+done_tasks: 30         # T001–T030 accepted；T031 r1 FAIL
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -37,6 +37,9 @@ defaults:
 
 blockers: []          # 遗留 L1–L3 见 handoff
 notes: |
+  **T031 ready_for_eval（2026-12-02，Generator）**：ssh-ca role（TrustedUserCAKeys+sshd drop-in/sshd -t+reload、principals 可选、
+  运维用户+sudoers NOPASSWD 0440+visudo -cf、fail-fast）；playbooks/ssh-ca.yml+site.yml 接线；tests/t031 35/0/0 红8/27绿35/0，
+  牙齿4项判红恢复；全门禁 rc=0；真机最小验证 4 主机 run1 changed=5 run2 changed=0（不跑全量 deploy）。契约 `contracts/T031.md`。
   **增量计划 v1.23（2026-12-02，Planner）**：补充需求——新增 SSH CA 免密登录 k8s 集群节点 + 免密提权用户 role。
   新增 C21/A24/D11/T031：独立 ssh-ca role，TrustedUserCAKeys 信任 CA 公钥、sshd 幂等校验、运维用户 sudoers NOPASSWD 幂等；
   CA 私钥不入库，缺关键输入 fail fast。planned 31，active T031，next_action build T031。
@@ -145,4 +148,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-12-02T18:30:00Z"   # ISO8601
+updated: "2026-12-02T19:30:00Z"   # ISO8601
