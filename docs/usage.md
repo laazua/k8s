@@ -257,18 +257,75 @@ ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
 通过 SSH User CA 信任节点登录，并为运维用户配置受控 sudo NOPASSWD。**CA 私钥/用户私钥不入库**，
 只消费 CA 公钥内容或控制端公钥文件路径。
 
+### 使用示例
+
+**1) 准备 CA 公钥（私钥离线保管）**
+
 ```bash
-# 1) 在 inventory/group_vars/all/main.yml（或 -e）提供 CA 公钥
-# ssh_ca_pubkey: "ssh-ed25519 AAAAC3... ca@ops"
-# 或 ssh_ca_pubkey_file: "/secure/path/user_ca.pub"  # 控制端文件
-# ssh_ca_user: "ops"                                 # 默认对齐 ansible_user
-# ssh_ca_sudoers_rule: "ops ALL=(ALL) NOPASSWD:ALL"  # 可按需收窄
+# 在安全机器上生成 SSH User CA（仅示例；私钥不要放进仓库）
+ssh-keygen -t ed25519 -f /secure/ssh_user_ca -C "k8s-user-ca"
+# 公钥：/secure/ssh_user_ca.pub  -> 分发到 Ansible 控制端
+# 私钥：/secure/ssh_user_ca      -> 离线保管，仅签发用户证书时使用
+```
 
-# 2) 仅运行 ssh-ca role（最小范围）
-ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+**2) 配置变量**
 
-# 3) 幂等验证
+`inventory/group_vars/all/main.yml`：
+
+```yaml
+# 推荐：用控制端公钥文件路径（避免把长公钥塞进命令行）
+ssh_ca_pubkey_file: "/secure/path/ssh_user_ca.pub"
+
+# 运维用户（默认对齐 ansible_user）
+ssh_ca_user: "ops"
+ssh_ca_user_manage: true
+
+# sudoers 规则（按需收窄；默认 NOPASSWD:ALL）
+ssh_ca_sudoers_rule: "ops ALL=(ALL) NOPASSWD:ALL"
+
+# 可选：启用 principals（节点只信任带指定 principal 的证书）
+# ssh_ca_principals_file: "/etc/ssh/auth_principals/%u"
+# ssh_ca_principals: ["ops", "k8s-admin"]
+```
+
+也可临时用 `-e` 传入（适合一次性验证）：
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml \
+  -e 'ssh_ca_pubkey="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... k8s-user-ca"' \
+  -e ssh_ca_user=ops
+```
+
+**3) 仅运行 ssh-ca role（最小范围）**
+
+```bash
 ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+```
+
+**4) 幂等验证**
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+# 期望：changed=0 failed=0
+```
+
+**5) 签发用户证书并登录验证**
+
+```bash
+# 在签发机上用仓库脚本签发（CA 私钥保持在仓库外）
+scripts/ssh_user_cert.sh \
+  --ca-key /secure/ssh_user_ca \
+  --pubkey ~/.ssh/id_ed25519.pub \
+  --principals ops \
+  --identity "ops-$(date +%F)" \
+  --validity +8h
+
+# 使用证书登录节点（ssh 会自动使用同名 -cert.pub）
+ssh -i ~/.ssh/id_ed25519 ops@<node-ip>
+
+# 验证免密提权
+ssh -i ~/.ssh/id_ed25519 ops@<node-ip> 'sudo -n id'
+# 期望：uid=0(root) ...
 ```
 
 关键变量（完整见 `docs/variables.md`）：`ssh_ca_pubkey`/`ssh_ca_pubkey_file`、
