@@ -59,6 +59,11 @@
 | `base_timezone` | `"Asia/Shanghai"` | - |
 | `base_manage_firewall` | `false` | 是否关闭 firewalld（k8s 场景常用；如需保留防火墙请置 false 并自行放行端口） |
 | `base_selinux_state` | `""` | SELinux 目标状态: "" (不管理) \| permissive \| enforcing |
+| `base_dep_packages_map` | `（映射/列表，见 defaults）` | 生成证书依赖 openssl；解压制品依赖 tar/unzip。由 base 统一安装+校验， 包名按 ansible_os_family 映射且可变量覆盖；缺失时 fail fast 可诊断。 |
+| `base_dep_package_openssl` | `（多行，见 defaults）` | - |
+| `base_dep_package_tar` | `（多行，见 defaults）` | - |
+| `base_dep_package_unzip` | `（多行，见 defaults）` | - |
+| `base_dep_tools` | `（映射/列表，见 defaults）` | 迭代清单（name=工具名, package=期望包名, check_cmd=可用性探测） |
 | **role: cilium** | | |
 | `cilium_root_prefix` | `""` | - |
 | `cilium_version` | `"1.16.3"` | - |
@@ -923,4 +928,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **899** 个默认变量。
+共 **904** 个默认变量。

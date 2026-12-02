@@ -32,9 +32,13 @@
     that:
       - pki_openssl_version.rc == 0
     fail_msg: >-
-      未找到可用的 openssl（{{ pki_openssl_version.stderr | default('command not found') }}）。
-      pki role 用 openssl CLI 生成密钥/证书（本环境 community.crypto 不可用）。
-      请先在各主机安装 openssl（OpenSSL 1.1.1+ 或 3.x）。
+      基础工具缺失或不可用：openssl
+      期望包名={{ base_dep_package_openssl | default('openssl') }}（ansible_os_family={{ ansible_os_family | default('unknown') }}），
+      探测命令=openssl version，rc={{ pki_openssl_version.rc | default('n/a') }}，
+      stderr={{ pki_openssl_version.stderr | default('command not found') | trim }}。
+      修复：优先由 base role 统一安装（tags: base,base:deps），或手工安装
+      {{ base_dep_package_openssl | default('openssl') }} 后重试；也可通过
+      base_dep_package_openssl=<正确包名> 覆盖包名。
     quiet: true
   tags: ["pki", "pki:check"]
 

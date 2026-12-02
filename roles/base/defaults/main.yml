@@ -53,3 +53,36 @@ base_timezone: "Asia/Shanghai"
 base_manage_firewall: false
 # SELinux 目标状态: "" (不管理) | permissive | enforcing
 base_selinux_state: ""
+
+# --- 基础工具依赖（C20/D10，T030）-------------------------------------------
+# 生成证书依赖 openssl；解压制品依赖 tar/unzip。由 base 统一安装+校验，
+# 包名按 ansible_os_family 映射且可变量覆盖；缺失时 fail fast 可诊断。
+base_dep_packages_map:
+  RedHat:
+    openssl: openssl
+    tar: tar
+    unzip: unzip
+  Debian:
+    openssl: openssl
+    tar: tar
+    unzip: unzip
+base_dep_package_openssl: >-
+  {{ (base_dep_packages_map.get(ansible_os_family | default('Debian'),
+  base_dep_packages_map['Debian']))['openssl'] }}
+base_dep_package_tar: >-
+  {{ (base_dep_packages_map.get(ansible_os_family | default('Debian'),
+  base_dep_packages_map['Debian']))['tar'] }}
+base_dep_package_unzip: >-
+  {{ (base_dep_packages_map.get(ansible_os_family | default('Debian'),
+  base_dep_packages_map['Debian']))['unzip'] }}
+# 迭代清单（name=工具名, package=期望包名, check_cmd=可用性探测）
+base_dep_tools:
+  - name: openssl
+    package: "{{ base_dep_package_openssl }}"
+    check_cmd: "openssl version"
+  - name: tar
+    package: "{{ base_dep_package_tar }}"
+    check_cmd: "tar --version"
+  - name: unzip
+    package: "{{ base_dep_package_unzip }}"
+    check_cmd: "unzip -v"

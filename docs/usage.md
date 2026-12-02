@@ -11,6 +11,7 @@
 
 - 控制面 ≥3 台、etcd 奇数成员、worker ≥1 台；RedHat/Debian 家族（一级支持）。
 - 所有节点：`ansible` 免密 SSH、`become` 可用、时间同步、主机名可解析。
+- 所有节点：`openssl`、`tar`、`unzip` 由 `roles/base` 统一安装并校验（包名按 `ansible_os_family` 映射，可用 `base_dep_package_openssl/tar/unzip` 覆盖）；缺失时 fail fast 并给出修复提示。
 - 控制面主机：已安装 `kubectl` 到 `/usr/local/bin/kubectl`（cluster-addons 清单 apply 与升级使用）。
 - 控制面主机：`keepalived`、`haproxy` 由 role 负责安装；发行版仓库需可达或已配代理。
 - 制品：官方二进制 + **强制 sha256 校验**；可走代理或预置本地制品目录（见下文）。

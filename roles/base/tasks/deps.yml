@@ -1,0 +1,66 @@
+---
+# =============================================================================
+# roles/base/deps.yml — 基础工具依赖（C20/D10，T030）
+# 生成证书依赖 openssl；解压制品依赖 tar/unzip。
+# 安装幂等；缺失/安装失败 fail fast，输出工具名+期望包名+修复提示。
+# =============================================================================
+
+- name: "base:deps | 安装基础工具依赖（openssl/tar/unzip）"
+  ansible.builtin.package:
+    name: "{{ item.package }}"
+    state: present
+  loop: "{{ base_dep_tools }}"
+  loop_control:
+    label: "{{ item.name }} -> {{ item.package }}"
+  register: base_dep_install
+  failed_when: false
+  when: not ansible_check_mode
+  tags: ["base:deps"]
+
+- name: "base:deps | 断言基础工具依赖安装成功"
+  ansible.builtin.assert:
+    that:
+      - not (item.failed | default(false))
+    fail_msg: >-
+      基础工具依赖安装失败：{{ item.item.name }}
+      期望包名={{ item.item.package }}（ansible_os_family={{ ansible_os_family | default('unknown') }}）。
+      请检查目标主机软件源/网络或通过变量覆盖：
+      base_dep_package_{{ item.item.name }}=<正确包名>；也可手工执行
+      {{ (ansible_pkg_mgr | default('package')) }} install {{ item.item.package }} 后重试。
+    quiet: true
+  loop: "{{ base_dep_install.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name | default('unknown') }}"
+  when:
+    - not ansible_check_mode
+    - base_dep_install is defined
+  tags: ["base:deps"]
+
+- name: "base:deps | 探测基础工具可用性（openssl/tar/unzip）"
+  ansible.builtin.command:
+    cmd: "{{ item.check_cmd }}"
+  loop: "{{ base_dep_tools }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: base_dep_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: ["base:deps"]
+
+- name: "base:deps | 断言基础工具可用（fail fast，可诊断）"
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: >-
+      基础工具缺失或不可用：{{ item.item.name }}
+      期望包名={{ item.item.package }}（ansible_os_family={{ ansible_os_family | default('unknown') }}），
+      探测命令={{ item.item.check_cmd }}，rc={{ item.rc }}，
+      stderr={{ item.stderr | default('') | trim }}。
+      修复：确认软件源可用后安装 {{ item.item.package }}，或通过变量覆盖
+      base_dep_package_{{ item.item.name }}=<正确包名>；安装后重跑 base role。
+    quiet: true
+  loop: "{{ base_dep_check.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name | default('unknown') }}"
+  tags: ["base:deps"]

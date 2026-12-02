@@ -9,6 +9,25 @@
 
 ---
 
+## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T030 r1 = PASS → 项目 DONE（30/30）**
+
+- 独立复现（未跑全量 deploy）：t030 37/0/0 ×2；回归 t023-t029 绿（批量中 t026/t028/t029 各 1 次瞬时 FAIL，单独重跑均 PASS）；lint/skel 27/0/static 108/0/syntax/varsdoc rc=0。
+- 牙齿 3 项独立判红恢复：删 base_dep_packages_map、删 deps 接线、删 fail-fast 期望包名；cmp RESTORE_OK。
+- 真机最小验证复核：`--tags base:deps` 两次 4 主机 `ok=4 changed=0 failed=0`。报告 `reports/T030-r1.md`。
+- state：`DONE / 30/30`；roadmap T030 done。
+
+---
+
+## [2026-12-02] Generator（主会话）· **T030 ready_for_eval（基础工具依赖前置 openssl/tar/unzip）**
+
+- **做了什么**：`roles/base/defaults/main.yml` 新增 `base_dep_packages_map`（RedHat/Debian）+ `base_dep_package_{openssl,tar,unzip}`+`base_dep_tools`；新增 `roles/base/tasks/deps.yml`（package 安装+命令探测+fail fast，check_mode 下跳过安装仅探测），`main.yml` 以 `base,base:system,base:deps` 接线。`roles/pki/tasks/main.yml` 保留 openssl 探测、fail-fast 文案对齐（含期望包名/base:deps 修复提示，无重复安装）。`roles/download/tasks/main.yml` 增加 tar/unzip 前置探测+诊断。`tests/e2e/full_flow.sh` 角色守卫加 T030 base+download 例外；重生成 `docs/variables.md`（904 变量）；`docs/usage.md` 补前置说明。未改 spec/roadmap/报告。
+- **TDD/牙齿**：红 `/tmp/opencode/t030_red.log` `FAIL=28 PASS=9`；绿 `/tmp/opencode/t030_green2.log` `PASS=37 FAIL=0`。牙齿：删 `base_dep_packages_map`/删 deps 接线/删 fail-fast `期望包名` 均判红，恢复后绿（`t030_tooth*.log`）。
+- **回归/门禁**：t024 29/0/0、t023 37/0/0、t025 26/0/0、t027 30/0/0；`make lint`、skeleton、`full_flow --static-only`、`make syntax INVENTORY=inventory/hosts.ini`、`python3 scripts/gen_vars_doc.py --check` 全 rc=0。
+- **真机（最少次数，未跑全量 deploy）**：`ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags base:deps` 两次，四主机 `ok=4 changed=0 failed=0`（`/tmp/opencode/t030_deps_run1.log`、`t030_deps_run2.log`），确认 openssl/tar/unzip 已安装+幂等。
+- **下一步**：Evaluator `eval T030`；roadmap T030 保持 todo。
+
+---
+
 ## [2026-12-02] Planner · **plan v1.22：基础工具依赖前置（openssl/tar/unzip）**
 
 - 补充需求：生成证书依赖 `openssl`，解压制品依赖 `tar`/`unzip`（RHEL 示例 `tar.x86_64`/`unzip.x86_64`），需优化为统一前置。

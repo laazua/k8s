@@ -12,6 +12,41 @@
 #   - 制品已存在但 sha256 不符 → 视为缓存损坏，重新下载（有意为之的 changed=1）
 # =============================================================================
 
+- name: "download:deps | 探测 unarchive 依赖（tar/unzip）"
+  ansible.builtin.command:
+    cmd: "{{ item.check_cmd }}"
+  loop:
+    - name: tar
+      package: "{{ base_dep_package_tar | default('tar') }}"
+      check_cmd: "tar --version"
+    - name: unzip
+      package: "{{ base_dep_package_unzip | default('unzip') }}"
+      check_cmd: "unzip -v"
+  loop_control:
+    label: "{{ item.name }}"
+  register: download_dep_check
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  tags: ["download", "download:deps"]
+
+- name: "download:deps | 断言 unarchive 依赖可用（fail fast，可诊断）"
+  ansible.builtin.assert:
+    that:
+      - item.rc == 0
+    fail_msg: >-
+      基础工具缺失或不可用：{{ item.item.name }}
+      期望包名={{ item.item.package }}（ansible_os_family={{ ansible_os_family | default('unknown') }}），
+      探测命令={{ item.item.check_cmd }}，rc={{ item.rc }}，
+      stderr={{ item.stderr | default('') | trim }}。
+      修复：优先由 base role 统一安装（tags: base,base:deps），或手工安装
+      {{ item.item.package }} 后重试；也可通过 base_dep_package_{{ item.item.name }}=<正确包名> 覆盖包名。
+    quiet: true
+  loop: "{{ download_dep_check.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name | default('unknown') }}"
+  tags: ["download", "download:deps"]
+
 - name: "download:validate | 校验下载项必填字段（url + 64 位 hex sha256）"
   ansible.builtin.assert:
     that:

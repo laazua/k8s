@@ -1,9 +1,14 @@
 ---
 # =============================================================================
 # roles/base — 入口
+#   base:deps     → 基础工具依赖（openssl/tar/unzip，C20/D10）
 #   base:files    → 纯落盘（可沙箱验证：真实渲染/内容/权限/幂等）
 #   base:system   → 主机级副作用（需真实主机/特权，测试中仅断言接线）
 # =============================================================================
+
+- name: 基础工具依赖（openssl/tar/unzip）
+  ansible.builtin.import_tasks: deps.yml
+  tags: [base, "base:system", "base:deps"]
 
 - name: 落盘类任务（sysctl / 内核模块 / hosts / fstab）
   ansible.builtin.import_tasks: files.yml
