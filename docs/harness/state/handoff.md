@@ -9,6 +9,24 @@
 
 ---
 
+## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T029 r1 = PASS → 项目 DONE（29/29）**
+
+- 独立复现（未跑 make deploy）：t029 34/0/0 ×2；t023-t028 全绿（t028 首次并行出现 1 次瞬时 FAIL，重跑两次 27/0 未复现）；lint/skel 27/0/static 108/0/syntax/varsdoc rc=0。
+- 真机只读：4 Node Ready；三 master `control-plane` 角色 + `NoSchedule` 污点；`/healthz` ok。
+- 部署日志复核：`t029_hybrid_idem.log` changed=0；`t029_cpo_deploy.log` rc=0（master 三组件 inactive，陈旧 Node 遗留已文档化）；`t029_hybrid_restore.log` rc=0 恢复 hybrid。
+- 报告 `reports/T029-r1.md`；state `DONE/29/29`；roadmap T029 done。
+
+---
+
+## [2026-12-02] Generator（主会话）· **T029 ready_for_eval（双拓扑回归 + 文档收口 + 端到端验收）**
+
+- **做了什么**：`tests/t023/test_t023.sh`、`tests/t025/test_t025.sh` 改为双模式断言完整（hybrid 正向 + control-plane-only 不回退，牙齿保留）；新增 `tests/t029/test_t029.sh`（A1-A6/A10 静态+牙齿）。`README.md` 按 v1.21 修正默认 hybrid、`kubectl get nodes` 可见三 master（control-plane 角色/污点）、业务隔离靠 NoSchedule 污点、保留 cpo 可选模式说明；`docs/usage.md` 补 cpo 切换陈旧 Node 对象遗留说明。未改 playbooks/roles/spec/roadmap/报告；未弱化验收；未动 etcd/pki 安全逻辑。
+- **TDD/自测**：t029 **34/0/0 PASS**；t023 37/0/0、t025 26/0/0；回归 t023-t028 全绿；`make lint`、skeleton、`full_flow --static-only`、`make syntax INVENTORY=inventory/hosts.ini`、`python3 scripts/gen_vars_doc.py --check` 全 rc=0。
+- **真机（最少次数）**：①hybrid 幂等确认 rc=0、四主机 changed=0（`/tmp/opencode/t029_hybrid_idem.log`，无 playbook/role 变更）；②cpo 变体 rc=0、master changed=3/node changed=0（`/tmp/opencode/t029_cpo_deploy.log`）——三 master containerd/kubelet/kube-proxy inactive，/healthz ok，etcd healthy；`get nodes` 仍见三 master NotReady 陈旧 Node 对象（hybrid→cpo 已知遗留，契约 §5/usage 已标注，未做破坏性 delete）；③恢复 hybrid rc=0、master changed=3/node changed=0（`/tmp/opencode/t029_hybrid_restore.log`）——4 Node Ready，三 master control-plane:NoSchedule 污点+标签，三组件 active，/healthz ok，etcd healthy。
+- **遗留**：cpo 切换后陈旧 master Node 对象不自动删除（已知遗留，文档已写）；未做无 toleration Pod 全量调度压测（T028 已证实，restore 后 taint/label 读回一致）。
+- **下一步**：Evaluator `eval T029`；roadmap T029 保持 todo。
+
+---
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T028 r1 = PASS → 进入 T029**
 
 - 独立复现（未跑 `make deploy`）：t028 27/0/0 ×2；t023/t025/t027/t026 全绿；lint/skel 27/0/static 108/0/syntax/varsdoc rc=0。

@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # v1.21：T028 accepted，推进 T029
-active_task: T029      # 双拓扑回归 + 文档收口 + 端到端验收
-contract_status: accepted    # T028 r1 = PASS
-eval_round: 1          # T028 r1 = PASS
-next_action: "build T029"
+phase: DONE            # 29/29 accepted；v1.21 混合拓扑默认生效
+active_task: none      # 所有任务完成
+contract_status: accepted    # T029 r1 = PASS
+eval_round: 1          # T029 r1 = PASS
+next_action: "none (项目 DONE：29/29 accepted)"
 
 # 计划摘要（planner 写）
 planned_tasks: 29
-done_tasks: 28         # T001–T028 accepted；T029 待做
+done_tasks: 29         # T001–T029 全部 accepted
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -35,6 +35,10 @@ defaults:
 
 blockers: []          # T027–T029 无阻塞；遗留 L1–L3 见 handoff
 notes: |
+  **T029 ready_for_eval（2026-12-02，Generator）**：t029 34/0/0；t023 37/0/0、t025 26/0/0 双模式断言；
+  README/usage 按 v1.21 hybrid 默认收口（保留 cpo 说明+陈旧 Node 遗留）。真机最少次数：hybrid idem rc=0 changed=0；
+  cpo deploy rc=0（三 master 三组件 inactive，/healthz+etcd healthy；陈旧 Node 对象残留已标注）；
+  恢复 hybrid rc=0（4 Ready、三 master 污点+标签、三组件 active）。全门禁 rc=0。契约 `contracts/T029.md`。
   **增量计划 v1.21（2026-12-01，Planner）· 用户决策 C：改为混合拓扑**。默认 `k8s_topology: hybrid`：
   master 兼作 Node，`control-plane` play 显式装配 containerd/kubelet/kube-proxy（kubelet 凭据由 PKI 权威机分发），
   并写 `node-role.kubernetes.io/control-plane` 标签 + `NoSchedule` 污点；业务仍只落 `[k8s_node]`。
