@@ -1,10 +1,12 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.23，Planner，2026-12-02）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.24，Planner，2026-12-02）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.24（2026-12-02）：补充需求——定义 **SSH 用户证书签发/续签受控流程**。T031 仅覆盖节点侧 CA 信任，不管理用户证书有效期；
+>   v1.24 补齐签发/续签流程规范与可审计工具入口（CA 私钥仍仓库外）。新增 **C22 / A25 / D12 / T032**；任务数 32。
 > - v1.23（2026-12-02）：补充需求——新增 **SSH CA 免密登录 + 免密提权用户** role。通过 SSH User CA 信任机制让授权用户
 >   免密登录 k8s 集群节点，并配置受控的免密提权（sudo）运维用户；私钥/CA 私钥不入库。新增 **C21 / A24 / D11** 与 **T031**；
 >   任务数 31。
@@ -200,6 +202,9 @@
     免密 SSH 登录：节点信任配置的 CA 公钥（`TrustedUserCAKeys`），sshd 配置幂等收敛；同时配置**受控的免密提权运维用户**
     （sudoers，NOPASSWD 可配置范围，默认仅运维用户）。CA 私钥/用户私钥**不入库**，由外部提供或在受控路径生成；缺失必要输入时
     fail fast 并给出可诊断信息 [C21]。
+22. **SSH 用户证书签发/续签流程（v1.24 新增，T032 起适用）**：项目必须提供受控的 SSH 用户证书签发/续签流程（文档 +
+    可执行入口/脚本或等价 role 工具），明确默认有效期（`-V`）、principals、身份标识（`-I`）、CA 私钥外部路径输入、输出位置与
+    权限；支持续签（重新签发）而不要求改节点 TrustedUserCAKeys。CA 私钥**不入库、不复制进仓库**；缺关键输入 fail fast [C22]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -255,6 +260,7 @@
 | A22 | 混合拓扑端到端（v1.21 新增） | 默认 `k8s_topology: hybrid` 下真机 `make deploy` rc=0：三 master 注册为 Node 且 `Ready`、containerd/kubelet/kube-proxy active、`crictl info` 正常；污点/角色标签 API 读回；CoreDNS/Cilium 在 master 上可调度或容忍污点；无 toleration 业务 Pod 0 副本落 master；二次执行四主机 `changed=0`；`control-plane-only` 变体仍 rc=0 且 master 非 Node [C17/A13/A19] |
 | A23 | 基础工具依赖（v1.22 新增） | 目标主机安装/可用 `openssl`、`tar`、`unzip`（或变量覆盖的等价包）；base/prereq 任务幂等（二次 `changed=0`）；缺失时 fail fast 含工具名与修复提示；pki 证书生成与制品解压不因工具缺失中途失败 [C20] |
 | A24 | SSH CA 免密登录与免密提权（v1.23 新增） | 节点 sshd 信任配置的 SSH User CA 公钥（`TrustedUserCAKeys` 指向受管文件，权限正确）；授权 principals/用户映射可配置；运维用户存在且 sudoers 规则幂等（NOPASSWD，范围可配置）；二次执行 `changed=0`；缺 CA 公钥/关键输入时 fail fast 可诊断；不落私钥到 git [C21] |
+| A25 | SSH 用户证书签发/续签（v1.24 新增） | 提供受控签发/续签入口：输入 CA 私钥路径（外部）、用户公钥、principals、identity、有效期；默认有效期与格式可配置且文档化；生成证书权限正确并输出可判定信息；缺输入/CA 私钥不存在 fail fast；流程文档含续签/轮换约定；不将 CA 私钥写入仓库 [C22] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -380,6 +386,11 @@
 - 假设：CA 私钥由运维侧离线保管并签发用户证书；集群节点允许重载 sshd；免密提权默认授予指定运维用户（默认可与 `ansible_user` 对齐），NOPASSWD 范围默认 `ALL` 但变量可收窄。
 - 理由：满足“通过 SSH CA 免密登录 + 免密提权用户”运维需求；将信任根（CA 私钥）留在仓库外，降低泄露风险；role 独立可单独审计与开关。
 
+**D12 · SSH 用户证书签发/续签（v1.24）**
+- 决策：提供仓库内受控流程（文档 + 可执行入口，如 `scripts/` 辅助脚本或 Makefile 目标；实现形式由 Generator 选），调用 `ssh-keygen -s` 签发用户证书；CA 私钥通过外部路径参数传入，禁止入库/复制到 repo。默认有效期 **`+8h`**（可变量覆盖），默认 principals 可配置，identity 必填或可默认带时间戳。
+- 假设：签发机已安装 openssh/ssh-keygen；运维在证书到期前重新签发（续签=重新签发并替换用户端证书）；节点侧 TrustedUserCAKeys 不变。短有效期降低泄露窗口，需配合续签习惯。
+- 理由：补齐 T031 遗留的“过期时长/续签机制”问题；把流程标准化、可审计，但不把 CA 私钥纳入仓库管理。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -413,3 +424,4 @@
 | 服务启动有界性（清理后冷启动，v1.20） | C19 / A21 / D8 / T026 |
 | 基础工具依赖（openssl/tar/unzip，v1.22） | C20 / A23 / D10 / T030 |
 | SSH CA 免密登录与免密提权用户（v1.23） | C21 / A24 / D11 / T031 |
+| SSH 用户证书签发/续签受控流程（v1.24） | C22 / A25 / D12 / T032 |

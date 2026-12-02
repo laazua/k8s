@@ -1,6 +1,8 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.23，Planner，2026-12-02）**，取代 v1.22。上游：`spec.md`（G1–G13 / A1–A24 / C1–C21 / D1–D11 / R8）。
+> 状态：**已复核定稿（v1.24，Planner，2026-12-02）**，取代 v1.23。上游：`spec.md`（G1–G13 / A1–A25 / C1–C22 / D1–D12 / R8）。
+ > v1.24 变更：补充需求——定义 **SSH 用户证书签发/续签受控流程**（T031 节点侧信任已完成；补齐用户证书 `-V` 有效期、签发/续签入口、轮换约定）。
+> 新增 **T032 SSH 用户证书签发/续签流程**；C22/A25/D12；任务数 **32**；state `BUILDING` / `T032` / `next_action: "build T032"`。
  > v1.23 变更：补充需求——新增 **SSH CA 免密登录 + 免密提权用户** 独立 role。通过 SSH User CA 信任节点登录，并配置受控 sudo 免密提权用户；CA 私钥不入库。
 > 新增 **T031 SSH CA 免密访问 role**；C21/A24/D11；任务数 **31**；state `BUILDING` / `T031` / `next_action: "build T031"`。
 > v1.22 变更：补充需求——证书生成依赖 `openssl`，制品解压依赖 `tar`/`unzip`（RHEL 可为 `tar.x86_64`/`unzip.x86_64`）。
@@ -110,6 +112,12 @@
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T031 | done | SSH CA 免密登录 + 免密提权用户 role | `roles/ssh-ca/`（或等价命名）, `playbooks/` 接线, `tests/t031/`, `docs/usage.md`, `docs/variables.md` | 节点 sshd 信任配置的 SSH User CA 公钥（受管 `TrustedUserCAKeys` 文件，权限正确）；sshd 配置幂等并校验；运维用户存在且 sudoers NOPASSWD 规则幂等（范围可变量收窄，默认受控）；二次执行 `changed=0`；缺 CA 公钥/关键输入 fail fast 可诊断；仓库无私钥 [C21/A24/D11] | T030 | 静态断言 + 牙齿（删 CA key/改 sudoers/破坏 sshd 配置）+ 受限环境真实执行/真机复验 | normal |
+
+## 增量任务（v1.24）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T032 | todo | SSH 用户证书签发/续签受控流程 | `scripts/` 或等价入口, `docs/usage.md`, `tests/t032/`, `Makefile`（可选） | 提供受控签发/续签入口：接受 CA 私钥外部路径、用户公钥、principals、identity、有效期（默认 `+8h` 可覆盖）；缺输入/CA 私钥不存在/ssh-keygen 不可用 fail fast；生成的用户证书含预期 principals/identity/有效期且权限 0600；文档含续签（重签替换）与轮换约定；不将 CA 私钥写入仓库 [C22/A25/D12] | T031 | 静态断言 + 牙齿（删 -V/删 fail-fast/放宽权限）+ 临时 CA 沙箱真实签发验签 | normal |
 
 ## 依赖与并行
 

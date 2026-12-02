@@ -9,6 +9,16 @@
 
 ---
 
+## [2026-12-02] Planner · **plan v1.24：SSH 用户证书签发/续签受控流程**
+
+- 补充需求：T031 已覆盖节点侧 CA 信任；补齐用户证书**过期时长与续签机制**的受控流程。
+- **spec v1.24**：新增 C22/A25/D12；覆盖表补 T032。CA 私钥仍仓库外；默认有效期 `+8h`（可覆盖）；续签=重签替换，节点 TrustedUserCAKeys 不变。
+- **roadmap v1.24**：新增 T032（签发/续签入口 + docs + tests/t032，依赖 T031，QAgate normal）。
+- **默认假设**：签发机有 ssh-keygen；identity 必填或带时间戳；证书 0600；缺输入/CA 私钥不存在 fail fast。
+- state：`BUILDING` / `T032` / `next_action: build T032` / `planned_tasks: 32` / `done_tasks: 31`。
+
+---
+
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T031 r2 = PASS → 项目 DONE（31/31）**
 
 - 独立复现：t031 42/0/0 ×2；回归 t023-t030 全绿（t029 批量 1 次瞬时 FAIL，重跑 34/0）；lint/skel 27/0/static 109/0/syntax/varsdoc rc=0。
