@@ -401,7 +401,7 @@ ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags pki -e pki_for
 边界：
 
 - 仍有效且与私钥匹配的证书不会被覆盖；只有窗口内/过期/损坏/不匹配/CA 重建才重签。
-- **SAN 集合变化不会自动触发重签**，必须显式 `pki_force_regen=true`（或删除旧证书）。
+- **SAN 集合变化不会自动触发重签**，必须显式 `pki_force_regen=true`（或删除旧证书）；例外：apiserver 证书若缺少 `k8s_vip`，role 会自动删除旧 apiserver 证书令其按当前 SAN 重签。
 - CA 私钥仅在缺失或与证书不匹配时重建；CA 重建会连带重签其签发的 leaf。
 - 强制重签可能造成组件短暂不可用；不要在生产高峰执行。
 
@@ -411,7 +411,8 @@ ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags pki -e pki_for
 
 ```bash
 # 控制面（先 etcd 单实例滚动，再 apiserver/controller-manager/scheduler）
-sudo systemctl restart etcd
+sudo systemctl list-units 'etcd*' --no-legend   # 找到实际 unit
+sudo systemctl restart etcd.service             # 默认 per-host；co-located 为 etcd-<member>.service
 sudo systemctl restart kube-apiserver kube-controller-manager kube-scheduler
 
 # 工作节点（kubelet / kube-proxy）

@@ -125,7 +125,7 @@
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T033 | todo | K8s 证书有效期与续签收口 | `docs/usage.md`, `docs/variables.md`（如需）, `scripts/` 或 playbook/Makefile 入口, `tests/t033/` | 文档明确 CA/leaf/SA 有效期（3650/3650/无）、续期窗口（`pki_renew_before_seconds` 默认 30d）、`pki_force_regen` 边界、SAN 变化需强制重签；提供可执行证书到期检查入口；提供续签操作流程（converge/force_regen）及组件 reload/restart 约定；不泄露私钥 [C23/A26/D13] | T032 | 静态断言 + 牙齿（删有效期/续签说明或检查入口）+ 沙箱/命令级验签 | normal |
+| T033 | done | K8s 证书有效期与续签收口 | `docs/usage.md`, `docs/variables.md`（如需）, `scripts/` 或 playbook/Makefile 入口, `tests/t033/` | 文档明确 CA/leaf/SA 有效期（3650/3650/无）、续期窗口（`pki_renew_before_seconds` 默认 30d）、`pki_force_regen` 边界、SAN 变化需强制重签；提供可执行证书到期检查入口；提供续签操作流程（converge/force_regen）及组件 reload/restart 约定；不泄露私钥 [C23/A26/D13] | T032 | 静态断言 + 牙齿（删有效期/续签说明或检查入口）+ 沙箱/命令级验签 | normal |
 
 ## 依赖与并行
 

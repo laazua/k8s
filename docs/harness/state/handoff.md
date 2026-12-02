@@ -9,6 +9,16 @@
 
 ---
 
+## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T033 r1 = PASS → 项目 DONE（33/33）**
+
+- 独立复现：t033 40/0/0 ×3（含改文档后复跑）；lint rc0、skeleton 27/0、static 109/0、syntax rc0、varsdoc rc0。
+- 事实核对：3650/3650/2592000(30d)、SA 无有效期；`_needs_regen.yml` checkend+key match+force+CA rebuild；apiserver 缺 k8s_vip 自动重签例外；`--tags pki` 被选中；unit names 对照。
+- 独立沙箱：365d→OK rc0、1d→WARN rc1、非法→INVALID rc1、缺目录→rc2、make pki-check rc0；独立牙齿 E-T1/E-T2/E-T3 判红恢复 `RESTORE_OK`。
+- 角色隔离降级：T033 实现与评估均主会话完成（子代理额度），不自判 PASS，以独立重跑证据为准；报告 `reports/T033-r1.md`。
+- state `DONE/33/33`；roadmap T033 done。
+
+---
+
 ## [2026-12-02] Generator（主会话，角色隔离降级）· **T033 ready_for_eval（K8s 证书有效期与续签收口）**
 
 - **背景**：T033 Generator 子代理触发免费额度限制（`Free usage limit reached`），按既定降级流程由主会话接管；本轮不自判 PASS，交独立评估。
