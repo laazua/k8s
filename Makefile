@@ -13,11 +13,13 @@ endif
 
 INVENTORY ?= inventory/hosts.example
 SITE      ?= playbooks/site.yml
+PKI_DIR   ?= /etc/kubernetes/pki
+PKI_WARN_DAYS ?= 30
 PLAYBOOKS ?= $(wildcard playbooks/*.yml)
 YAMLLINT  ?= yamllint
 
 .DEFAULT_GOAL := help
-.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 smoke-e2e clean
+.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check smoke-e2e clean
 
 help: ## 显示可用目标
 	@echo "可用目标:"
@@ -112,6 +114,9 @@ test-t022: ## 运行 T022 真实部署环境项收口验收测试（静态断言
 
 test-t023: ## 运行 T023 控制面组件归属收口验收测试（静态断言 + 门禁不回退）
 	tests/t023/test_t023.sh
+
+pki-check: ## 检查 K8s PKI 证书到期（PKI_DIR/PKI_WARN_DAYS 可覆盖）
+	scripts/pki_cert_check.sh --dir $(PKI_DIR) --warn-days $(PKI_WARN_DAYS)
 
 smoke-e2e: ## 对当前集群执行冒烟（需 KUBECONFIG；无镜像环境用 --mode sandbox 见 tests/e2e/README.md）
 	tests/e2e/smoke.sh --mode real --kubeconfig "$${KUBECONFIG:-/etc/kubernetes/admin.conf}"

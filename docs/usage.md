@@ -357,6 +357,69 @@ scripts/ssh_user_cert.sh \
 
 **轮换约定**：CA 密钥轮换时，先用新 CA 公钥更新节点 `ssh_ca_pubkey` 并执行 `playbooks/ssh-ca.yml`（可过渡期同时信任新旧 CA，视运维窗口），再用新 CA 私钥签发用户证书；旧 CA 退出后从节点移除。CA 私钥始终离线保管，不入库。
 
+## K8s 集群证书有效期与续签
+
+PKI 由 `pki` role 生成，默认落盘 `/etc/kubernetes/pki`。
+
+### 有效期
+
+| 对象 | 默认有效期 | 变量 |
+| --- | --- | --- |
+| CA（kubernetes / etcd / front-proxy） | 3650 天 | `pki_ca_duration_days` |
+| leaf（apiserver / etcd / kubelet / front-proxy-client / admin 等） | 3650 天 | `pki_cert_duration_days` |
+| ServiceAccount `sa.key` / `sa.pub` | 无有效期（非证书） | — |
+
+续期窗口 `pki_renew_before_seconds` 默认 `2592000` 秒（30 天）：证书剩余有效期进入窗口、已过期、损坏、与私钥不匹配，或签发 CA 被重建时，`pki` role converge 会重签；仍有效且匹配的证书不会被覆盖（`changed=0`）。
+
+### 检查证书到期
+
+```bash
+# 默认扫描 /etc/kubernetes/pki，预警窗口 30 天
+scripts/pki_cert_check.sh
+
+# 或指定目录/窗口
+scripts/pki_cert_check.sh --dir /etc/kubernetes/pki --warn-days 30
+
+# Makefile 快捷方式
+make pki-check PKI_DIR=/etc/kubernetes/pki PKI_WARN_DAYS=30
+```
+
+输出每张证书的状态与剩余天数：`OK`（窗口外）、`WARN`（窗口内）、`EXPIRED`（已过期）、`INVALID`（无法解析）。存在 `WARN/EXPIRED/INVALID` 时退出码 1；目录不存在或无证书时退出码 2。建议纳入日常巡检/监控。
+
+### 续签
+
+续签复用 `pki` role 的幂等重签能力，不需要手工逐文件执行 openssl：
+
+```bash
+# 普通续签：证书进入续期窗口/过期/不匹配时自动重签
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags pki
+
+# 强制重签（例如 SAN 集合变化；属于破坏性操作，务必在维护窗口执行）
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags pki -e pki_force_regen=true
+```
+
+边界：
+
+- 仍有效且与私钥匹配的证书不会被覆盖；只有窗口内/过期/损坏/不匹配/CA 重建才重签。
+- **SAN 集合变化不会自动触发重签**，必须显式 `pki_force_regen=true`（或删除旧证书）。
+- CA 私钥仅在缺失或与证书不匹配时重建；CA 重建会连带重签其签发的 leaf。
+- 强制重签可能造成组件短暂不可用；不要在生产高峰执行。
+
+### 续签后组件重启
+
+证书在进程启动时读取；重签后需滚动重启相关组件（一次一个节点/实例，确认健康后再继续），避免同时中断控制面或 etcd quorum：
+
+```bash
+# 控制面（先 etcd 单实例滚动，再 apiserver/controller-manager/scheduler）
+sudo systemctl restart etcd
+sudo systemctl restart kube-apiserver kube-controller-manager kube-scheduler
+
+# 工作节点（kubelet / kube-proxy）
+sudo systemctl restart kubelet kube-proxy
+```
+
+`admin.conf` / `kubelet.conf` / `kube-proxy.conf` 等 kubeconfig 内嵌的客户端证书由同一 PKI 文件渲染；续签后同样需要重启使用它们的组件。重启后执行 `scripts/pki_cert_check.sh` 与 `kubectl get nodes` 验证。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，

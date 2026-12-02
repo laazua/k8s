@@ -9,6 +9,21 @@
 
 ---
 
+## [2026-12-02] Generator（主会话，角色隔离降级）· **T033 ready_for_eval（K8s 证书有效期与续签收口）**
+
+- **背景**：T033 Generator 子代理触发免费额度限制（`Free usage limit reached`），按既定降级流程由主会话接管；本轮不自判 PASS，交独立评估。
+- **做了什么**：
+  - 新增 `scripts/pki_cert_check.sh`：递归扫描 PKI 目录 `*.crt`，用 `openssl x509 -checkend` 输出 `OK/WARN/EXPIRED/INVALID` + 剩余天数；临期/过期/无效 rc=1，目录缺失/空目录/参数错误 rc=2；只读无副作用。
+  - `docs/usage.md` 新增“K8s 集群证书有效期与续签”章节：CA/leaf 3650 天、SA 无有效期、续期窗口 `pki_renew_before_seconds=2592000`（30 天）；检查命令；普通 converge（`--tags pki`）与 `pki_force_regen=true` 边界（含 SAN 变化需强制重签）；续签后 etcd/apiserver/CM/scheduler/kubelet/kube-proxy 滚动重启约定。
+  - `Makefile` 新增 `pki-check` 目标（`PKI_DIR`/`PKI_WARN_DAYS` 可覆盖）。
+  - 新增 `tests/t033/test_t033.sh`（静态 + 沙箱真实验签 + A9 门禁）。
+- **TDD/牙齿**：红 `/tmp/opencode/t033_red.log` `FAIL=30 PASS=10`；绿 `/tmp/opencode/t033_green1.log` `PASS=40 FAIL=0` ×2（恢复后 `t033_tooth_restore.log` 同）。牙齿 5 项真实判红恢复（删脚本/破坏 `-checkend` 窗口/删文档 3650/删 `pki_force_regen`/删 Makefile 目标），`RESTORE_OK`。
+- **沙箱证据**：365d→OK rc0；1d（30d 窗口）→WARN rc1；非法 crt→INVALID rc1；缺目录/空目录/坏参数→rc2。
+- **回归/门禁**：lint rc=0、skeleton 27/0、static 109/0、syntax rc=0、varsdoc rc=0；t032 38/0、t030 37/0。
+- **下一步**：Evaluator `eval T033`；roadmap T033 保持 todo。
+
+---
+
 ## [2026-12-02] Planner · **plan v1.25：K8s 证书有效期与续签收口**
 
 - 用户问题：当前 k8s 集群证书过期时间多久？项目是否支持续签？
