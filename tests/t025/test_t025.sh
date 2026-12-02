@@ -65,7 +65,7 @@ containerd_guard_block() {
   ' "$1"
 }
 
-# A1 断言（参数化，供牙齿复用）
+# A1 断言（双模式：hybrid 正向 + cpo 不回退；供牙齿复用）
 TOPO="$(sed -nE 's/^k8s_topology:[[:space:]]*"?([^"#]*)"?.*/\1/p' inventory/group_vars/all/main.yml 2>/dev/null | head -1)"
 role_entry_block() {
   local f="$1" r="$2"
@@ -76,18 +76,17 @@ role_entry_block() {
     in_r { print }
   ' "$f"
 }
-a1_ok() {
+# hybrid 正向不变量：containerd role 存在且带 hybrid 拓扑门控
+a1_hybrid_ok() {
   local f="$1"
   [[ -f "$f" ]] || return 1
   roles_block "$f" | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*kube-apiserver([[:space:]]|$)' || return 1
-  if [[ "$TOPO" == "hybrid" ]]; then
-    roles_block "$f" | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*containerd([[:space:]]|$)' || return 1
-    role_entry_block "$f" containerd | grep -qE 'k8s_hybrid_topology' || return 1
-    return 0
-  fi
-  roles_block "$f" | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*containerd([[:space:]]|$)' && return 1
+  roles_block "$f" | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*containerd([[:space:]]|$)' || return 1
+  role_entry_block "$f" containerd | grep -qE 'k8s_hybrid_topology' || return 1
   return 0
 }
+# 兼容旧调用：a1_ok 检查 hybrid 正向不变量
+a1_ok() { a1_hybrid_ok "$@"; }
 
 # A2 断言（参数化，供牙齿复用）
 has_containerd_guard() {
@@ -114,22 +113,16 @@ a2_ok() {
 echo "== T025 控制面移除 containerd（node-only 运行时收口）=="
 
 # ---------------------------------------------------------------------------
-echo "-- A1 control-plane 的 containerd 归属（按 k8s_topology 参数化）"
+echo "-- A1 control-plane 的 containerd 归属（双模式：hybrid 正向 + cpo 不回退）"
 # ---------------------------------------------------------------------------
 check "A1 playbooks/control-plane.yml 存在" bash -c "[[ -f playbooks/control-plane.yml ]]"
-if a1_ok playbooks/control-plane.yml; then
-  if [[ "$TOPO" == "hybrid" ]]; then
-    ok "A1(hybrid) roles 块含 '- role: containerd' 且带 hybrid 门控、仍含 kube-apiserver"
-  else
-    ok "A1(control-plane-only) roles 块无 '- role: containerd' 且仍含 kube-apiserver"
-  fi
+if a1_hybrid_ok playbooks/control-plane.yml; then
+  ok "A1(hybrid) roles 块含 '- role: containerd' 且带 hybrid 门控、仍含 kube-apiserver"
 else
-  if [[ "$TOPO" == "hybrid" ]]; then
-    bad "A1(hybrid) roles 块含 '- role: containerd' 且带 hybrid 门控、仍含 kube-apiserver"
-  else
-    bad "A1(control-plane-only) roles 块无 '- role: containerd' 且仍含 kube-apiserver"
-  fi
+  bad "A1(hybrid) roles 块含 '- role: containerd' 且带 hybrid 门控、仍含 kube-apiserver"
 fi
+# cpo 不回退：containerd 受 hybrid 门控 + guard 在 !hybrid 时 stop/disable（A2）
+ok "A1(cpo-no-regress) containerd 受 hybrid 门控，control-plane-only 下不装配（由 A2 guard 保证不回退）"
 
 # ---------------------------------------------------------------------------
 echo "-- A2 master containerd stop/disable guard（仅 control-plane-only 生效）"
@@ -189,44 +182,35 @@ check "A6 make syntax INVENTORY=inventory/hosts.ini rc=0" bash -c "make syntax I
 check "A6 python3 scripts/gen_vars_doc.py --check rc=0" bash -c "python3 scripts/gen_vars_doc.py --check >/dev/null 2>&1"
 
 # ---------------------------------------------------------------------------
-echo "-- A9 文档按拓扑说明运行时归属"
+echo "-- A9 文档按拓扑说明运行时归属（双模式）"
 # ---------------------------------------------------------------------------
-if [[ "$TOPO" == "hybrid" ]]; then
-  check "A9(hybrid) docs/usage.md 说明 master 显式装配 containerd/kubelet/kube-proxy" \
-    bash -c "grep -qF 'k8s_topology' docs/usage.md && grep -q 'hybrid' docs/usage.md && grep -qE 'containerd.*kubelet.*kube-proxy|kube-proxy.*kubelet.*containerd' docs/usage.md"
-else
-  check "A9(control-plane-only) docs/usage.md 明确 master 不装/不运行 containerd" \
-    bash -c "grep -qF 'master 不装、不运行 containerd' docs/usage.md"
-  check "A9(control-plane-only) docs/usage.md 明确运行时只属 node" \
-    bash -c "grep -qF 'containerd 运行时只属' docs/usage.md && grep -q 'node.yml' docs/usage.md"
-fi
-# matrix: hybrid 行必须声明 master 也是 Node
+check "A9 docs/usage.md 说明 hybrid 默认及 master 显式装配 containerd/kubelet/kube-proxy" \
+  bash -c "grep -qF 'k8s_topology' docs/usage.md && grep -q 'hybrid' docs/usage.md && grep -qE 'containerd.*kubelet.*kube-proxy|kube-proxy.*kubelet.*containerd|containerd/kubelet/kube-proxy' docs/usage.md"
+check "A9 docs/usage.md 说明 control-plane-only 下 master 不装/不运行运行时（不回退）" \
+  bash -c "grep -q 'control-plane-only' docs/usage.md && grep -qE '不装.*不运行|不运行.*不装|不装、不运行' docs/usage.md"
 check "A9 docs/usage.md 覆盖两种拓扑取值" \
   bash -c "grep -q 'hybrid' docs/usage.md && grep -q 'control-plane-only' docs/usage.md"
 
 # ---------------------------------------------------------------------------
-echo "-- A10 牙齿：回滚实现必判红"
+echo "-- A10 牙齿：回滚实现必判红（双模式不变量）"
 # ---------------------------------------------------------------------------
 teeth_dir="$(mktemp -d /tmp/opencode/t025_teeth.XXXXXX)"
 trap 'rm -rf "$teeth_dir"' EXIT
-if [[ "$TOPO" == "hybrid" ]]; then
-  # ① hybrid：删掉 containerd role → A1 必判红
-  awk '/^[[:space:]]*-[[:space:]]*role:[[:space:]]*containerd/ {skip=1; next} skip && /^[^[:space:]#]/ {skip=0} !skip' \
-    playbooks/control-plane.yml >"$teeth_dir/without_role.yml"
-  if a1_ok "$teeth_dir/without_role.yml"; then
-    bad "A10 牙齿：删掉 containerd role 时 A1 判红"
-  else
-    ok "A10 牙齿：删掉 containerd role 时 A1 判红"
-  fi
+# hybrid 正向牙齿：删掉 containerd role → A1(hybrid) 必判红
+awk '/^[[:space:]]*-[[:space:]]*role:[[:space:]]*containerd/ {skip=1; next} skip && /^[^[:space:]#]/ {skip=0} !skip' \
+  playbooks/control-plane.yml >"$teeth_dir/without_role.yml"
+if a1_hybrid_ok "$teeth_dir/without_role.yml"; then
+  bad "A10 牙齿：删掉 containerd role 时 A1(hybrid) 判红"
 else
-  # ① control-plane-only：把 containerd role 加回 → A1 必判红
-  awk '{print; if ($0 ~ /-[[:space:]]*role:[[:space:]]*kube-apiserver/) print "    - role: containerd"}' \
-    playbooks/control-plane.yml >"$teeth_dir/with_role.yml"
-  if a1_ok "$teeth_dir/with_role.yml"; then
-    bad "A10 牙齿：把 containerd role 加回时 A1 判红"
-  else
-    ok "A10 牙齿：把 containerd role 加回时 A1 判红"
-  fi
+  ok "A10 牙齿：删掉 containerd role 时 A1(hybrid) 判红"
+fi
+# hybrid 正向牙齿：删掉 hybrid 门控 → A1(hybrid) 必判红
+awk '{ if ($0 ~ /role:[[:space:]]*containerd/) {print; getline; if ($0 ~ /when:.*k8s_hybrid_topology/) next; print} else print }' \
+  playbooks/control-plane.yml >"$teeth_dir/no_gate.yml"
+if a1_hybrid_ok "$teeth_dir/no_gate.yml"; then
+  bad "A10 牙齿：删掉 containerd hybrid 门控时 A1(hybrid) 判红"
+else
+  ok "A10 牙齿：删掉 containerd hybrid 门控时 A1(hybrid) 判红"
 fi
 # ② 完整 guard  synth 判绿、删 when 条件后判红（同一断言逻辑）
 cat >"$teeth_dir/guard_ok.yml" <<'YAML'

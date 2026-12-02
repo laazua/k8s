@@ -452,12 +452,14 @@ else
   check_not "control-plane.yml 不编排 kubelet（T023：control-plane-only）" \
     grep -qE '^\s*- role: kubelet' playbooks/control-plane.yml
 fi
-check_not "control-plane.yml 不编排 taints（T023/T027：污点属 T028）" \
+check_not "control-plane.yml 不编排 taints（T023/T027/T028：污点经 site.yml/taints.yml 编排）" \
   grep -qE '^\s*- role: taints' playbooks/control-plane.yml
 check_not "control-plane.yml 无「等待控制面 Node」任务（T023）" \
   grep -q '等待控制面 Node' playbooks/control-plane.yml
 check "playbooks/taints.yml 保留 taints role（显式混合拓扑入口）" \
   grep -qE '^\s*- role: taints' playbooks/taints.yml
+check "site.yml 在 hybrid 部署中编排 taints.yml（T028）" \
+  grep -qE 'import_playbook:[[:space:]]*taints\.yml' playbooks/site.yml
 for r in base containerd kubelet kube-proxy cilium; do
   check "node.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/node.yml
 done
@@ -567,8 +569,8 @@ src = open("tests/add-node/test_add_node_flow.sh", encoding="utf-8").read()
 # 断言测试里存在对 verify.yml 的 YAML/schema 解析，而不是只 grep 文本
 sys.exit(0 if ("verify_schema" in src or "yaml.safe_load" in src) and "schema" in src else 1)
 PY
-check "已 accepted 的 role 均未被改动（T022 例外 haproxy；T023 例外 cluster-addons；T024 例外 pki；T026 例外 etcd；T027 例外 kube-proxy+containerd+kubelet）" \
-  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons|pki|etcd|kube-proxy|containerd|kubelet)(/|$)")" ]]'
+check "已 accepted 的 role 均未被改动（T022 例外 haproxy；T023 例外 cluster-addons；T024 例外 pki；T026 例外 etcd；T027 例外 kube-proxy+containerd+kubelet；T028 例外 taints）" \
+  bash -c '[[ -z "$(git status --porcelain --untracked-files=all -- roles/ | grep -vE "roles/(haproxy|cluster-addons|pki|etcd|kube-proxy|containerd|kubelet|taints)(/|$)")" ]]'
 
 if [[ "$MODE" == "static" ]]; then
   echo

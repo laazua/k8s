@@ -1,15 +1,24 @@
 ---
 # =============================================================================
-#  T013 调度约束：控制面节点污点 + 角色标签（业务仅落 node）
+#  T013/T028 调度约束：控制面节点污点 + 角色标签（业务仅落 node）
 #
 #  前置：控制面已引导完成，admin.conf 存在（roles/cluster-addons 产出）。
 #  用法：ansible-playbook -i inventory/hosts.yml playbooks/taints.yml --tags taints
 #  幂等：重复执行 changed=0；--check 干跑 rc=0 且不写真实 API。
+#  拓扑：k8s_topology=hybrid（默认）才执行；control-plane-only 直接 end_play，
+#        不产生/不等待 master Node 污点任务（v1.19 行为保持）。
 # =============================================================================
+- import_playbook: topology_check.yml
+
 - name: 调度约束（业务仅落 node）
   hosts: k8s_master
   become: true
   gather_facts: false
+  pre_tasks:
+    - name: "taints:guard | control-plane-only 跳过（master 非 Node，不打污点）"
+      ansible.builtin.meta: end_play
+      when: not (k8s_hybrid_topology | default(false) | bool)
+      tags: ["taints"]
   roles:
     - role: taints
       tags: ["taints"]

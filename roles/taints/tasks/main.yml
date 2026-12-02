@@ -3,7 +3,13 @@
 # roles/taints — 入口
 #   validate → 参数/成员身份/kubeconfig fail-fast（只读）
 #   nodes    → 读真实 Node 对象 → 按需写污点/标签 → 读回断言
+#   拓扑：仅 hybrid 执行；control-plane-only 跳过（master 非 Node，不等待/不打污点）。
 # =============================================================================
+
+- name: "taints:guard | control-plane-only 跳过污点（master 非 Node）"
+  ansible.builtin.meta: end_host
+  when: not (k8s_hybrid_topology | default(false) | bool)
+  tags: ["taints", "taints:validate", "taints:nodes"]
 
 - name: "taints:validate | 参数与控制面成员身份校验（fail fast）"
   ansible.builtin.import_tasks: validate.yml

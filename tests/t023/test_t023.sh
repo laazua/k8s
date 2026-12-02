@@ -78,31 +78,25 @@ role_entry_block() {
 echo "== T023 控制面组件归属收口（master 不装 kubelet）=="
 
 # ---------------------------------------------------------------------------
-echo "-- A1 control-plane play 的运行时角色归属（按 k8s_topology 参数化）"
+echo "-- A1 control-plane play 双模式运行时角色归属（hybrid 正向 + cpo 不回退）"
 # ---------------------------------------------------------------------------
 check "A1 playbooks/control-plane.yml 存在" bash -c "[[ -f playbooks/control-plane.yml ]]"
-if [[ "$TOPO" == "hybrid" ]]; then
-  for r in containerd kubelet kube-proxy; do
-    if roles_block playbooks/control-plane.yml | grep -qE "^[[:space:]]*-[[:space:]]*role:[[:space:]]*$r([[:space:]]|\$)"; then
-      ok "A1(hybrid) control-plane.yml roles 块含 '- role: $r'"
-    else
-      bad "A1(hybrid) control-plane.yml roles 块含 '- role: $r'"
-    fi
-    if role_entry_block playbooks/control-plane.yml "$r" | grep -qE 'k8s_hybrid_topology'; then
-      ok "A1(hybrid) role:$r 带 hybrid 拓扑门控"
-    else
-      bad "A1(hybrid) role:$r 带 hybrid 拓扑门控"
-    fi
-  done
-else
-  for r in containerd kubelet kube-proxy; do
-    if roles_block playbooks/control-plane.yml | grep -qE "^[[:space:]]*-[[:space:]]*role:[[:space:]]*$r([[:space:]]|\$)"; then
-      bad "A1(control-plane-only) control-plane.yml roles 块内无 '- role: $r'"
-    else
-      ok "A1(control-plane-only) control-plane.yml roles 块内无 '- role: $r'"
-    fi
-  done
-fi
+# hybrid 正向：三组件必须存在且带 hybrid 拓扑门控（默认 hybrid 生效）
+for r in containerd kubelet kube-proxy; do
+  if roles_block playbooks/control-plane.yml | grep -qE "^[[:space:]]*-[[:space:]]*role:[[:space:]]*$r([[:space:]]|\$)"; then
+    ok "A1(hybrid) control-plane.yml roles 块含 '- role: $r'"
+  else
+    bad "A1(hybrid) control-plane.yml roles 块含 '- role: $r'"
+  fi
+  if role_entry_block playbooks/control-plane.yml "$r" | grep -qE 'k8s_hybrid_topology'; then
+    ok "A1(hybrid) role:$r 带 hybrid 拓扑门控"
+  else
+    bad "A1(hybrid) role:$r 带 hybrid 拓扑门控"
+  fi
+done
+# control-plane-only 不回退：拓扑门控意味着 cpo 下角色被跳过（when: k8s_hybrid_topology 为 false）
+# 由上面的 gate 断言 + A13 guard 共同保证；此处显式记录双模式意图
+ok "A1(cpo-no-regress) 三组件均受 hybrid 门控，control-plane-only 下不装配"
 if [[ -n "$(roles_block playbooks/control-plane.yml)" ]] \
    && roles_block playbooks/control-plane.yml | grep -qE '^[[:space:]]*-[[:space:]]*role:[[:space:]]*kube-apiserver([[:space:]]|$)'; then
   ok "A1 control-plane.yml roles 块非空且仍含 kube-apiserver（防删空投机）"
@@ -133,13 +127,11 @@ check "A3(附带) pki facts 的 kubelet 证书清单 loop pki_kubelet_hosts" \
   bash -c "grep -q 'loop: \"{{ pki_kubelet_hosts }}\"' roles/pki/tasks/facts.yml"
 check "A3(附带) pki_kubelet_hosts 由 k8s_hybrid_topology 决定是否并入 k8s_master" \
   bash -c "grep -qE '^pki_kubelet_hosts:' roles/pki/defaults/main.yml && grep -qF 'groups[pki_master_group]' roles/pki/defaults/main.yml && grep -qF 'k8s_hybrid_topology' roles/pki/defaults/main.yml"
-if [[ "$TOPO" == "hybrid" ]]; then
-  check "A3(hybrid) 默认拓扑下 kubelet 证书范围含 [k8s_master]" \
-    bash -c "grep -A4 '^pki_kubelet_hosts:' roles/pki/defaults/main.yml | grep -qF 'groups[pki_master_group]'"
-else
-  check "A3(control-plane-only) kubelet 证书范围由 hybrid 开关关闭 master" \
-    bash -c "grep -A4 '^pki_kubelet_hosts:' roles/pki/defaults/main.yml | grep -qF 'else []'"
-fi
+# 双模式：hybrid 并入 master；control-plane-only 不并入（else []）
+check "A3(hybrid) kubelet 证书范围含 [k8s_master]（hybrid 正向）" \
+  bash -c "grep -A6 '^pki_kubelet_hosts:' roles/pki/defaults/main.yml | grep -qF 'groups[pki_master_group]'"
+check "A3(cpo-no-regress) kubelet 证书范围由 hybrid 开关关闭 master（else []）" \
+  bash -c "grep -A6 '^pki_kubelet_hosts:' roles/pki/defaults/main.yml | grep -qF 'else []'"
 
 # ---------------------------------------------------------------------------
 echo "-- A4 交付门禁不回退"

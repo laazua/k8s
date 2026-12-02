@@ -181,14 +181,16 @@ KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
 
 - **`hybrid`（默认）**：master 兼作 Node——`control-plane.yml` **显式装配** `containerd`/`kubelet`/`kube-proxy`
   （kube-proxy 为 systemd 二进制，不是 DaemonSet）；kubelet 凭据由 PKI 权威机按 node 同一流程签发/分发，
-  master 真实注册为 Node 且 `Ready`。业务仍只调度到 `[k8s_node]`（调度隔离/污点由 T028 收口）。
+  master 真实注册为 Node 且 `Ready`。`make deploy`（`site.yml`）会自动调用 `taints.yml`，为三 master 写入
+  `node-role.kubernetes.io/control-plane:NoSchedule` 污点与角色标签（幂等）；不带 toleration 的业务 Pod 不得落 master。
 - **`control-plane-only`**：master 非 Node。master 不装、不运行 containerd（CRI + CNI plugins）——
   control-plane-only 下 containerd 运行时只属 `[k8s_node]`，由 `node.yml` 装配，kubelet 同理；
   `control-plane.yml` 会幂等停止/禁用历史上残留的 kubelet 与 containerd
-  （仅当该主机不在 `[k8s_node]`），不安装也不启动它们，也不卸载二进制。
+  （仅当该主机不在 `[k8s_node]`），不安装也不启动它们，也不卸载二进制；`taints.yml` 在该模式下 end_play，不产生/不等待 master Node 污点任务。
+  **已知遗留**：从 hybrid 切换到 control-plane-only 后，已注册的 master Node 对象可能残留在 API（`kubectl get nodes` 仍可见），
+  本仓库不做破坏性自动删除；如需清理请人工确认后 `kubectl delete node <master>`。切回 hybrid 后 master 会重新注册并收敛。
 
 两种模式都要求 CNI/DNS 容忍控制面污点（Cilium `operator: Exists`、CoreDNS 容忍 `control-plane:NoSchedule`）。
-显式给控制面主机打 `NoSchedule` 污点与角色标签用 `taints.yml`（T028 起由 hybrid 默认路径覆盖）。
 重复执行 `changed=0`；`--check` 只读、不写 API。
 
 ```bash

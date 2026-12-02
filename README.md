@@ -38,14 +38,15 @@ make test-e2e-full
 ## 高可用架构设计
 
 ```
+默认 hybrid：master 兼作 Node（带 control-plane:NoSchedule 污点，业务不落 master）
 ┌────────────────────── 控制面 (k8s_master) ──────────────────┐
-│ etcd ×3 (HA, 奇数成员) + keepalived (VRRP VIP)                │
-│     + haproxy (LB: VIP:6443 → apiserver)                     │
-│ apiserver(+HA) / controller-manager / scheduler             │
+│ etcd ×3 (HA) + keepalived (VRRP VIP) + haproxy (LB)          │
+│ apiserver / controller-manager / scheduler                   │
+│ containerd / kubelet / kube-proxy（hybrid 默认；cpo 可选关闭） │
 └───────────────────────────────────────────────────────────┘
-                               │ 仅调度业务工作负载至
+                               │ 业务 Pod（无 toleration）仅调度至
 ┌────────────────────── 数据面 (k8s_node) ──────────────────┐
-│ kubelet / kube-proxy / cilium (CNI)                         │
+│ containerd / kubelet / kube-proxy / cilium (CNI)             │
 └───────────────────────────────────────────────────────────┘
 ```
 
@@ -54,7 +55,9 @@ make test-e2e-full
 
 ### k8s_master 是否应安装 k8s_node 组件
 
-**设计结论：不必要，也不应安装。** master 只跑控制面组件（apiserver/controller-manager/scheduler/etcd/keepalived/haproxy 等），kubelet/kube-proxy（即 `k8s_node` 组件）只属于 worker 节点；`control-plane` play 内含 `kubelet` 角色与设计原则「业务只调度至 node」相悖，属需清理项（已随 T022 收口转入后续任务链）。
+**默认 `k8s_topology: hybrid`（v1.21）：master 兼作 Node。** `control-plane` play 显式装配 `containerd`/`kubelet`/`kube-proxy`，kubelet 凭据由 PKI 权威机按 node 同一流程签发/分发，master 注册为 Node 且 `Ready`，带 `node-role.kubernetes.io/control-plane:NoSchedule` 污点与角色标签。业务隔离靠 **NoSchedule 污点**（CNI/CoreDNS 已容忍控制面污点），不带 toleration 的 Pod 不会落 master。
+
+**`control-plane-only` 可选模式：master 非 Node。** 不装/不启 `kubelet`/`kube-proxy`/`containerd`，历史残留幂等 stop/disable；`kubectl get nodes` 不含 master。切换回 hybrid 前需注意：control-plane-only 切换后遗留的旧 master Node 对象不会被自动破坏性删除（已知遗留，见 `docs/usage.md`）。
 
 ---
 
@@ -66,7 +69,7 @@ make test-e2e-full
 export KUBECONFIG=/etc/kubernetes/admin.conf
 
 # 1) 集群层：节点 / 全部 Pod / 控制面工作负载 / API 健康
-kubectl get nodes -o wide            # 标准拓扑下只有 [k8s_node] 是 Node，master 不在列表中
+kubectl get nodes -o wide            # 默认 hybrid：三 master 也会作为 Node 出现（带 control-plane:NoSchedule 污点/角色标签）；业务 Pod 仍只落 [k8s_node]
 kubectl get pods -A
 kubectl -n kube-system get deploy,svc
 kubectl get --raw /healthz           # 期望输出 ok
@@ -80,7 +83,8 @@ KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
 ```bash
 # 3) 组件层：控制面服务 + etcd 三成员健康
 systemctl status etcd kube-apiserver kube-controller-manager kube-scheduler keepalived haproxy
-systemctl is-active kubelet containerd   # master 上期望 inactive（master 非 Node）
+# 默认 hybrid：master 也是 Node，kubelet/containerd 应为 active；control-plane-only 模式下应为 inactive
+systemctl is-active kubelet containerd
 ETCDCTL_API=3 /usr/local/bin/etcdctl \
   --cacert=/etc/kubernetes/pki/etcd/ca.crt \
   --cert=/etc/kubernetes/pki/etcd/server.crt \
