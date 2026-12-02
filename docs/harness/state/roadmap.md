@@ -101,7 +101,7 @@
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T030 | todo | 基础工具依赖前置（openssl/tar/unzip） | `roles/base/`（或 prereq）, `roles/pki/`, `roles/download/`, `tests/t030/`, `docs/variables.md` | 目标主机确保 `openssl`、`tar`、`unzip` 可用（包名按 `ansible_os_family` 映射且可变量覆盖，如 RHEL `tar`/`unzip`）；base/prereq 安装幂等（二次 `changed=0`）；缺失/安装失败时 fail fast 输出工具名+期望包名+修复提示；pki 的 openssl 探测与 download/unarchive 不因缺工具中途晦涩失败 [C20/A23/D10] | T029 | 静态断言 + 牙齿（移除工具/改包名变量）+ 受限环境真实执行/真机复验 | normal |
+| T030 | done | 基础工具依赖前置（openssl/tar/unzip） | `roles/base/`（或 prereq）, `roles/pki/`, `roles/download/`, `tests/t030/`, `docs/variables.md` | 目标主机确保 `openssl`、`tar`、`unzip` 可用（包名按 `ansible_os_family` 映射且可变量覆盖，如 RHEL `tar`/`unzip`）；base/prereq 安装幂等（二次 `changed=0`）；缺失/安装失败时 fail fast 输出工具名+期望包名+修复提示；pki 的 openssl 探测与 download/unarchive 不因缺工具中途晦涩失败 [C20/A23/D10] | T029 | 静态断言 + 牙齿（移除工具/改包名变量）+ 受限环境真实执行/真机复验 | normal |
 
 ## 依赖与并行
 
