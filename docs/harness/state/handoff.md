@@ -9,6 +9,26 @@
 
 ---
 
+## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T031 r2 = PASS → 项目 DONE（31/31）**
+
+- 独立复现：t031 42/0/0 ×2；回归 t023-t030 全绿（t029 批量 1 次瞬时 FAIL，重跑 34/0）；lint/skel 27/0/static 109/0/syntax/varsdoc rc=0。
+- MAJOR-1 关闭：4 项牙齿独立判红恢复（模板 TrustedUserCAKeys、visudo、CA key 变量引用、首条修复提示），cmp RESTORE_OK。
+- MAJOR-2 关闭：contract §9 证据与实测一致；真机最小验证 run2 changed=0（r1 日志复用，运行时未改）。
+- 报告 `reports/T031-r2.md`；state `DONE/31/31`；roadmap T031 done。
+
+---
+
+## [2026-12-02] Generator · **T031 r2 ready_for_eval（修复 r1 MAJOR-1/MAJOR-2）**
+
+- **MAJOR-1（测试牙齿）**：`tests/t031/test_t031.sh` 收紧 A3 为模板语义断言（`sshd-ca.conf.j2` 必须含 `TrustedUserCAKeys {{ ssh_ca_trusted_user_ca_keys_file }}`）+ sshd -t/validate/handler notify 显式检查；A5 改为两条 fail-fast `修复：...` 精确断言；新增 A7 牙齿锚点节。运行时代码（`roles/ssh-ca/`、playbooks）未改。
+- **MAJOR-2（证据准确性）**：contract §9 重写为 r2 真实证据，明确 r1 证据保留/复用边界。
+- **牙齿红/绿（真实执行）**：T1 模板 TrustedUserCAKeys 破坏→RC=1 FAIL(40/2，A3+A7) `/tmp/opencode/t031_tooth1_r2.log`；T2 visudo→true→RC=1 FAIL(40/2，A4+A7) `tooth2_r2.log`；T3 CA key 变量引用删除→RC=1 FAIL(38/4，A2+A3+A7) `tooth3_r2.log`；T4 首条修复提示删除→RC=1 FAIL(40/2，A5+A7) `tooth4_r2.log`；恢复 `/tmp/opencode/t031_tooth_restore_r2.log` PASS 42/0/0。
+- **自测**：`tests/t031/test_t031.sh` ×2 PASS 42/0/0（`t031_green_r2_1.log`、`t031_green_r2_2.log`），A8 含 lint/skeleton/full_flow --static-only/syntax/varsdoc 全 rc=0。回归：t030 37/0/0（`t031_reg_t030.log`）、t029 34/0/0（`t031_reg_t029.log`）。
+- **真机**：复用 r1 最小验证（运行时未改）——4 主机 run1 changed=5 run2 changed=0，日志 `t031_real_run1.log`/`t031_real_run2.log`。
+- **下一步**：Evaluator `eval T031 (r2)`；roadmap T031 保持 todo。
+
+---
+
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T031 r1 = FAIL / changes_requested**
 
 - 独立复现：t031 35/0/0 ×2；回归 t023-t030 全绿；lint/skel 27/0/static 109/0/syntax/varsdoc rc=0；真机最小 ssh-ca tag run2 4 主机 changed=0。

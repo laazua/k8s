@@ -109,7 +109,7 @@
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T031 | todo | SSH CA 免密登录 + 免密提权用户 role | `roles/ssh-ca/`（或等价命名）, `playbooks/` 接线, `tests/t031/`, `docs/usage.md`, `docs/variables.md` | 节点 sshd 信任配置的 SSH User CA 公钥（受管 `TrustedUserCAKeys` 文件，权限正确）；sshd 配置幂等并校验；运维用户存在且 sudoers NOPASSWD 规则幂等（范围可变量收窄，默认受控）；二次执行 `changed=0`；缺 CA 公钥/关键输入 fail fast 可诊断；仓库无私钥 [C21/A24/D11] | T030 | 静态断言 + 牙齿（删 CA key/改 sudoers/破坏 sshd 配置）+ 受限环境真实执行/真机复验 | normal |
+| T031 | done | SSH CA 免密登录 + 免密提权用户 role | `roles/ssh-ca/`（或等价命名）, `playbooks/` 接线, `tests/t031/`, `docs/usage.md`, `docs/variables.md` | 节点 sshd 信任配置的 SSH User CA 公钥（受管 `TrustedUserCAKeys` 文件，权限正确）；sshd 配置幂等并校验；运维用户存在且 sudoers NOPASSWD 规则幂等（范围可变量收窄，默认受控）；二次执行 `changed=0`；缺 CA 公钥/关键输入 fail fast 可诊断；仓库无私钥 [C21/A24/D11] | T030 | 静态断言 + 牙齿（删 CA key/改 sudoers/破坏 sshd 配置）+ 受限环境真实执行/真机复验 | normal |
 
 ## 依赖与并行
 
