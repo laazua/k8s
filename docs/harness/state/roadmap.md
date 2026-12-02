@@ -1,6 +1,8 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.22，Planner，2026-12-02）**，取代 v1.21。上游：`spec.md`（G1–G13 / A1–A23 / C1–C20 / D1–D10 / R8）。
+> 状态：**已复核定稿（v1.23，Planner，2026-12-02）**，取代 v1.22。上游：`spec.md`（G1–G13 / A1–A24 / C1–C21 / D1–D11 / R8）。
+ > v1.23 变更：补充需求——新增 **SSH CA 免密登录 + 免密提权用户** 独立 role。通过 SSH User CA 信任节点登录，并配置受控 sudo 免密提权用户；CA 私钥不入库。
+> 新增 **T031 SSH CA 免密访问 role**；C21/A24/D11；任务数 **31**；state `BUILDING` / `T031` / `next_action: "build T031"`。
 > v1.22 变更：补充需求——证书生成依赖 `openssl`，制品解压依赖 `tar`/`unzip`（RHEL 可为 `tar.x86_64`/`unzip.x86_64`）。
 > 新增 **T030 基础工具依赖前置**（base/prereq 统一安装+校验，包名按 OS 映射可变量覆盖，fail fast 可诊断，幂等）；
 > C20/A23/D10；任务数 **30**；state `BUILDING` / `T030` / `next_action: "build T030"`。
@@ -102,6 +104,12 @@
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T030 | done | 基础工具依赖前置（openssl/tar/unzip） | `roles/base/`（或 prereq）, `roles/pki/`, `roles/download/`, `tests/t030/`, `docs/variables.md` | 目标主机确保 `openssl`、`tar`、`unzip` 可用（包名按 `ansible_os_family` 映射且可变量覆盖，如 RHEL `tar`/`unzip`）；base/prereq 安装幂等（二次 `changed=0`）；缺失/安装失败时 fail fast 输出工具名+期望包名+修复提示；pki 的 openssl 探测与 download/unarchive 不因缺工具中途晦涩失败 [C20/A23/D10] | T029 | 静态断言 + 牙齿（移除工具/改包名变量）+ 受限环境真实执行/真机复验 | normal |
+
+## 增量任务（v1.23）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T031 | todo | SSH CA 免密登录 + 免密提权用户 role | `roles/ssh-ca/`（或等价命名）, `playbooks/` 接线, `tests/t031/`, `docs/usage.md`, `docs/variables.md` | 节点 sshd 信任配置的 SSH User CA 公钥（受管 `TrustedUserCAKeys` 文件，权限正确）；sshd 配置幂等并校验；运维用户存在且 sudoers NOPASSWD 规则幂等（范围可变量收窄，默认受控）；二次执行 `changed=0`；缺 CA 公钥/关键输入 fail fast 可诊断；仓库无私钥 [C21/A24/D11] | T030 | 静态断言 + 牙齿（删 CA key/改 sudoers/破坏 sshd 配置）+ 受限环境真实执行/真机复验 | normal |
 
 ## 依赖与并行
 

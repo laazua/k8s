@@ -9,6 +9,16 @@
 
 ---
 
+## [2026-12-02] Planner · **plan v1.23：SSH CA 免密登录 + 免密提权用户 role**
+
+- 补充需求：新增 role，通过 SSH User CA 实现 k8s 集群节点免密登录，并配置免密提权（sudo）运维用户。
+- **spec v1.23**：新增 C21/A24/D11；覆盖表补 T031。约束：CA/用户私钥不入库，仅消费 CA 公钥；sshd/sudoers 幂等+校验；缺输入 fail fast。
+- **roadmap v1.23**：新增 T031（独立 `ssh-ca` role + playbook 接线 + tests/t031 + docs/variables/usage），依赖 T030，QAgate normal。
+- **默认假设**：CA 私钥离线保管、仓库只放公钥/路径变量；运维用户默认可对齐 `ansible_user`；sudoers 默认 NOPASSWD 但范围可变量收窄；通过 `/etc/sudoers.d/` 片段并做校验。
+- state：`BUILDING` / `T031` / `next_action: build T031` / `planned_tasks: 31` / `done_tasks: 30`。
+
+---
+
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T030 r1 = PASS → 项目 DONE（30/30）**
 
 - 独立复现（未跑全量 deploy）：t030 37/0/0 ×2；回归 t023-t029 绿（批量中 t026/t028/t029 各 1 次瞬时 FAIL，单独重跑均 PASS）；lint/skel 27/0/static 108/0/syntax/varsdoc rc=0。

@@ -1,10 +1,13 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.22，Planner，2026-12-02）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.23，Planner，2026-12-02）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.23（2026-12-02）：补充需求——新增 **SSH CA 免密登录 + 免密提权用户** role。通过 SSH User CA 信任机制让授权用户
+>   免密登录 k8s 集群节点，并配置受控的免密提权（sudo）运维用户；私钥/CA 私钥不入库。新增 **C21 / A24 / D11** 与 **T031**；
+>   任务数 31。
 > - v1.22（2026-12-02）：补充需求——**证书生成与制品解压的基础工具依赖**。PKI 依赖 `openssl`，二进制制品解压依赖
 >   `tar`/`unzip`（按 OS 包名可配置，如 RHEL `tar.x86_64`/`unzip.x86_64`）。新增 **C20 / A23 / D10** 与 **T030**：
 >   base/prereq 统一安装并校验这些工具，缺失时 fail fast 给出可诊断信息；幂等、支持 RedHat/Debian 包名映射；任务数 30。
@@ -193,6 +196,10 @@
     （或等价能力，按发行版包名映射，如 RHEL 系 `tar`/`unzip`，Debian 系 `tar`/`unzip`）。工具安装必须**变量化、幂等**，
     在 base/prereq 阶段统一处理；缺失且无法安装时必须 **fail fast** 并给出可诊断信息（工具名、期望包名、检测命令），
     不得延迟到 pki/download 运行中途才报晦涩错误 [C20]。
+21. **SSH CA 免密访问（v1.23 新增，T031 起适用）**：项目必须提供独立 role 实现通过 **SSH User CA** 对 k8s 集群节点的
+    免密 SSH 登录：节点信任配置的 CA 公钥（`TrustedUserCAKeys`），sshd 配置幂等收敛；同时配置**受控的免密提权运维用户**
+    （sudoers，NOPASSWD 可配置范围，默认仅运维用户）。CA 私钥/用户私钥**不入库**，由外部提供或在受控路径生成；缺失必要输入时
+    fail fast 并给出可诊断信息 [C21]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -247,6 +254,7 @@
 | A21 | 服务启动有界性（v1.20 新增） | `etcd.service` 的 `TimeoutStartSec` 有限（非 0/infinity）；冷启动（空 `/var/lib/etcd`）下 `make deploy` 的 etcd:service 步骤有界（rc=0 或明确 fail），不得无限挂起；超时有可诊断信息 [C19] |
 | A22 | 混合拓扑端到端（v1.21 新增） | 默认 `k8s_topology: hybrid` 下真机 `make deploy` rc=0：三 master 注册为 Node 且 `Ready`、containerd/kubelet/kube-proxy active、`crictl info` 正常；污点/角色标签 API 读回；CoreDNS/Cilium 在 master 上可调度或容忍污点；无 toleration 业务 Pod 0 副本落 master；二次执行四主机 `changed=0`；`control-plane-only` 变体仍 rc=0 且 master 非 Node [C17/A13/A19] |
 | A23 | 基础工具依赖（v1.22 新增） | 目标主机安装/可用 `openssl`、`tar`、`unzip`（或变量覆盖的等价包）；base/prereq 任务幂等（二次 `changed=0`）；缺失时 fail fast 含工具名与修复提示；pki 证书生成与制品解压不因工具缺失中途失败 [C20] |
+| A24 | SSH CA 免密登录与免密提权（v1.23 新增） | 节点 sshd 信任配置的 SSH User CA 公钥（`TrustedUserCAKeys` 指向受管文件，权限正确）；授权 principals/用户映射可配置；运维用户存在且 sudoers 规则幂等（NOPASSWD，范围可配置）；二次执行 `changed=0`；缺 CA 公钥/关键输入时 fail fast 可诊断；不落私钥到 git [C21] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -367,6 +375,11 @@
 - 假设：目标主机可通过配置的包管理器安装这些基础包（离线/受限环境由用户提前准备或配置本地 repo）；工具版本不强绑，满足 `openssl version`、`tar --version`、`unzip -v` 可执行即可。
 - 理由：实测类环境常缺少 unzip 或 openssl 导致 pki/解压中途失败且报错晦涩；前置统一处理可把失败前移、信息可诊断、行为幂等。
 
+**D11 · SSH CA 免密访问（v1.23）**
+- 决策：新增独立 role（如 `ssh-ca`）管理 SSH User CA 信任与免密提权用户；默认仅消费**CA 公钥**（外部提供路径/内容变量），不在仓库内生成或存储 CA 私钥。支持 principals/证书授权原则的最小可配置集合；sudoers 使用 `/etc/sudoers.d/` 片段，幂等且可校验（visudo -cf 或等价）。
+- 假设：CA 私钥由运维侧离线保管并签发用户证书；集群节点允许重载 sshd；免密提权默认授予指定运维用户（默认可与 `ansible_user` 对齐），NOPASSWD 范围默认 `ALL` 但变量可收窄。
+- 理由：满足“通过 SSH CA 免密登录 + 免密提权用户”运维需求；将信任根（CA 私钥）留在仓库外，降低泄露风险；role 独立可单独审计与开关。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -399,3 +412,4 @@
 | PKI 集群一致性（真实多主机，v1.18） | C18 / A20 / D7 / T024 |
 | 服务启动有界性（清理后冷启动，v1.20） | C19 / A21 / D8 / T026 |
 | 基础工具依赖（openssl/tar/unzip，v1.22） | C20 / A23 / D10 / T030 |
+| SSH CA 免密登录与免密提权用户（v1.23） | C21 / A24 / D11 / T031 |
