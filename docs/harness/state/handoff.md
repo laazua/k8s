@@ -9,6 +9,29 @@
 
 ---
 
+## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T028 r1 = PASS → 进入 T029**
+
+- 独立复现（未跑 `make deploy`）：t028 27/0/0 ×2；t023/t025/t027/t026 全绿；lint/skel 27/0/static 108/0/syntax/varsdoc rc=0。
+- 牙齿 4 项真实判红并恢复（site import、taints.yml 守卫、role 守卫、effect 改 PreferNoSchedule），cmp RESTORE_OK。
+- 真机只读：三 master `control-plane:NoSchedule` + `node-role.kubernetes.io/control-plane` 标签；node 无污点；
+  3 无 toleration Pod 全落 k8s-node-01（BAD_ON_MASTER=0），带 toleration Pod 落 k8s-master-03。
+- 幂等证据：`t028_deploy_idem.log` 四主机 changed=0 failed=0。报告 `reports/T028-r1.md`。
+- state：`BUILDING` / `T029` / `accepted` / `done_tasks: 28` / `next_action: build T029`。
+
+---
+
+## [2026-12-02] Generator（主会话续跑）· **T028 ready_for_eval（污点/调度隔离收口）**
+
+- **做了什么**：`site.yml` import `taints.yml`（hybrid deploy 自动打污点）；`taints.yml` 加 `topology_check` + 非 hybrid `meta: end_play` 守卫；`roles/taints/tasks/main.yml` 加非 hybrid `meta: end_host` 守卫（不产生/不等待 master Node 污点任务）；`full_flow.sh` 加 taints 保护例外 + site.yml taints 编排检查；`docs/usage.md` 调度约束说明 hybrid 默认自动写 control-plane:NoSchedule 污点/标签。未动 spec/roadmap/报告，未弱化 t023/t025/t027。
+- **TDD**：红 `/tmp/opencode/t028_red.log` RC=1 `PASS=21 FAIL=6`（A1 site 未 import、A2 无守卫×4、A7 mid-run）；绿 `/tmp/opencode/t028_green.log` RC=0 `PASS=27 FAIL=0`。牙齿（A8）：删 site import / 删 taints.yml 守卫 / 删 role 守卫 / effect 改 PreferNoSchedule → 均判红，恢复后绿。
+- **回归/门禁**：t023/t025/t027/t026、`make lint`、skeleton、`full_flow --static-only`、`make syntax INVENTORY=inventory/hosts.ini`、`python3 scripts/gen_vars_doc.py --check` 全 rc=0。
+- **真机**：`make deploy INVENTORY=inventory/hosts.ini` rc=0（`/tmp/opencode/t028_deploy.log`），首次三 master taint+label `changed=2/主机`、node changed=0、failed=0。读回：4 节点 Ready；三 master `node-role.kubernetes.io/control-plane=:NoSchedule`+角色标签，node 无污点。
+- **调度隔离**（真实 scheduler 绑定判定，无镜像）：3 个无 toleration Pod 全落 `k8s-node-01`，`BAD_ON_MASTER=0`；带 control-plane toleration Pod 可落 `k8s-master-01`；测试 ns 已清理。
+- **幂等**：二次 deploy rc=0、四主机 `changed=0 failed=0`（`/tmp/opencode/t028_deploy_idem.log`），taints 写任务 skipping。
+- **control-plane-only 守卫**：`taints.yml -e k8s_topology=control-plane-only` rc=0（`/tmp/opencode/t028_cpo_taints.log`），topology_check 后立即 end_play，无 Node wait/taint 任务。
+- **边界/遗留**：T029 做双拓扑回归+端到端验收+文档收口；control-plane-only 切换保留陈旧 Node 对象仍属已知遗留（T027/T029）；未跑全量破坏性 CNI/DNS 压测，但污点后 master 仍 Ready 且 Cilium/CoreDNS 既有容忍未改。
+
+---
 ## [2026-12-01] Evaluator（主会话，角色隔离降级）· **T027 r1 = PASS → 进入 T028**
 
 - 独立复现：t027 30/0/0 ×2；t023 35/0、t024 29/0、t025 23/0、t026 16/0；全门禁 rc=0（static 107/0）。

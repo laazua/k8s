@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # v1.21：T027 accepted，推进 T028 污点与调度隔离
-active_task: T028      # 控制面污点与调度隔离（业务只落 node）
-contract_status: accepted    # T027 r1 = PASS
-eval_round: 1          # T027 r1 = PASS
-next_action: "build T028"
+phase: BUILDING        # v1.21：T028 accepted，推进 T029
+active_task: T029      # 双拓扑回归 + 文档收口 + 端到端验收
+contract_status: accepted    # T028 r1 = PASS
+eval_round: 1          # T028 r1 = PASS
+next_action: "build T029"
 
 # 计划摘要（planner 写）
 planned_tasks: 29
-done_tasks: 27         # T001–T027 accepted；T028/T029 待做
+done_tasks: 28         # T001–T028 accepted；T029 待做
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -129,4 +129,4 @@ notes: |
     T004/T014 签发流程。
   - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-updated: "2026-12-01T02:00:00Z"   # ISO8601
+updated: "2026-12-02T00:00:00Z"   # ISO8601
