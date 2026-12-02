@@ -9,6 +9,15 @@
 
 ---
 
+## [2026-12-02] Planner · **plan v1.25：K8s 证书有效期与续签收口**
+
+- 用户问题：当前 k8s 集群证书过期时间多久？项目是否支持续签？
+- **现状事实（代码确认）**：`roles/pki/defaults/main.yml` — `pki_ca_duration_days=3650`、`pki_cert_duration_days=3650`、`pki_renew_before_seconds=2592000`（30天）；SA keypair 无证书有效期。`tasks/_needs_regen.yml`：证书缺失/过期/进入续期窗口/与私钥不匹配/`pki_force_regen=true`/CA 重建时重签；私钥仅缺失或不匹配才重建；SAN 变化不自动重签（需 `pki_force_regen=true`）。**支持续签**：有（converge 幂等重签）；**缺口**：无显式检查/续签入口与运维流程文档。
+- **spec v1.25**：新增 C23/A26/D13；覆盖表补 T033。**roadmap v1.25**：新增 T033（docs+检查/续签入口+tests，依赖 T032，QAgate normal）。
+- state：`BUILDING` / `T033` / `next_action: build T033` / `planned_tasks: 33` / `done_tasks: 32`。
+
+---
+
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T032 r1 = PASS → 项目 DONE（32/32）**
 
 - 独立复现：t032 38/0/0 ×2（含临时 CA 沙箱真实签发+`ssh-keygen -L` 验签）；lint/skel 27/0/static 109/0/syntax/varsdoc rc=0。

@@ -1,6 +1,8 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.24，Planner，2026-12-02）**，取代 v1.23。上游：`spec.md`（G1–G13 / A1–A25 / C1–C22 / D1–D12 / R8）。
+> 状态：**已复核定稿（v1.25，Planner，2026-12-02）**，取代 v1.24。上游：`spec.md`（G1–G13 / A1–A26 / C1–C23 / D1–D13 / R8）。
+ > v1.25 变更：补充需求——明确 **K8s 集群证书有效期与续签支持**。现状：CA/leaf 默认 3650 天，续期窗口 30 天（`pki_renew_before_seconds`），converge 可重签、`pki_force_regen=true` 强制重签；缺显式检查/续签入口与运维流程。
+> 新增 **T033 K8s 证书有效期与续签收口**；C23/A26/D13；任务数 **33**；state `BUILDING` / `T033` / `next_action: "build T033"`。
  > v1.24 变更：补充需求——定义 **SSH 用户证书签发/续签受控流程**（T031 节点侧信任已完成；补齐用户证书 `-V` 有效期、签发/续签入口、轮换约定）。
 > 新增 **T032 SSH 用户证书签发/续签流程**；C22/A25/D12；任务数 **32**；state `BUILDING` / `T032` / `next_action: "build T032"`。
  > v1.23 变更：补充需求——新增 **SSH CA 免密登录 + 免密提权用户** 独立 role。通过 SSH User CA 信任节点登录，并配置受控 sudo 免密提权用户；CA 私钥不入库。
@@ -118,6 +120,12 @@
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T032 | done | SSH 用户证书签发/续签受控流程 | `scripts/` 或等价入口, `docs/usage.md`, `tests/t032/`, `Makefile`（可选） | 提供受控签发/续签入口：接受 CA 私钥外部路径、用户公钥、principals、identity、有效期（默认 `+8h` 可覆盖）；缺输入/CA 私钥不存在/ssh-keygen 不可用 fail fast；生成的用户证书含预期 principals/identity/有效期且权限 0600；文档含续签（重签替换）与轮换约定；不将 CA 私钥写入仓库 [C22/A25/D12] | T031 | 静态断言 + 牙齿（删 -V/删 fail-fast/放宽权限）+ 临时 CA 沙箱真实签发验签 | normal |
+
+## 增量任务（v1.25）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T033 | todo | K8s 证书有效期与续签收口 | `docs/usage.md`, `docs/variables.md`（如需）, `scripts/` 或 playbook/Makefile 入口, `tests/t033/` | 文档明确 CA/leaf/SA 有效期（3650/3650/无）、续期窗口（`pki_renew_before_seconds` 默认 30d）、`pki_force_regen` 边界、SAN 变化需强制重签；提供可执行证书到期检查入口；提供续签操作流程（converge/force_regen）及组件 reload/restart 约定；不泄露私钥 [C23/A26/D13] | T032 | 静态断言 + 牙齿（删有效期/续签说明或检查入口）+ 沙箱/命令级验签 | normal |
 
 ## 依赖与并行
 
