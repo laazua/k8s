@@ -9,6 +9,22 @@
 
 ---
 
+## [2026-12-03] Planner · **v1.26 增量计划：T034 加节点凭据自举（修复新节点无 CA 报错）**
+
+- **用户实测**：`ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l k8s-node-02` 在
+  `add-node:validate | 缺少集群 CA 证书 → 立即失败` 处 rc=1（`/etc/kubernetes/pki/ca.crt` 不存在）。
+- **根因**：add-node 默认 `sign` 模式要求**节点本地**已有 `ca.crt` 且 `ca.key`，但全新节点两者都没有；
+  `preissued` 模式也要求预先分发证书。README/usage 却承诺「只对新节点执行」一条命令，实际需人工预拷贝。
+- **计划**（C24/A27/D14/T034）：add-node 在 validate 前从 PKI 权威机（默认 `[k8s_master]` 首台，可覆盖）
+  取得既有 CA、用既有 CA 签发本节点 kubelet cert/key 并分发；**worker 不落 ca.key**；权威机 CA 缺失 fail fast；
+  节点已有有效凭据保持内容级幂等；`preissued` 保留；`--check` 零写入；既有控制面/节点零影响。
+- **范围**：`playbooks/add-node.yml`、`roles/add-node/`、`tests/add-node/`、`docs/usage.md`（+ `docs/variables.md` 如需）。
+  不改 pki 的 CA 生成/轮换语义；不扩展 A14 的「Ready 条件存在」口径。
+- **状态**：`phase: BUILDING` / `active_task: T034` / `contract_status: none` / `next_action: build T034`；
+  planned 34，done 33。下一步：Generator 先写失败测试再实现。
+
+---
+
 ## [2026-12-02] Evaluator（主会话，角色隔离降级）· **T033 r1 = PASS → 项目 DONE（33/33）**
 
 - 独立复现：t033 40/0/0 ×3（含改文档后复跑）；lint rc0、skeleton 27/0、static 109/0、syntax rc0、varsdoc rc0。

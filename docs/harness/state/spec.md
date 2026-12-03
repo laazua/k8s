@@ -1,10 +1,13 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.25，Planner，2026-12-02）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.26，Planner，2026-12-03）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.26（2026-12-03）：用户实测加节点 `playbooks/add-node.yml -l k8s-node-02` 在新节点无 CA 时 fail-fast
+>   （`缺少集群 CA 证书`），要求人工预分发，违背 README「只对新节点执行」的一条命令承诺。新增 **C24 / A27 / D14 / T034**：
+>   add-node 从 PKI 权威机取得既有 CA 并签发/分发 kubelet 凭据，worker 不落 CA 私钥；任务数 34。
 > - v1.25（2026-12-02）：补充需求——明确 **K8s 集群证书有效期与续签支持**。现状：PKI CA/leaf 默认 3650 天，
 >   `pki_renew_before_seconds=2592000`（30天）窗口内 converge 可重签，`pki_force_regen=true` 可强制重签；但缺少显式检查/续签入口与运维文档。
 >   新增 **C23 / A26 / D13 / T033**；任务数 33。
@@ -212,6 +215,11 @@
     必须提供可判定的证书有效期检查入口与续签操作流程（文档 + 可执行命令/playbook/脚本）；续签基于既有 pki role 幂等语义
     （过期/续期窗口/强制重签）执行，不得要求手工逐文件改 openssl 命令。续签后关键组件能继续使用新证书（至少给出重载/重启约定）；
     CA 私钥/证书私钥不入库 [C23]。
+24. **加节点凭据自举（v1.26 新增，T034 起适用）**：对一台**未持有集群 PKI** 的新 worker，单条
+    `playbooks/add-node.yml -l <new-node>` 必须能从既有集群的 PKI 权威机取得/签发并分发本节点 kubelet 凭据
+    （集群 CA 证书 + kubelet cert/key），无需人工预拷贝；**CA 私钥不得落到 worker**。必须只消费既有 CA，
+    绝不创建/轮换 CA：权威机 CA 缺失时 fail fast 并给出可诊断信息；节点已有有效凭据时保持内容级幂等。
+    `preissued` 模式保留为运维预分发路径；`--check` 零写入；既有控制面/节点零影响 [C24]。
 
 ## 4. 组件清单（Component Inventory）
 
@@ -269,6 +277,7 @@
 | A24 | SSH CA 免密登录与免密提权（v1.23 新增） | 节点 sshd 信任配置的 SSH User CA 公钥（`TrustedUserCAKeys` 指向受管文件，权限正确）；授权 principals/用户映射可配置；运维用户存在且 sudoers 规则幂等（NOPASSWD，范围可配置）；二次执行 `changed=0`；缺 CA 公钥/关键输入时 fail fast 可诊断；不落私钥到 git [C21] |
 | A25 | SSH 用户证书签发/续签（v1.24 新增） | 提供受控签发/续签入口：输入 CA 私钥路径（外部）、用户公钥、principals、identity、有效期；默认有效期与格式可配置且文档化；生成证书权限正确并输出可判定信息；缺输入/CA 私钥不存在 fail fast；流程文档含续签/轮换约定；不将 CA 私钥写入仓库 [C22] |
 | A26 | K8s 证书有效期与续签（v1.25 新增） | 文档明确 CA/leaf/SA 有效期与 `pki_renew_before_seconds`；提供检查证书到期的可执行命令/入口；提供续签流程（普通 converge 续签窗口内重签 + `pki_force_regen=true` 强制重签的使用边界）；续签后组件重载/重启约定可判定；不泄露私钥 [C23] |
+| A27 | 加节点凭据自举（v1.26 新增） | 新节点无 CA/kubelet 凭据时，`playbooks/add-node.yml -l <new>` 单命令完成：从 PKI 权威机取得既有 CA、签发并分发本节点 kubelet cert/key；节点上不存在 `ca.key`；节点注册且 Ready 条件存在；权威机与既有节点 CA/产物哈希不变；第二次运行 `changed=0`；权威机缺 CA → rc≠0 且节点无新证书；`--check` 零写入；`preissued` 模式仍可用 [C24] |
 
 ## 7. 风险与开放问题（Risks & Open Questions）
 
@@ -405,6 +414,15 @@
 - 假设：续签在可维护窗口执行；强制重签可能导致组件短暂不可用，需文档警告。自动无中断轮换不在本次范围。
 - 理由：用户询问证书过期与续签支持；项目已有重签能力但缺运维入口与明确承诺，需收口为可判定验收。
 
+**D14 · 加节点凭据来源（v1.26）**
+- 决策：`add_node_cert_mode=sign`（默认）重新定义为「由既有集群的 PKI 权威机用其 CA 签发本节点 kubelet 证书后分发」；
+  worker 不再需要、也不得持有 CA 私钥。权威机默认取 `groups['k8s_master'][0]`，可用变量覆盖为实际持 CA 私钥的 master。
+  `preissued` 保留为人工预分发模式（air-gapped/审批流）。
+- 假设：`[k8s_master]` 至少有一台可 SSH 且持有既有 CA 证书与私钥；worker 与权威机网络可达；CA 私钥已在权威机（T024 单一来源）。
+  不引入把 CA 私钥复制到 worker 的路径。
+- 理由：README 承诺「只对新节点执行」一条命令加节点；实测新节点无 CA 时 validate 直接失败，要求人工预拷贝，违背该承诺。
+  把签发放到权威机同时移除 worker 上的 CA 私钥暴露面。
+
 **D4 · 执行身份（v1.14）**
 - 决策：默认 **普通用户 SSH + 免密 sudo**（`ansible_user=<user>`，play 级 `become: true` → root）。
   不使用 root 直连；不引入 `become_user` 细分（全部需 root 落盘/启停）。
@@ -440,3 +458,4 @@
 | SSH CA 免密登录与免密提权用户（v1.23） | C21 / A24 / D11 / T031 |
 | SSH 用户证书签发/续签受控流程（v1.24） | C22 / A25 / D12 / T032 |
 | K8s 集群证书有效期与续签（v1.25） | C23 / A26 / D13 / T033 |
+| 加节点凭据自举（新节点无 CA 一条命令，v1.26） | C24 / A27 / D14 / T034 |

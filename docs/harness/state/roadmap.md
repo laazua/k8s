@@ -127,6 +127,12 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T033 | done | K8s 证书有效期与续签收口 | `docs/usage.md`, `docs/variables.md`（如需）, `scripts/` 或 playbook/Makefile 入口, `tests/t033/` | 文档明确 CA/leaf/SA 有效期（3650/3650/无）、续期窗口（`pki_renew_before_seconds` 默认 30d）、`pki_force_regen` 边界、SAN 变化需强制重签；提供可执行证书到期检查入口；提供续签操作流程（converge/force_regen）及组件 reload/restart 约定；不泄露私钥 [C23/A26/D13] | T032 | 静态断言 + 牙齿（删有效期/续签说明或检查入口）+ 沙箱/命令级验签 | normal |
 
+## 增量任务（v1.26）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T034 | todo | 加节点凭据自举（新节点无 CA 一条命令可加入） | `playbooks/add-node.yml`, `roles/add-node/`, `roles/pki/`（如需）, `docs/usage.md`, `docs/variables.md`（如需）, `tests/add-node/` | 新节点无 CA/kubelet 凭据时，`add-node.yml -l <new>` 单命令从 PKI 权威机取得既有 CA、签发并分发 kubelet cert/key；节点无 `ca.key`；节点注册且 Ready 条件存在；权威机/既有节点 CA 与产物哈希不变；二次 `changed=0`；权威机缺 CA fail fast 且不落新证书；`--check` 零写入；`preissued` 不回退 [C24/A27/D14] | T033 | 静态断言 + 沙箱新节点首跑/幂等/牙齿（删自举、复制 ca.key、删权威机 CA）+ 真机最小复验 | normal |
+
 ## 依赖与并行
 
 ```
