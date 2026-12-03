@@ -1,12 +1,17 @@
 ---
 # =============================================================================
 # roles/add-node — 入口
+#   bootstrap→ 先于 validate：从 PKI 权威机取得既有 CA（sign 模式；不建 CA；不落 ca.key；check 零写入）
 #   validate → 分组/CA/证书模式/版本/verify 前置校验（fail fast，不落盘）
-#   cert     → 只签发本节点 kubelet 证书（不建 CA），并做 CA 哈希反证
+#   cert     → 由权威机用既有 CA 签发本节点 kubelet 证书并分发（不建 CA），并做 CA 哈希反证
 #   verify   → 由 playbook 的 post_tasks 调用（tasks_from: verify），控制端读回注册结果
 #
-# 顺序契约：validate → cert → containerd → kubelet → verify（由 playbooks/add-node.yml 表达）
+# 顺序契约：bootstrap → validate → cert → containerd → kubelet → verify（由 playbooks/add-node.yml 表达）
 # =============================================================================
+
+- name: "add-node:bootstrap | 先于 validate 从 PKI 权威机取得既有 CA（C24/A27/D14；sign 模式；不建 CA；不落 ca.key）"
+  ansible.builtin.import_tasks: bootstrap.yml
+  tags: ["add-node", "add-node:bootstrap"]
 
 - name: "add-node:validate | 前置校验（fail fast）"
   ansible.builtin.import_tasks: validate.yml

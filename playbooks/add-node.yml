@@ -5,9 +5,13 @@
 #  用法（真机）：
 #    cp inventory/hosts.example inventory/hosts.yml   # 新节点填进 [k8s_node]
 #    ansible-playbook -i inventory/hosts.yml playbooks/add-node.yml -l <new-node>
-#    # 推荐生产路径（节点无 CA 私钥）：-e add_node_cert_mode=preissued
+#    # 新节点无 CA/kubelet 凭据也可单命令加入（C24/A27/D14）：
+#    #   先于 add-node:validate 从 PKI 权威机（默认 [k8s_master] 首台，add_node_pki_authority 可覆盖）
+#    #   取得既有 ca.crt；由权威机用既有 CA 签发本节点 kubelet cert/key 后分发；
+#    #   **worker 不落 ca.key**；权威机 CA 缺失 fail fast；绝不新建/轮换 CA。
+#    # 运维预分发路径（不要求权威机签发）：-e add_node_cert_mode=preissued
 #
-#  顺序契约：add-node:validate → add-node:cert → containerd → kubelet → add-node:verify
+#  顺序契约：add-node:bootstrap → add-node:validate → add-node:cert → containerd → kubelet → add-node:verify
 #  幂等：同一命令连跑第二次 changed=0，不重启 kubelet，不重建 CA。
 #  零影响：只写目标节点自身产物，不触碰既有控制面/既有节点。
 #  --check：add-node 的只读判定真实执行（check_mode: false）；containerd/kubelet 的

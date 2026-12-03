@@ -409,7 +409,8 @@ check "defaults 定义主机级任务开关（沙箱可关）" grep -qE '^add_no
 check "validate 断言目标分组成员身份" grep -q 'add_node_target_group' "$ROLE/tasks/validate.yml"
 check "validate 断言禁止分组冲突" grep -q 'add_node_forbidden_groups' "$ROLE/tasks/validate.yml"
 check "validate 断言 CA 证书存在（stat）" grep -q 'add_node_ca_cert' "$ROLE/tasks/validate.yml"
-check "validate 断言 sign 模式需要 CA 私钥" grep -q 'add_node_ca_key' "$ROLE/tasks/validate.yml"
+check "sign 模式需要权威机 CA 私钥（bootstrap；worker 不落 ca.key）" \
+  bash -c "grep -q 'add_node_authority_ca_key' '$ROLE/tasks/bootstrap.yml' && grep -q 'add_node_pki_authority' '$ROLE/tasks/bootstrap.yml'"
 check "validate 断言 preissued 模式需要既有证书" grep -q 'add_node_cert_mode' "$ROLE/tasks/validate.yml"
 check "validate 断言 kubelet 版本兼容" grep -q 'add_node_kubelet_version' "$ROLE/tasks/validate.yml"
 check "validate 断言 verify 的 kubeconfig/kubectl 可用" grep -q 'add_node_verify_kubeconfig' "$ROLE/tasks/validate.yml"
@@ -575,6 +576,8 @@ cat >"$SB/addnode-vars.json" <<JSON
 {
   "add_node_root_prefix": "$SB/node2",
   "add_node_manage_host": false,
+  "add_node_pki_authority": "cp1",
+  "add_node_authority_pki_dir": "$SB/etc/kubernetes/pki",
   "add_node_verify_registration": false,
   "add_node_verify_delegate": "localhost",
   "add_node_verify_kubectl": "$SB/usr/local/bin/kubectl",
@@ -775,9 +778,10 @@ NODE2_CERT="$SB/node2/etc/kubernetes/pki/kubelet/node2.crt"
 NODE2_KEY="$SB/node2/etc/kubernetes/pki/kubelet/node2.key"
 mkdir -p "$SB/node2/etc/kubernetes/pki/kubelet"
 sudo -n install -m 0644 "$SB/etc/kubernetes/pki/ca.crt" "$CA_CERT"
-sudo -n install -m 0600 "$SB/etc/kubernetes/pki/ca.key" "$CA_KEY"
 CA_CERT_HASH0="$(fhash "$CA_CERT")"
-CA_KEY_HASH0="$(fhash "$CA_KEY")"
+CA_KEY_HASH0="$(fhash "$SB/etc/kubernetes/pki/ca.key")"
+AUTH_CA_CRT_HASH0="$(fhash "$SB/etc/kubernetes/pki/ca.crt")"
+AUTH_CA_KEY_HASH0="$(fhash "$SB/etc/kubernetes/pki/ca.key")"
 
 rc=0
 timeout 300 "$ANSIBLE_PLAYBOOK" -i "$INV" "$PLAY_NONMEMBER" \
@@ -791,24 +795,29 @@ nonmember_artifacts() {
 check "非 [k8s_node] 主机 → 自身前缀内无证书/私钥/状态（D3：断言目标与 play 一致）" \
   test -z "$(nonmember_artifacts)"
 
+# T034 C24/A27/D14：新节点无 CA 不再 fail-fast；从 PKI 权威机自举安装 ca.crt。
 sudo -n mv "$CA_CERT" "$SB/client/ca.crt.bak"
 rc=0
-ap_addnode "$SB/logs/ff_noca.log" || rc=$?
-check "缺集群 CA 证书 → exit≠0" test "$rc" -ne 0
-check "缺集群 CA 证书 → 信息含 CA" grep -qiE 'CA|ca\.crt' "$SB/logs/ff_noca.log"
-check "缺集群 CA 证书 → 未生成新 CA（绝不重建）" test ! -f "$CA_CERT"
-check_not "缺集群 CA 证书 → 未签发 kubelet 证书" test -f "$NODE2_CERT"
-sudo -n mv "$SB/client/ca.crt.bak" "$CA_CERT"
-check_eq "恢复后 CA 证书哈希不变" "$CA_CERT_HASH0" "$(fhash "$CA_CERT")"
+ap_addnode "$SB/logs/ff_noca.log" --tags add-node:bootstrap,add-node:validate || rc=$?
+check "新节点无 CA → 从权威机自举 rc=0（不再 fail-fast）" test "$rc" -eq 0
+check "自举后 node2 CA 已安装" test -f "$CA_CERT"
+check "自举输出含权威机/bootstrap" grep -qiE '权威机|bootstrap' "$SB/logs/ff_noca.log"
+check_eq "自举后 node2 CA 哈希==权威机基线" "$CA_CERT_HASH0" "$(fhash "$CA_CERT")"
+check_not "node2 不落 ca.key（worker 绝不持有 CA 私钥）" test -f "$SB/node2/etc/kubernetes/pki/ca.key"
+check "权威机 CA 私钥未被触碰" test -f "$SB/etc/kubernetes/pki/ca.key"
+check_eq "权威机 CA 证书哈希不变" "$AUTH_CA_CRT_HASH0" "$(fhash "$SB/etc/kubernetes/pki/ca.crt")"
+check_eq "权威机 CA 私钥哈希不变" "$AUTH_CA_KEY_HASH0" "$(fhash "$SB/etc/kubernetes/pki/ca.key")"
 
-sudo -n mv "$CA_KEY" "$SB/client/ca.key.bak"
+# T034：sign 模式缺 **权威机** CA 私钥 → fail fast；不落新证书；不重建 CA；worker 不落 ca.key。
+sudo -n mv "$SB/etc/kubernetes/pki/ca.key" "$SB/client/auth-ca.key.bak"
 rc=0
-ap_addnode "$SB/logs/ff_nokey.log" || rc=$?
-check "sign 模式缺 CA 私钥 → exit≠0" test "$rc" -ne 0
-check "sign 模式缺 CA 私钥 → 信息含私钥/CA" grep -qiE 'CA|私钥|ca\.key' "$SB/logs/ff_nokey.log"
-check "sign 模式缺 CA 私钥 → 未生成新 CA 私钥" test ! -f "$CA_KEY"
-sudo -n mv "$SB/client/ca.key.bak" "$CA_KEY"
-check_eq "恢复后 CA 私钥哈希不变" "$CA_KEY_HASH0" "$(fhash "$CA_KEY")"
+ap_addnode "$SB/logs/ff_nokey.log" --tags add-node:bootstrap,add-node:validate,add-node:cert || rc=$?
+check "权威机缺 CA 私钥 → exit≠0" test "$rc" -ne 0
+check "权威机缺 CA 私钥 → 信息含私钥/CA" grep -qiE 'CA|私钥|ca\.key|权威机' "$SB/logs/ff_nokey.log"
+check "权威机缺 CA 私钥 → 未生成新 CA 私钥" test ! -f "$SB/etc/kubernetes/pki/ca.key"
+check_not "权威机缺 CA 私钥 → worker 不落 ca.key" test -f "$CA_KEY"
+sudo -n mv "$SB/client/auth-ca.key.bak" "$SB/etc/kubernetes/pki/ca.key"
+check_eq "恢复后权威机 CA 私钥哈希不变" "$AUTH_CA_KEY_HASH0" "$(fhash "$SB/etc/kubernetes/pki/ca.key")"
 
 rc=0
 ap_addnode "$SB/logs/ff_preissued.log" \
@@ -868,7 +877,8 @@ check "node2 证书链可验证（kubernetes-ca）" \
 check "node2 证书 SAN 含 node2" \
   bash -c "sudo -n openssl x509 -in '$NODE2_CERT' -noout -text | grep -q 'DNS:node2'"
 check_eq "首跑后集群 CA 证书哈希不变（未重建 CA）" "$CA_CERT_HASH0" "$(fhash "$CA_CERT")"
-check_eq "首跑后集群 CA 私钥哈希不变（未重建 CA）" "$CA_KEY_HASH0" "$(fhash "$CA_KEY")"
+check_eq "首跑后权威机 CA 私钥哈希不变（未重建/未轮换 CA）" "$AUTH_CA_KEY_HASH0" "$(fhash "$SB/etc/kubernetes/pki/ca.key")"
+check_not "node2 不落 ca.key（worker 绝不持有 CA 私钥）" test -f "$CA_KEY"
 
 CD2_UNIT="$SB/node2/etc/systemd/system/containerd.service"
 KL2_UNIT="$SB/node2/etc/systemd/system/kubelet.service"
@@ -1006,7 +1016,7 @@ sudo -n install -m 0600 "$SB/etc/kubernetes/pki/ca.key" "$CHK_PREFIX/etc/kuberne
 rc=0
 ap_addnode "$SB/logs/addnode_check_cert.log" --check \
   --tags add-node:validate,add-node:cert \
-  -e "{\"add_node_root_prefix\":\"$CHK_PREFIX\"}" || rc=$?
+  -e "{\"add_node_root_prefix\":\"$CHK_PREFIX\",\"add_node_pki_authority\":\"cp1\",\"add_node_authority_pki_dir\":\"$SB/etc/kubernetes/pki\"}" || rc=$?
 check "--check（未收敛新 prefix，validate+cert 读路径）exit 0" test "$rc" -eq 0
 check_eq "--check（cert 读路径）changed=0（签发/写状态被拦住）" 0 \
   "$(changed_of "$SB/logs/addnode_check_cert.log")"

@@ -1,14 +1,21 @@
 ---
 # =============================================================================
-# roles/add-node:cert — 只签发本节点 kubelet 证书（**绝不重建 CA**）
-#   - sign 模式：include pki 的 `tasks_from: cert`，显式传 pki_ca_rebuilt={kubernetes:false}
-#     （pki 的缺省 true 会让证书每次重签，破坏幂等）；
-#   - 签发前后对 CA 证书/私钥做 sha256 内容比对，任何变化即失败（动态反证「未重建 CA」）；
-#   - preissued 模式：什么都不签，只由 validate 校验已分发证书；
+# roles/add-node:cert — **由 PKI 权威机用既有 CA 签发本节点 kubelet 证书后分发**
+#   （C24/A27/D14；sign 模式；绝不重建/轮换 CA；worker 不落 ca.key）
+#
+#   - sign 模式：`add-node:bootstrap`（先于 validate）已确认权威机既有 CA 证书+私钥、
+#     取得 ca.crt 并保证节点 CA == 权威机 CA；本步骤复用 pki `tasks_from: cert`
+#     **`apply: delegate_to=<authority>`** 在权威机暂存目录签发，显式 `pki_ca_rebuilt={kubernetes:false}`；
+#     不重写 PKI；签后把 kubelet cert/key 从权威机暂存**分发**到目标节点并清理暂存；
+#     CN=system:node:<node>、O=system:nodes、eku=serverAuth,clientAuth、
+#     SAN=节点名+节点IP+localhost+127.0.0.1+add_node_kubelet_extra_sans；
+#   - 权威机 CA 证书/私钥 sha256 签发前后反证**未变**；节点 CA sha256 签发前后**未变**且 == 权威机 CA；
+#     任何变化即失败（**不重建 CA**）；
+#   - preissued 模式：什么都不签，只由 validate 校验已分发证书（**不回退、不要求权威机**）；
 #   - 已加入（证书有效且与签发记录内容一致）的节点整段跳过（validate 已显式打印「已加入」）；
-#   - 签发后把 CA/证书/私钥的 sha256 写入 add_node_cert_state_file，供重跑做内容级判定；
-#     记录不一致时 pki_force_regen=true 重签（自愈），正常重跑不触碰既有证书。
-#   - 签发/写记录/清理构建目录一律 `when: not ansible_check_mode`（--check 只跑读路径）。
+#   - 签发后把 CA/证书/私钥 sha256 写入 add_node_cert_state_file，重跑做内容级比对；
+#     记录不一致时仅在自愈重签时 pki_force_regen=true；正常重跑不触碰既有证书；
+#   - 签发/分发/写记录/清理一律 `when: not ansible_check_mode`（--check 只跑读路径，零写入）。
 # =============================================================================
 
 - name: "add-node:cert | 读取签发前的 CA 证书哈希（只读，check 模式也执行）"
@@ -16,15 +23,18 @@
     cmd: "sha256sum {{ add_node_ca_cert }}"
   register: add_node_ca_cert_before
   changed_when: false
+  failed_when: false
   check_mode: false
   when: not (add_node_already_joined | bool)
   tags: ["add-node", "add-node:cert"]
 
-- name: "add-node:cert | 读取签发前的 CA 私钥哈希（sign 模式）"
+- name: "add-node:cert | 读取签发前的权威机 CA 私钥哈希（sign 模式，权威机本机执行）"
   ansible.builtin.command:
-    cmd: "sha256sum {{ add_node_ca_key }}"
+    cmd: "sha256sum {{ add_node_authority_ca_key }}"
+  delegate_to: "{{ add_node_pki_authority }}"
   register: add_node_ca_key_before
   changed_when: false
+  failed_when: false
   check_mode: false
   when:
     - not (add_node_already_joined | bool)
@@ -33,45 +43,145 @@
 
 - name: "add-node:cert | 记录 CA 证书/私钥哈希基线"
   ansible.builtin.set_fact:
-    add_node_ca_cert_sha: "{{ add_node_ca_cert_before.stdout.split()[0] }}"
+    add_node_ca_cert_sha: "{{ (add_node_ca_cert_before.stdout | default('')).split()[0] | default('', true) }}"
     add_node_ca_key_sha: >-
-      {{ (add_node_ca_key_before.stdout | default('')).split()[0]
-         if (add_node_ca_key_before.stdout | default('') | length > 0) else '' }}
+      {{ (add_node_ca_key_before.stdout | default('')).split()[0] | default('', true) }}
   when: not (add_node_already_joined | bool)
   tags: ["add-node", "add-node:cert"]
 
-- name: "add-node:cert | 由既有集群 CA 只签发本节点 kubelet 证书（不建 CA）"
-  ansible.builtin.include_role:
-    name: pki
-    tasks_from: cert
-  vars:
-    pki_root_prefix: "{{ add_node_root_prefix }}"
-    pki_ca_rebuilt:
-      kubernetes: false
-    # 仅当记录哈希不一致/证书失效时强制重签（自愈）；正常重跑不触碰既有证书。
-    pki_force_regen: "{{ add_node_cert_reissue | default(false) }}"
-    pki_cert:
-      name: "kubelet/{{ add_node_node_name }}"
-      cert: "{{ add_node_kubelet_cert }}"
-      key: "{{ add_node_kubelet_key }}"
-      common_name: "{{ add_node_kubelet_common_name }}"
-      organization: "{{ add_node_kubelet_organization }}"
-      ca: kubernetes
-      extended_key_usage: "serverAuth,clientAuth"
-      sans: >-
-        {{ ([add_node_node_name, add_node_node_ip, 'localhost', '127.0.0.1']
-            + add_node_kubelet_extra_sans) | unique | list }}
-  when:
-    - not (add_node_already_joined | bool)
-    - add_node_cert_mode == 'sign'
-    - not ansible_check_mode
-  tags: ["add-node", "add-node:cert"]
+- name: "add-node:cert | 权威机签发 + 分发 + 暂存清理（always 保证不留 staging；不改 CA）"
+  block:
+    - name: "add-node:cert | 准备权威机签发暂存目录（不污染集群 PKI，绝不落 worker）"
+      ansible.builtin.file:
+        path: "{{ add_node_authority_staging_dir }}/out"
+        state: directory
+        mode: "0700"
+        owner: "{{ k8s_pki_owner | default('root') }}"
+        group: "{{ k8s_pki_group | default('root') }}"
+      delegate_to: "{{ add_node_pki_authority }}"
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
+
+    - name: "add-node:cert | 由权威机既有集群 CA 签发本节点 kubelet 证书（不建 CA；暂存于权威机）"
+      ansible.builtin.include_role:
+        name: pki
+        tasks_from: cert
+        apply:
+          delegate_to: "{{ add_node_pki_authority }}"
+      vars:
+        pki_build_dir: "{{ add_node_authority_staging_dir }}/build"
+        # 仅当记录哈希不一致/证书失效时强制重签（自愈）；正常重跑不触碰既有证书。
+        pki_force_regen: "{{ add_node_cert_reissue | default(false) }}"
+        pki_ca_rebuilt:
+          kubernetes: false
+        pki_cas:
+          kubernetes:
+            common_name: kubernetes-ca
+            organization: Kubernetes
+            cert: "{{ add_node_authority_ca_cert }}"
+            key: "{{ add_node_authority_ca_key }}"
+        pki_cert:
+          name: "kubelet/{{ add_node_node_name }}"
+          cert: "{{ add_node_authority_staging_dir }}/out/{{ add_node_node_name }}.crt"
+          key: "{{ add_node_authority_staging_dir }}/out/{{ add_node_node_name }}.key"
+          common_name: "{{ add_node_kubelet_common_name }}"
+          organization: "{{ add_node_kubelet_organization }}"
+          ca: kubernetes
+          extended_key_usage: "serverAuth,clientAuth"
+          sans: >-
+            {{ ([add_node_node_name, add_node_node_ip, 'localhost', '127.0.0.1']
+                + add_node_kubelet_extra_sans) | unique | list }}
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
+
+    - name: "add-node:cert | 读取权威机暂存 kubelet 证书（只读 slurp）"
+      ansible.builtin.slurp:
+        src: "{{ add_node_authority_staging_dir }}/out/{{ add_node_node_name }}.crt"
+      delegate_to: "{{ add_node_pki_authority }}"
+      register: add_node_issued_cert_raw
+      check_mode: false
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
+
+    - name: "add-node:cert | 读取权威机暂存 kubelet 私钥（只读 slurp；仅分发到目标，不落权威机暂存之外）"
+      ansible.builtin.slurp:
+        src: "{{ add_node_authority_staging_dir }}/out/{{ add_node_node_name }}.key"
+      delegate_to: "{{ add_node_pki_authority }}"
+      register: add_node_issued_key_raw
+      check_mode: false
+      no_log: true
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
+
+    - name: "add-node:cert | 确保节点 kubelet 证书目录存在"
+      ansible.builtin.file:
+        path: "{{ add_node_kubelet_cert | dirname }}"
+        state: directory
+        mode: "0755"
+        owner: "{{ k8s_pki_owner | default('root') }}"
+        group: "{{ k8s_pki_group | default('root') }}"
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
+
+    - name: "add-node:cert | 分发 kubelet 证书到目标节点（0644）"
+      ansible.builtin.copy:
+        content: "{{ add_node_issued_cert_raw.content | b64decode }}"
+        dest: "{{ add_node_kubelet_cert }}"
+        mode: "0644"
+        owner: "{{ k8s_pki_owner | default('root') }}"
+        group: "{{ k8s_pki_group | default('root') }}"
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
+
+    - name: "add-node:cert | 分发 kubelet 私钥到目标节点（0600；worker 只收本节点 key，绝不收 ca.key）"
+      ansible.builtin.copy:
+        content: "{{ add_node_issued_key_raw.content | b64decode }}"
+        dest: "{{ add_node_kubelet_key }}"
+        mode: "0600"
+        owner: "{{ k8s_pki_owner | default('root') }}"
+        group: "{{ k8s_pki_group | default('root') }}"
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      no_log: true
+      tags: ["add-node", "add-node:cert"]
+  always:
+    - name: "add-node:cert | 清理权威机签发暂存（CSR/序列号/产物，不留；不改 CA）"
+      ansible.builtin.file:
+        path: "{{ add_node_authority_staging_dir }}"
+        state: absent
+      delegate_to: "{{ add_node_pki_authority }}"
+      when:
+        - not (add_node_already_joined | bool)
+        - add_node_cert_mode == 'sign'
+        - not ansible_check_mode
+      tags: ["add-node", "add-node:cert"]
 
 - name: "add-node:cert | 读取签发后的 CA 证书哈希"
   ansible.builtin.command:
     cmd: "sha256sum {{ add_node_ca_cert }}"
   register: add_node_ca_cert_after
   changed_when: false
+  failed_when: false
   check_mode: false
   when: not (add_node_already_joined | bool)
   tags: ["add-node", "add-node:cert"]
@@ -79,38 +189,62 @@
 - name: "add-node:cert | 断言 CA 证书内容哈希未变（签发不会重建 CA）"
   ansible.builtin.assert:
     that:
+      - add_node_ca_cert_after.rc == 0
       - add_node_ca_cert_after.stdout.split()[0] == add_node_ca_cert_sha
     fail_msg: >-
       集群 CA 证书 {{ add_node_ca_cert }} 在签发过程中被修改/重建
-      （before={{ add_node_ca_cert_sha }}，after={{ add_node_ca_cert_after.stdout.split()[0] }}）。
+      （before={{ add_node_ca_cert_sha }}，after={{ (add_node_ca_cert_after.stdout | default('')).split()[0] | default('', true) }}）。
       add-node 只允许用既有 CA 签发 leaf，绝不重建 CA。
     quiet: true
-  when: not (add_node_already_joined | bool)
+  when:
+    - not (add_node_already_joined | bool)
+    - not ansible_check_mode
+    - (add_node_ca_cert_before.rc | default(1)) == 0
   tags: ["add-node", "add-node:cert"]
 
-- name: "add-node:cert | 读取签发后的 CA 私钥哈希（sign 模式）"
+- name: "add-node:cert | 断言 CA 证书 == 权威机既有 CA（CA 指纹对齐）"
+  ansible.builtin.assert:
+    that:
+      - add_node_ca_cert_after.rc == 0
+      - add_node_ca_cert_after.stdout.split()[0] == (add_node_authority_ca_sha | default(add_node_ca_cert_sha))
+    fail_msg: >-
+      节点 CA {{ add_node_ca_cert }}（{{ (add_node_ca_cert_after.stdout | default('')).split()[0] | default('', true) }}）
+      与 PKI 权威机 {{ add_node_pki_authority }} CA（{{ add_node_authority_ca_sha | default('') }}）不一致。
+      add-node 绝不重建/替换 CA。
+    quiet: true
+  when:
+    - not (add_node_already_joined | bool)
+    - add_node_cert_mode == 'sign'
+    - not ansible_check_mode
+  tags: ["add-node", "add-node:cert"]
+
+- name: "add-node:cert | 读取签发后的权威机 CA 私钥哈希（sign 模式）"
   ansible.builtin.command:
-    cmd: "sha256sum {{ add_node_ca_key }}"
+    cmd: "sha256sum {{ add_node_authority_ca_key }}"
+  delegate_to: "{{ add_node_pki_authority }}"
   register: add_node_ca_key_after
   changed_when: false
+  failed_when: false
   check_mode: false
   when:
     - not (add_node_already_joined | bool)
     - add_node_cert_mode == 'sign'
   tags: ["add-node", "add-node:cert"]
 
-- name: "add-node:cert | 断言 CA 私钥内容哈希未变（未轮换/未重建）"
+- name: "add-node:cert | 断言权威机 CA 私钥内容哈希未变（未轮换/未重建；worker 未落 ca.key）"
   ansible.builtin.assert:
     that:
+      - add_node_ca_key_after.rc == 0
       - add_node_ca_key_after.stdout.split()[0] == add_node_ca_key_sha
     fail_msg: >-
-      集群 CA 私钥 {{ add_node_ca_key }} 在签发过程中被修改/轮换
-      （before={{ add_node_ca_key_sha }}，after={{ add_node_ca_key_after.stdout.split()[0] }}）。
+      PKI 权威机 {{ add_node_pki_authority }} 集群 CA 私钥 {{ add_node_authority_ca_key }}
+      在签发过程中被修改/轮换（before={{ add_node_ca_key_sha }}，after={{ add_node_ca_key_after.stdout.split()[0] }}）。
       add-node 不得重建或轮换集群 CA。
     quiet: true
   when:
     - not (add_node_already_joined | bool)
     - add_node_cert_mode == 'sign'
+    - not ansible_check_mode
   tags: ["add-node", "add-node:cert"]
 
 - name: "add-node:cert | 读取签发后的 kubelet 证书/私钥内容哈希（只读）"
@@ -132,7 +266,7 @@
 - name: "add-node:cert | 记录 CA/证书/私钥内容哈希（重跑据此做内容级比对）"
   ansible.builtin.copy:
     content: >-
-      {{ add_node_ca_cert_after.stdout.split()[0] }}
+      {{ (add_node_ca_cert_after.stdout | default('')).split()[0] | default('', true) }}
       {{ add_node_issued_sha.results[0].stdout.split()[0] }}
       {{ add_node_issued_sha.results[1].stdout.split()[0] }}
     dest: "{{ add_node_cert_state_file }}"

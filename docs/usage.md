@@ -206,17 +206,42 @@ kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
 ## 加节点
 
 把新节点加入 `[k8s_node]`，只对该节点执行 `playbooks/add-node.yml`：
-只签本节点 kubelet 证书、**绝不重建 CA**、不重启既有节点；连跑第二次 changed=0。
+**新节点无需预分发 CA/kubelet 凭据**（C24/A27/D14）；只签本节点 kubelet 证书、**绝不重建/轮换 CA**、
+不重启既有节点；连跑第二次 changed=0；`--check` 零写入（只读判定仍执行）。
 
 ```bash
-# 1) 编辑 inventory，把新节点写进 [k8s_node]
-# 2) 只对新节点执行（-l 限定目标）
+# 1) 编辑 inventory，把新节点写进 [k8s_node]（新节点本地无 /etc/kubernetes/pki 也可）
+# 2) 只对新节点执行（-l 限定目标）——单条命令完成凭据自举 + 加入
 ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l k8s-node-02
 # 3) 控制端读回注册结果
 kubectl get node k8s-node-02
 ```
 
-> 生产推荐 `-e add_node_cert_mode=preissued`（worker 不接触 CA 私钥）。
+**加节点凭据自举（默认 `add_node_cert_mode=sign`）**：
+
+- 在 `add-node:validate` **之前**，从 **PKI 权威机**取得既有 `ca.crt`；
+  权威机默认 `[k8s_master]` 首台，可用 `add_node_pki_authority` 覆盖为实际持 CA 私钥的 master；
+  权威机 CA 证书+私钥路径用 `add_node_authority_ca_cert` / `add_node_authority_ca_key`
+  （默认 `add_node_authority_pki_dir`=权威机 `{{ k8s_config_dir }}/pki` 下 `ca.crt`/`ca.key`，`add_node_authority_pki_dir` 可覆盖）。
+- **由权威机用既有 CA 签发本节点 kubelet cert/key** 并分发到新节点：
+  `CN=system:node:<节点名>`、`O=system:nodes`、eku=`serverAuth,clientAuth`、
+  SAN=节点名 + 节点 IP + `localhost` + `127.0.0.1` + `add_node_kubelet_extra_sans`；
+  分发 `ca.crt`(0644) + kubelet cert(0644) + kubelet key(0600)。
+- **worker 不落 `ca.key`**：CA 私钥仅保留在权威机，**绝不复制到 worker**；add-node 只消费既有 CA，**绝不新建/轮换 CA**。
+- **权威机 CA 缺失 → fail fast**（不落新证书、不新建 CA）；**节点 CA 与权威机/记录不一致 → 显式失败**；
+  **内容级幂等**（sha256 基线 + 链/有效期/CN/O 判定；节点已有有效凭据不重签；第二次 `changed=0`；leaf 篡改自愈）。
+- 执行身份：普通用户 + 免密 sudo；`delegate_to` 权威机任务继承 play 级 `become`，**控制端也需 sudo**（见上文）；
+  `delegate_to` 连接从控制端发起。详见变量 `add_node_*`（`docs/variables.md`）。
+
+```bash
+# 权威机覆盖示例（非首台 master 持 CA 私钥）
+ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l k8s-node-02 \
+  -e add_node_pki_authority=k8s-master-02
+```
+
+> **运维预分发路径（air-gapped/审批流，不回退）**：`-e add_node_cert_mode=preissued`
+> 要求节点已有 `ca.crt` + 由集群 CA 签发的 kubelet cert/key（CN=`system:node:<节点名>`、O=`system:nodes`），
+> **不要求权威机签发**、不读取权威机 CA；**worker 仍不应持有 `ca.key`**。
 
 ## 升级
 

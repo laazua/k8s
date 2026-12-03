@@ -2,8 +2,8 @@
 # =============================================================================
 # roles/add-node:validate — 前置校验（fail fast；任何失败都不落盘、不签发）
 #   1) 目标主机必须显式属于 add_node_target_group，且不得命中 add_node_forbidden_groups
-#   2) 既有集群 CA 证书必须存在（**绝不新建 CA**）
-#   3) sign 模式要求 CA 私钥存在；preissued 模式要求 kubelet 证书/私钥已分发
+#   2) 既有集群 CA 证书必须存在（**绝不新建 CA**；sign 模式本应已由 add-node:bootstrap 从 PKI 权威机取得并安装）
+#   3) sign 模式要求权威机 CA 私钥存在（add-node:bootstrap 校验；**worker 不落 ca.key**）；preissued 模式要求 kubelet 证书/私钥已分发
 #   4) kubelet 版本与集群 minor 兼容（add_node_allow_minor_skew）
 #   5) verify 开启时，控制端的 kubeconfig / kubectl 必须可用（worker 不要 admin 凭据）
 #   6) 判定节点是否「已加入」→ 显式跳过证书签发（幂等；不静默）
@@ -64,12 +64,13 @@
 - name: "add-node:validate | 缺少集群 CA 证书 → 立即失败（绝不重建 CA）"
   ansible.builtin.assert:
     that:
-      - add_node_ca_cert_stat.stat.exists
-      - add_node_ca_cert_stat.stat.isreg | default(false)
+      - add_node_ca_cert_stat.stat.exists or (add_node_ca_will_bootstrap | default(false))
+      - add_node_ca_cert_stat.stat.isreg | default(false) or (add_node_ca_will_bootstrap | default(false))
     fail_msg: >-
       缺少集群 CA 证书 {{ add_node_ca_cert }}（或不是普通文件）。
       add-node 只消费既有集群 CA，**不会也不允许新建 CA**；
-      请由控制面把 ca.crt 分发到该路径后重试。
+      sign 模式本应在 add-node:bootstrap 从 PKI 权威机 {{ add_node_pki_authority | default('?') }}
+      取得既有 ca.crt 安装到该路径；preissued 模式请先由控制面分发 ca.crt 后重试。
     quiet: true
   tags: ["add-node", "add-node:validate"]
 
@@ -83,25 +84,9 @@
     quiet: true
   tags: ["add-node", "add-node:validate"]
 
-- name: "add-node:validate | 检查 sign 模式所需的集群 CA 私钥（{{ add_node_ca_key }}）"
-  ansible.builtin.stat:
-    path: "{{ add_node_ca_key }}"
-  register: add_node_ca_key_stat
-  when: add_node_cert_mode == 'sign'
-  tags: ["add-node", "add-node:validate"]
-
-- name: "add-node:validate | sign 模式缺 CA 私钥 → 立即失败"
-  ansible.builtin.assert:
-    that:
-      - add_node_ca_key_stat.stat.exists
-      - add_node_ca_key_stat.stat.isreg | default(false)
-    fail_msg: >-
-      add_node_cert_mode=sign 需要集群 CA 私钥 {{ add_node_ca_key }}，但文件不存在。
-      **不会新建 CA/私钥**；可改用 add_node_cert_mode=preissued（推荐生产，
-      由控制面签发后分发 kubelet 证书，节点无需 CA 私钥）。
-    quiet: true
-  when: add_node_cert_mode == 'sign'
-  tags: ["add-node", "add-node:validate"]
+# sign 模式的集群 CA 私钥**不在 worker 上**：由 PKI 权威机持有并签发（C24/D14）。
+# 权威机 CA 证书+私钥存在性在 add-node:bootstrap（先于 validate）校验；**worker 不落 ca.key**。
+# （add_node_ca_key 仅为兼容保留的路径变量，本 role 绝不读取/要求 worker 上的 ca.key。）
 
 - name: "add-node:validate | 检查 preissued 模式所需的 kubelet 证书/私钥"
   ansible.builtin.stat:
@@ -234,6 +219,7 @@
     cmd: "sha256sum {{ add_node_ca_cert }}"
   register: add_node_ca_sha_stat
   changed_when: false
+  failed_when: false
   check_mode: false
   tags: ["add-node", "add-node:validate"]
 
@@ -307,7 +293,7 @@
 
 - name: "add-node:validate | 汇总当前内容哈希"
   ansible.builtin.set_fact:
-    add_node_ca_sha_current: "{{ add_node_ca_sha_stat.stdout.split()[0] }}"
+    add_node_ca_sha_current: "{{ (add_node_ca_sha_stat.stdout | default('')).split()[0] | default('', true) }}"
     add_node_cert_sha_current: "{{ (add_node_cert_sha_stat.stdout | default('')).split()[0] | default('', true) }}"
     add_node_key_sha_current: "{{ (add_node_key_sha_stat.stdout | default('')).split()[0] | default('', true) }}"
   tags: ["add-node", "add-node:validate"]

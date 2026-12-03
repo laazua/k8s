@@ -1,0 +1,15 @@
+---
+# =============================================================================
+#  T034 沙箱：仅验证 add-node 凭据自举（bootstrap → validate → cert），
+#  不跑 containerd/kubelet（不需要真实 CRI）；不 systemctl；不写宿主 /etc。
+#  所有落盘由 add_node_root_prefix 重定向；权威机为同宿主第二沙箱前缀（cp1）。
+# =============================================================================
+- name: T034 sandbox add-node credential bootstrap
+  hosts: k8s_node
+  connection: local
+  become: true
+  gather_facts: true
+  serial: 1
+  roles:
+    - role: add-node
+      tags: ["add-node"]

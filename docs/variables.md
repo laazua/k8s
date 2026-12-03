@@ -11,11 +11,16 @@
 | `add_node_node_name` | `"{{ inventory_hostname }}"` | - |
 | `add_node_target_group` | `k8s_node` | - |
 | `add_node_forbidden_groups` | `（映射/列表，见 defaults）` | - |
-| `add_node_cert_mode` | `sign` | sign      = 用集群 CA 私钥在本节点签发 kubelet 证书（默认，简单路径） preissued = 只校验运维已分发的 kubelet 证书（节点上不需要 CA 私钥，推荐生产） |
+| `add_node_cert_mode` | `sign` | sign      = （默认）从 PKI 权威机取得既有 CA + 由权威机用既有 CA 签发本节点 kubelet 证书后分发；**worker 不落 ca.key**； preissued = 运维人工预分发 kubelet 证书/私钥（不要求权威机签发；不回退） |
 | `add_node_config_dir` | `"{{ k8s_config_dir \| default('/etc/kubernetes') }}"` | - |
 | `add_node_pki_dir` | `"{{ add_node_root_prefix }}{{ add_node_config_dir }}/pki"` | - |
 | `add_node_ca_cert` | `"{{ add_node_pki_dir }}/ca.crt"` | - |
-| `add_node_ca_key` | `"{{ add_node_pki_dir }}/ca.key"` | - |
+| `add_node_ca_key` | `"{{ add_node_pki_dir }}/ca.key"` | 兼容保留：**worker 绝不落 ca.key**；sign 模式下不再读取本机 CA 私钥 |
+| `add_node_pki_authority` | `"{{ groups['k8s_master'] \| default([]) \| first \| default('') }}"` | 取得既有 CA + 签发本节点 kubelet 证书的机器；**只读 CA + 用既有 CA 私钥签发，不修改 CA**。 默认 [k8s_master] 首台；可覆盖为实际持有 CA 私钥的 master（delegate_to 连接从控制端发起，控制端也需 sudo）。 |
+| `add_node_authority_pki_dir` | `"{{ k8s_config_dir \| default('/etc/kubernetes') }}/pki"` | 权威机上的集群 PKI 目录（pki role 单一来源，T024） |
+| `add_node_authority_ca_cert` | `"{{ add_node_authority_pki_dir }}/ca.crt"` | - |
+| `add_node_authority_ca_key` | `"{{ add_node_authority_pki_dir }}/ca.key"` | - |
+| `add_node_authority_staging_dir` | `"{{ add_node_authority_pki_dir }}/add-node-staging/{{ add_node_node_name }}"` | 权威机签发暂存目录（用后清理，不污染集群 PKI；绝不落 worker） |
 | `add_node_kubelet_cert` | `"{{ add_node_pki_dir }}/kubelet/{{ add_node_node_name }}.crt"` | - |
 | `add_node_kubelet_key` | `"{{ add_node_pki_dir }}/kubelet/{{ add_node_node_name }}.key"` | - |
 | `add_node_kubelet_common_name` | `"system:node:{{ add_node_node_name }}"` | - |
@@ -944,4 +949,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **919** 个默认变量。
+共 **924** 个默认变量。

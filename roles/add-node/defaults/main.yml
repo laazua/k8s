@@ -3,15 +3,18 @@
 # roles/add-node — 新增 worker 节点（join）默认变量
 #
 # 设计要点：
-#   1) 只消费既有集群：**绝不重建 CA**。sign 模式在节点本地用集群 CA 私钥签发
-#      本节点 kubelet 证书；preissued 模式只校验运维分发的证书（节点无需 CA 私钥）。
+#   1) 只消费既有集群：**绝不重建 CA / 不轮换 CA**。sign 模式在 `add-node:validate`
+#      之前从 PKI 权威机（add_node_pki_authority，默认 [k8s_master] 首台）取得既有
+#      ca.crt，并由权威机用既有 CA 私钥签发本节点 kubelet 证书后分发；**worker 不落 ca.key**；
+#      preissued 模式只校验运维分发的证书（不要求权威机签发；不回退）。
 #   2) 路径/分组/版本/verify 参数全部变量化；`add_node_root_prefix` 为沙箱前缀
 #      （生产留空），把 CA/证书/kubelet 产物整体重定向。
 #   3) 幂等：证书走 pki 的「有效且匹配 → 不重签」判定（显式传 pki_ca_rebuilt=false），
-#      kubelet/containerd 产物走内容比较；已加入的节点显式打印「已加入」并跳过签发。
+#      kubelet/containerd 产物走内容比较；已加入的节点显式打印「已加入」并跳过签发；
+#      节点 CA 与权威机/记录不一致 → 显式失败；`--check` 零写入（跳过签发/分发，只读判定仍执行）。
 #   4) fail-fast：目标不在 add_node_target_group、命中 add_node_forbidden_groups、
-#      缺 CA 证书 / sign 模式缺 CA 私钥 / preissued 缺证书、kubelet 版本 minor 不兼容、
-#      verify 开启但 kubeconfig/kubectl 不可用 → 在落盘前失败。
+#      缺 CA 证书 / 权威机 CA 证书或私钥缺失 / preissued 缺证书、kubelet 版本 minor 不兼容、
+#      verify 开启但 kubeconfig/kubectl 不可用 → 在落盘前失败，绝不新建 CA。
 # =============================================================================
 
 # --- 沙箱前缀（仅测试；生产保持空串，不要加尾斜杠）--------------------------
@@ -24,14 +27,27 @@ add_node_forbidden_groups:
   - k8s_master
   - etcd
 
-# --- 证书：只签发，不建 CA ---------------------------------------------------
-# sign      = 用集群 CA 私钥在本节点签发 kubelet 证书（默认，简单路径）
-# preissued = 只校验运维已分发的 kubelet 证书（节点上不需要 CA 私钥，推荐生产）
+# --- 证书：只消费既有 CA，不建/轮换 CA --------------------------------------
+# sign      = （默认）从 PKI 权威机取得既有 CA + 由权威机用既有 CA 签发本节点
+#             kubelet 证书后分发；**worker 不落 ca.key**；
+# preissued = 运维人工预分发 kubelet 证书/私钥（不要求权威机签发；不回退）
 add_node_cert_mode: sign
 add_node_config_dir: "{{ k8s_config_dir | default('/etc/kubernetes') }}"
 add_node_pki_dir: "{{ add_node_root_prefix }}{{ add_node_config_dir }}/pki"
 add_node_ca_cert: "{{ add_node_pki_dir }}/ca.crt"
+# 兼容保留：**worker 绝不落 ca.key**；sign 模式下不再读取本机 CA 私钥
 add_node_ca_key: "{{ add_node_pki_dir }}/ca.key"
+
+# --- PKI 权威机（D14；sign 模式）---------------------------------------------
+# 取得既有 CA + 签发本节点 kubelet 证书的机器；**只读 CA + 用既有 CA 私钥签发，不修改 CA**。
+# 默认 [k8s_master] 首台；可覆盖为实际持有 CA 私钥的 master（delegate_to 连接从控制端发起，控制端也需 sudo）。
+add_node_pki_authority: "{{ groups['k8s_master'] | default([]) | first | default('') }}"
+# 权威机上的集群 PKI 目录（pki role 单一来源，T024）
+add_node_authority_pki_dir: "{{ k8s_config_dir | default('/etc/kubernetes') }}/pki"
+add_node_authority_ca_cert: "{{ add_node_authority_pki_dir }}/ca.crt"
+add_node_authority_ca_key: "{{ add_node_authority_pki_dir }}/ca.key"
+# 权威机签发暂存目录（用后清理，不污染集群 PKI；绝不落 worker）
+add_node_authority_staging_dir: "{{ add_node_authority_pki_dir }}/add-node-staging/{{ add_node_node_name }}"
 add_node_kubelet_cert: "{{ add_node_pki_dir }}/kubelet/{{ add_node_node_name }}.crt"
 add_node_kubelet_key: "{{ add_node_pki_dir }}/kubelet/{{ add_node_node_name }}.key"
 add_node_kubelet_common_name: "system:node:{{ add_node_node_name }}"

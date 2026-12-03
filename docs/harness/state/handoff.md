@@ -9,6 +9,60 @@
 
 ---
 
+## [2026-12-03] Evaluator（独立）· **T034 r1 = PASS → 项目 DONE（34/34）**
+
+- 报告 `docs/harness/state/reports/T034-r1.md`；硬指标 hard 1–15 + C1–C14 全 PASS；6 项 5 分。**不改代码**。
+- 独立复现 13 项 rc=0：lint/skeleton 27/0/static 109/0/syntax/varsdoc 924；t034 88/0；add-node 282/0/2。
+- 独立沙箱复核：新节点无 CA 单命令自举；authority 默认/可覆盖；**worker 无 `ca.key`**；CA 证书+私钥 sha256 反证不变；
+  二跑 `changed=0`；权威机缺 CA→rc≠0 任何落盘前+节点无新证书+不重建；`--check` 零写；preissued 不回退；A14 不变；无私钥/admin 落 worker。
+- 牙齿 4 类独立判红恢复（删自举/注入 copy `ca.key`/权威机缺 CA/节点 CA 篡改）。
+- 非阻塞 N1–N4；受限：不跑全量 deploy、真实跨主机 SSH+delegate-become+控制端 sudo 未真机复验、A14 深度不在范围；
+  任务约定“干净工作区+HEAD=T034 提交”与实际“T034 未 commit+untracked”不符留痕。角色隔离未降级。
+- **state `DONE 34/34`；roadmap T034 done；`contract_status=accepted`；`next_action=none`。**
+
+---
+
+## [2026-12-03] Generator · **T034 ready_for_eval（加节点凭据自举 C24/A27/D14）**
+
+- **修复用户实测 bug**：新节点无 `/etc/kubernetes/pki/ca.crt` 时 `playbooks/add-node.yml -l <new>` 在 `add-node:validate` fail-fast（`缺少集群 CA 证书`）→ 现在**单命令自举**。
+- **做了什么**：
+  - `roles/add-node/tasks/main.yml`：顺序改为 **`add-node:bootstrap` → `add-node:validate` → `add-node:cert` → containerd → kubelet → verify**。
+  - **新增 `roles/add-node/tasks/bootstrap.yml`**：在 `add-node:validate` **之前**，从 **PKI 权威机**（`add_node_pki_authority`，默认 `groups['k8s_master'][0]`，变量可覆盖）
+    `delegate_to` **只读**（`stat`/`slurp`/`sha256sum`，`check_mode:false`）取得既有 `ca.crt`；
+    **权威机 CA 证书或私钥缺失 → 在任何落盘/签发之前 fail fast**（不落新证书、**不重建 CA**）；
+    节点无 CA → 安装权威机 CA（0644，`not ansible_check_mode`）；节点已有 CA → **sha256 必须与权威机一致**，否则显式失败；**worker 不落 `ca.key`**；
+    `add_node_cert_mode=preissued` **全部跳过**（不要求权威机签发，不回退）。
+  - **`roles/add-node/tasks/cert.yml`**：`sign`（默认）重新定义为「**权威机签发后分发**」——复用 `pki` `tasks_from: cert`
+    **`apply: delegate_to=<authority>`**，`pki_ca_rebuilt={kubernetes:false}`，`pki_force_regen` 仅在自愈时 true，**不重写 PKI**；
+    在权威机暂存目录签发后分发 kubelet **cert 0644 + key 0600** 到目标 + `ca.crt` 0644；`CN=system:node:<node>`、`O=system:nodes`、
+    eku=`serverAuth,clientAuth`、SAN=节点名+IP+localhost+127.0.0.1+`add_node_kubelet_extra_sans`；**不复制 CA 私钥到 worker**；
+    签发前后 sha256 反证**权威机 CA 证书/私钥 + 节点 CA 不变**；清理权威机暂存 + 节点构建目录；
+    **内容级幂等/状态逻辑不变**（`add_node_cert_state_file`、链/CN/O/`-checkend`、`add_node_already_joined`/`add_node_cert_reissue`、
+    篡改自愈、**节点 CA 与权威机/记录不一致显式失败**、第二次 `changed=0`）；**所有写任务 `not ansible_check_mode`**（`--check` 零写入，只读判定仍执行）。
+  - `roles/add-node/tasks/validate.yml`：CA 检查放宽为「节点已有 CA **或** sign 模式 bootstrap 已/将安装」；**移除对 worker 本机 `ca.key` 的要求**
+    （sign 模式 CA 私钥由权威机持有）；**`add_node_ca_key` 仅兼容保留、不再读取/要求**。
+  - `roles/add-node/defaults/main.yml`：新增 `add_node_pki_authority` / `add_node_authority_pki_dir` / `add_node_authority_ca_cert` /
+    `add_node_authority_ca_key` / `add_node_authority_staging_dir`；`add_node_cert_mode=sign` 默认语义更新。**未改 `roles/pki`**。
+  - `playbooks/add-node.yml`：顺序/用法注释更新（C24/A27/D14）。
+- **测试（TDD 先红后绿）**：新增 `tests/add-node/test_t034_cert_bootstrap.sh` + `tests/add-node/sandbox_t034.yml`；
+  红 `PASS=48 FAIL=40` → 绿 **`PASS=88 FAIL=0`**；
+  **牙齿**：①删自举→红→恢复绿；②注入 copy `ca.key`→worker→红→恢复绿无 `ca.key`；③权威机缺 CA→红+不落新证书+不重建→恢复绿；节点 CA 篡改→显式失败。
+  改 `tests/add-node/test_add_node_flow.sh`（T034 语义：新节点无 CA 自举；权威机缺 key 判红；不再 seed worker `ca.key`；不再要求 worker `ca.key`；B6.5 传权威机；静态接线更新）→ **`PASS=282 FAIL=0 SKIP=2 rc=0`**。
+  改 `tests/e2e/full_flow.sh`：accepted-roles 例外加 `add-node`（T034）。
+- **回归门禁**：`make lint` rc=0；`tests/skeleton` 27/0；`tests/e2e/full_flow.sh --static-only` **PASS=109 FAIL=0**；
+  `make syntax INVENTORY=inventory/hosts.ini` rc=0；`python3 scripts/gen_vars_doc.py --check` rc=0（924 变量，`docs/variables.md` 已重生成）。
+- **文档**：`docs/usage.md` 加节点流程更新（**去掉“需人工预分发 CA/key”**；自举语义 + preissued 不回退 + 权威机覆盖 + worker 不落 ca.key）；
+  `roles/add-node/README.md` 更新；`docs/variables.md` 重生成。
+- **契约**：`docs/harness/state/contracts/T034.md`（自测证据 §9 + 受限 + 真机最小复验）。
+- **角色隔离**：Generator 不自判 PASS；`contract_status: ready_for_eval`；**roadmap T034 保持 todo**；交 Evaluator `eval T034`。
+  **角色隔离降级说明**：本任务由独立 `harness-generator` 子代理执行；若 harness 主会话代为留痕/评估则属降级（见契约）。
+- **受限**：**不跑全量 deploy**；沙箱同宿主多前缀 + local 连接；**真实跨主机 SSH + become 控制端 sudo** 列真机复验；
+  A14 深度（kube-proxy/CNI/系统 Pod Running）不扩展；权威机签发依赖既有 CA（T024）；**控制端 `delegate_to` 任务同样需 sudo**；不提交私钥。
+- **遗留/风险**：真机 4 节点环境未在本任务重新 `make deploy`；权威机 CA 私钥保护/轮换仍由 pki 既有语义 + 运维负责（本任务只消费、签发、反证不变）。
+- **下一步**：Evaluator `eval T034`（独立复现 + 牙齿 + 真机最小复验）。
+
+---
+
 ## [2026-12-03] Planner · **v1.26 增量计划：T034 加节点凭据自举（修复新节点无 CA 报错）**
 
 - **用户实测**：`ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l k8s-node-02` 在
