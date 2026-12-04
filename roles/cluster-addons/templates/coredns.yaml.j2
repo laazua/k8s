@@ -43,10 +43,8 @@ spec:
       dnsPolicy: Default
       nodeSelector:
         kubernetes.io/os: linux
-      tolerations:
-        - key: node-role.kubernetes.io/control-plane
-          operator: Exists
-          effect: NoSchedule
+      # CoreDNS 为 kube-system 系统 addon，但工作负载只落 node；
+      # 不容忍 control-plane（master 上 sandbox/镜像不一定可用，且业务不在 master 运行）。
       containers:
         - name: coredns
           image: "{{ cluster_addons_coredns_image_registry }}/{{ cluster_addons_coredns_image_repository }}:{{ cluster_addons_coredns_version }}"
@@ -65,13 +63,13 @@ spec:
           livenessProbe:
             httpGet:
               path: /health
-              port: {{ cluster_addons_coredns_metrics_port }}
+              port: {{ cluster_addons_coredns_health_port }}
             initialDelaySeconds: 10
             timeoutSeconds: 5
           readinessProbe:
             httpGet:
               path: /ready
-              port: {{ cluster_addons_coredns_metrics_port }}
+              port: {{ cluster_addons_coredns_ready_port }}
           volumeMounts:
             - name: config-volume
               mountPath: /etc/coredns

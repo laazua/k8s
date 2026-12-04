@@ -59,6 +59,15 @@ cilium_identity_allocation_mode: crd
 cilium_kube_proxy_replacement: false
 cilium_kube_proxy_enabled: true
 
+# --- 可选完整 apply（T037；默认 render-only，不破坏既有契约）---------------
+# 默认 `cilium_apply=false`：role 只渲染 `cilium_manifest_path`，**不**声称已 applied；
+# 由操作者显式 `kubectl apply -f {{ cilium_manifest_path }}`。
+# 置 `cilium_apply=true`：render+verify 后由本 role 显式执行 `kubectl apply`（幂等；run_once；
+# 不伪称 render 即 applied）。kubectl + kubeconfig 变量化；不泄露/不提交 kubeconfig。
+cilium_apply: false
+cilium_kubectl: kubectl
+cilium_kubeconfig_path: "{{ cilium_config_dir }}/admin.conf"
+
 # --- 派生值（模板使用；不要在 tasks 里重复计算）-----------------------------
 cilium_routing_mode: "{{ 'tunnel' if cilium_mode in ['vxlan', 'geneve'] else 'native' }}"
 cilium_tunnel_protocol: "{{ cilium_mode if cilium_mode in ['vxlan', 'geneve'] else '' }}"

@@ -1,0 +1,38 @@
+---
+# =============================================================================
+# cilium:apply — 可选完整 apply（T037；由 cilium_apply=true 门控）
+#   render+verify 之后显式 `kubectl apply -f {{ cilium_manifest_path }}`。
+#   **不伪称**：role 默认（cilium_apply=false）只渲染，**不**自动 apply；
+#   只有真的执行 kubectl apply 才算 applied。
+#   幂等：kubectl apply 输出 created/configured/unchanged；仅 created/configured → changed。
+#   run_once：一次 apply；kubectl + kubeconfig 变量化；**不**提交/打印 kubeconfig。
+#   不改 kubelet/kube-proxy/网络口径；不 `kubectl replace --force`；不删除集群。
+# =============================================================================
+
+- name: "cilium:apply | 校验渲染清单非空"
+  ansible.builtin.stat:
+    path: "{{ cilium_manifest_path }}"
+  register: cilium_apply_manifest_stat
+  tags: ["cilium", "cilium:apply"]
+
+- name: "cilium:apply | fail fast 清单缺失/为空"
+  ansible.builtin.assert:
+    that:
+      - cilium_apply_manifest_stat.stat.exists
+      - cilium_apply_manifest_stat.stat.size | int > 0
+    fail_msg: >-
+      Cilium 清单缺失或为空：{{ cilium_manifest_path }}；
+      apply 前必须 render 非空。fail fast，不执行 kubectl apply。
+    quiet: true
+  tags: ["cilium", "cilium:apply"]
+
+- name: "cilium:apply | kubectl apply -f {{ cilium_manifest_path }}（幂等）"
+  ansible.builtin.command:
+    cmd: "{{ cilium_kubectl }} apply -f {{ cilium_manifest_path }}"
+  environment:
+    KUBECONFIG: "{{ cilium_kubeconfig_path }}"
+  register: cilium_apply_result
+  changed_when: cilium_apply_result.stdout is regex('(created|configured)')
+  failed_when: cilium_apply_result.rc != 0
+  run_once: true
+  tags: ["cilium", "cilium:apply"]

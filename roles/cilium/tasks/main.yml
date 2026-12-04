@@ -22,3 +22,8 @@
 - name: "cilium:verify | 产物自检"
   ansible.builtin.import_tasks: verify.yml
   tags: ["cilium", "cilium:verify"]
+
+- name: "cilium:apply | kubectl apply 渲染清单（可选；cilium_apply=true 门控）"
+  ansible.builtin.import_tasks: apply.yml
+  when: cilium_apply | bool
+  tags: ["cilium", "cilium:apply"]

@@ -1,7 +1,7 @@
 # 由 roles/cluster-addons 渲染；禁止手工编辑
 .:{{ cluster_addons_coredns_listen_port }} {
     errors
-    health {
+    health :{{ cluster_addons_coredns_health_port }} {
         lameduck 5s
     }
 {% if cluster_addons_coredns_ready_port | string | length > 0 %}

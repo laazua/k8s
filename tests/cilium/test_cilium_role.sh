@@ -173,7 +173,7 @@ check "A3 ConfigMap service CIDR 变量" grep -q 'k8s-service-cidr: "{{ cilium_s
 check "A3 ConfigMap API endpoint host 变量" grep -q 'k8s-service-host: "{{ cilium_k8s_api_host }}"' "$T"
 check "A3 ConfigMap API endpoint port 变量" grep -q 'k8s-service-port: "{{ cilium_k8s_api_port }}"' "$T"
 check "A3 镜像 registry/repository/version 变量" \
-  grep -q '{{ cilium_image_registry }}/{{ cilium_image_repository }}:{{ cilium_version }}' "$T"
+  grep -q '{{ cilium_image_registry }}/{{ cilium_image_repository }}:v{{ cilium_version }}' "$T"
 check "A3 tolerations 变量" grep -q 'cilium_tolerations' "$T"
 check "A3 resources 变量" grep -q 'cilium_agent_resources' "$T"
 check "A3 operator resources 变量" grep -q 'cilium_operator_resources' "$T"
@@ -362,7 +362,7 @@ if [[ -f "$MAN" ]]; then
     test "$(python3 "$Q" "$MAN" get-config k8s-service-port)" = "16443"
   check "B1 DaemonSet 镜像=registry+repository+version" \
     test "$(python3 "$Q" "$MAN" get DaemonSet cilium \
-      spec.template.spec.containers[0].image)" = "registry.example.local/cilium/cilium:1.16.3"
+      spec.template.spec.containers[0].image)" = "registry.example.local/cilium/cilium:v1.16.3"
   check "B1 DaemonSet hostNetwork=true" \
     test "$(python3 "$Q" "$MAN" get DaemonSet cilium \
       spec.template.spec.hostNetwork)" = "true"
@@ -374,7 +374,7 @@ if [[ -f "$MAN" ]]; then
       spec.template.spec.containers[0].resources.requests.cpu)" = "100m"
   check "B1 operator 镜像使用同一 registry/版本" \
     test "$(python3 "$Q" "$MAN" get Deployment cilium-operator \
-      spec.template.spec.containers[0].image)" = "registry.example.local/cilium/operator-generic:1.16.3"
+      spec.template.spec.containers[0].image)" = "registry.example.local/cilium/operator-generic:v1.16.3"
   check "B1 DaemonSet 从 configmap 目录读配置" \
     bash -c "python3 '$Q' '$MAN' get DaemonSet cilium spec.template.spec.containers[0].args | grep -q 'config-dir'"
   check_not "B1 未泄漏默认 Pod CIDR 10.244.0.0/16" grep -q '10\.244\.0\.0/16' "$MAN"
@@ -410,7 +410,7 @@ check "B1b geneve → kube-proxy-replacement=true（变量生效）" \
   test "$(python3 "$Q" "$MAN2" get-config kube-proxy-replacement 2>/dev/null)" = "true"
 check "B1b geneve → 镜像 registry=mirror.local" \
   test "$(python3 "$Q" "$MAN2" get DaemonSet cilium \
-    spec.template.spec.containers[0].image 2>/dev/null)" = "mirror.local/cilium/cilium:1.16.3"
+    spec.template.spec.containers[0].image 2>/dev/null)" = "mirror.local/cilium/cilium:v1.16.3"
 rm -rf "$SB2"
 
 SB3="$(mktemp -d /tmp/opencode/t010nat.XXXXXX)"

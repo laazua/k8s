@@ -101,6 +101,9 @@
 | `cilium_identity_allocation_mode` | `crd` | - |
 | `cilium_kube_proxy_replacement` | `false` | 默认保留 kube-proxy（项目默认决策 D2）。 |
 | `cilium_kube_proxy_enabled` | `true` | - |
+| `cilium_apply` | `false` | 默认 `cilium_apply=false`：role 只渲染 `cilium_manifest_path`，**不**声称已 applied； 由操作者显式 `kubectl apply -f {{ cilium_manifest_path }}`。 置 `cilium_apply=true`：render+verify 后由本 role 显式执行 `kubectl apply`（幂等；run_once； 不伪称 render 即 applied）。kubectl + kubeconfig 变量化；不泄露/不提交 kubeconfig。 |
+| `cilium_kubectl` | `kubectl` | - |
+| `cilium_kubeconfig_path` | `"{{ cilium_config_dir }}/admin.conf"` | - |
 | `cilium_routing_mode` | `"{{ 'tunnel' if cilium_mode in ['vxlan', 'geneve'] else 'native' }}"` | - |
 | `cilium_tunnel_protocol` | `"{{ cilium_mode if cilium_mode in ['vxlan', 'geneve'] else '' }}"` | - |
 | `cilium_agent_config_dir` | `/tmp/cilium/config-map` | - |
@@ -167,8 +170,9 @@
 | `cluster_addons_coredns_replicas` | `2` | - |
 | `cluster_addons_coredns_service_name` | `kube-dns` | - |
 | `cluster_addons_coredns_container_port` | `53` | - |
-| `cluster_addons_coredns_metrics_port` | `9153` | - |
-| `cluster_addons_coredns_ready_port` | `""` | ready 插件监听地址：留空 → CoreDNS 默认 :8181；测试可指向高位端口 |
+| `cluster_addons_coredns_metrics_port` | `9253` | - |
+| `cluster_addons_coredns_ready_port` | `9153` | ready 插件监听地址：留空 → CoreDNS 默认 :8181；测试可指向高位端口 |
+| `cluster_addons_coredns_health_port` | `8080` | CoreDNS `health` 插件实际监听端口（默认 :8080；liveness /health 指向此端口）。 CoreDNS 1.11.3 每端口仅一个 handler，`health` 与 `ready` 不能共用 `cluster_addons_coredns_ready_port`。 |
 | `cluster_addons_cluster_domain` | `cluster.local` | - |
 | `cluster_addons_coredns_listen_port` | `53` | - |
 | `cluster_addons_coredns_upstream` | `/etc/resolv.conf` | - |
@@ -949,4 +953,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **924** 个默认变量。
+共 **928** 个默认变量。
