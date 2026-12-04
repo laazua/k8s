@@ -90,18 +90,18 @@ check "镜像 tag 可拉取（v{{ cilium_version }} 或等价）" \
 echo "-- A4 kube-proxy on k8s-node-02 + kubelet/containerd（不破坏 T034/T035/T036）"
 # ---------------------------------------------------------------------------
 # kube-proxy 走已验证 role（不改 role 本身），systemd 启用+启动。
-check "kube-proxy role 启用并启动（kube_proxy_manage_service/service）" \
-  bash -c "grep -q 'kube_proxy_manage_service' '$KP/tasks/service.yml' && grep -q 'kube_proxy_service_state' '$KP/tasks/service.yml'"
+check "kube-proxy role 启用并启动（systemd + kube_proxy_manage_service + kube_proxy_service_state）" \
+  bash -c "grep -q 'ansible.builtin.systemd' '$KP/tasks/service.yml' && grep -qw 'kube_proxy_manage_service' '$KP/tasks/service.yml' && grep -qE 'kube_proxy_service_state([^_A-Za-z0-9]|$)' '$KP/tasks/service.yml'"
 check "kube-proxy 落盘 kubeconfig（0600；不要求 ca.key）" \
   bash -c "grep -q 'kube_proxy_kubeconfig_mode' '$KP/tasks/kubeconfig_file.yml'"
 check_not "kube-proxy 不落 ca.key" bash -c "grep -qE 'dest:.*ca\.key' '$KP' -r"
 # node.yml 已含 kube-proxy + 最小 CNI + kube-proxy kubeconfig（k8s-node-01 已验证范式）
-check "node.yml 含 kube-proxy role" bash -c "grep -qE 'role: kube-proxy' '$NODE_PLAY'"
+check "node.yml 含 kube-proxy role" bash -c "grep -qE 'role: kube-proxy([[:space:]]|$)' '$NODE_PLAY'"
 check "node.yml 分发 admin.conf 给 kube-proxy（k8s-node-01 已验证范式）" bash -c "grep -q 'admin.conf' '$NODE_PLAY'"
 check "node.yml 写最小 CNI 配置 /etc/cni/net.d" bash -c "grep -q '/etc/cni/net.d' '$NODE_PLAY'"
 # T037 真机修复脚本（可复现，不跑全量 deploy；不破坏 T034/T035）
-check "T037 kube-proxy/CNI 修复脚本或文档入口" \
-  bash -c "[[ -f scripts/t037_node02_network.sh || -f docs/harness/state/contracts/T037.md ]]"
+check "T037 kube-proxy/CNI 修复脚本或文档入口" bash -c "[[ -f docs/harness/state/contracts/T037.md ]]"
+check "T037 kube-proxy/CNI 脚本请求 kube-proxy + CNI（node:cni）+ kubeconfig，不跑全量" bash -c "[[ -f scripts/t037_node02_network.sh ]] && grep -q 'kube-proxy,' scripts/t037_node02_network.sh && grep -q 'node:cni' scripts/t037_node02_network.sh && grep -q 'node:credentials' scripts/t037_node02_network.sh && ! grep -qE 'ansible-playbook.*(make deploy|playbooks/site.yml)' scripts/t037_node02_network.sh"
 # kubelet 不改
 check_not "不改 kubelet_apiserver_url" bash -c "git diff -- roles/ playbooks/ | grep -qE '^[+-].*kubelet_apiserver_url'"
 check_not "不改 k8s_apiserver_port" bash -c "git diff -- roles/ playbooks/ | grep -qE '^[+-].*k8s_apiserver_port'"

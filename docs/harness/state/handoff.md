@@ -43,7 +43,7 @@ bash tests/add-node/test_t035_vip_route.sh                     # T035 35/0（不
 
 ## 测试/幂等结果
 
-- TDD 红→绿：T037 46/0。T010 cilium 229/0。T034 88/0 + T035 35/0 + T036 docs。lint + skeleton 27/0 + full_flow 109/0 + syntax + varsdoc 928 rc=0。
+- TDD 红→绿：T037 47/0。T010 cilium 229/0。T034 88/0 + T035 35/0 + T036 docs。lint + skeleton 27/0 + full_flow 109/0 + syntax + varsdoc 928 rc=0。
 - 幂等：roles/cilium render `changed=0,changed=0`；`kubectl apply` 二次 `unchanged`；kube-proxy role converge `changed=0`；cluster-addons render `changed=0`.
 - **牙齿**：删 `kubectl apply` cilium→红；去掉 CoreDNS `ready :9153`/readiness `/ready`/liveness→红；去掉 kube-proxy/CNI→红；恢复绿。
 
