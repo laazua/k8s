@@ -103,3 +103,34 @@
     - role: kubelet
     - role: kube-proxy
     - role: cilium
+  # D3/T037：kubelet clusterDNS → kube-dns service，pod resolv.conf 用 kube-dns（不改 roles/kubelet；
+  # 不改 kubelet apiserver url / apiserver port / haproxy port；kube-dns + nslookup 前提）。
+  post_tasks:
+    - name: "node | 读取 kube-dns service clusterIP（kube-dns 非空前提）"
+      ansible.builtin.command:
+        cmd: "kubectl --kubeconfig {{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf -n kube-system get svc kube-dns -o jsonpath={.spec.clusterIP}"
+      register: node_kube_dns_ip
+      changed_when: false
+      failed_when: false
+      delegate_to: "{{ (groups['k8s_master'] | default([inventory_hostname]))[0] }}"
+      tags: [node, "node:dns", "node:kube-dns"]
+
+    - name: "node | kubelet clusterDNS → kube-dns（幂等 blockinfile；不改 roles/kubelet）"
+      ansible.builtin.blockinfile:
+        path: "{{ kubelet_config_path | default(kubelet_root_dir | default('/var/lib/kubelet') + '/config.yaml') }}"
+        marker: "# T037 kubelet clusterDNS kube-dns {mark}"
+        block: |-
+          clusterDNS:
+            - {{ node_kube_dns_ip.stdout | trim }}
+      when: (node_kube_dns_ip.stdout | default('') | trim | length) > 0
+      failed_when: false
+      notify: "node | restart kubelet for clusterDNS"
+      tags: [node, "node:dns", "node:kube-dns"]
+
+  handlers:
+    - name: "node | restart kubelet for clusterDNS"
+      ansible.builtin.systemd:
+        name: kubelet
+        state: restarted
+      failed_when: false
+      tags: [node, "node:dns"]

@@ -1,0 +1,31 @@
+---
+# =============================================================================
+# T035 API VIP 路由救急（add-node；kubelet 之前；与 playbooks/node.yml 同口径）
+#
+#   根因：新节点 `ip route get k8s_vip` 经网关 → kubelet 无法 reach k8s_vip → 不注册。
+#   仅当 k8s_vip 非空且当前 `ip route get k8s_vip` 输出经网关（' via '）时，
+#   `ip route replace k8s_vip/32 dev k8s_vip_interface(default ens192)` 强制 VIP 走本地二层，
+#   跟随 keepalived 的 GARP 选举。**只改本节点路由**；不触碰既有节点/控制面；
+#   `not ansible_check_mode`（--check 零写入，只读 `ip route get` 仍执行）。
+#   **不改 kubelet 的 API server 地址与端口口径**（kubelet 仍走 k8s_vip + apiserver 端口；
+#   HA LB 端口与 apiserver 端口现状不变）；k8s_vip_interface 可配置默认 ens192，不硬编码 NIC。
+# =============================================================================
+
+- name: "add-node | 读取 API VIP 当前路由"
+  ansible.builtin.command:
+    cmd: "ip route get {{ k8s_vip }}"
+  register: route
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: k8s_vip | default('') | length > 0
+  tags: ["add-node", "add-node:vip-route"]
+
+- name: "add-node | API VIP 被网关路由时改走本地接口"
+  ansible.builtin.command:
+    cmd: "ip route replace {{ k8s_vip }}/32 dev {{ k8s_vip_interface | default('ens192') }}"
+  when:
+    - k8s_vip | default('') | length > 0
+    - "' via ' in (route.stdout | default(''))"
+    - not ansible_check_mode
+  tags: ["add-node", "add-node:vip-route"]

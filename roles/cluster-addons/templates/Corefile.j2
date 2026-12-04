@@ -16,6 +16,11 @@
 {% if cluster_addons_coredns_kubernetes_endpoint | length > 0 %}
         endpoint {{ cluster_addons_coredns_kubernetes_endpoint }}
 {% endif %}
+{% if cluster_addons_coredns_kubernetes_endpoint | length > 0 %}
+        # remote endpoint（k8s_vip + apiserver port）时 CoreDNS 不再用 in-cluster CA，
+        # 必须提供 kubeconfig（kubernetes-ca + admin 客户端证书 + server=k8s_vip），否则 TLS unknown authority。
+        kubeconfig /etc/coredns/kubeconfig
+{% endif %}
 {% if cluster_addons_coredns_tls_cert | length > 0 %}
         tls {{ cluster_addons_coredns_tls_cert }} {{ cluster_addons_coredns_tls_key }} {{ cluster_addons_coredns_tls_ca }}
 {% endif %}

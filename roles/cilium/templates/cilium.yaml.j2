@@ -88,6 +88,14 @@ data:
   kube-proxy-replacement: "{{ cilium_kube_proxy_replacement | bool | lower }}"
   agent-health-port: "{{ cilium_agent_health_port }}"
   prometheus-serve-addr: ":{{ cilium_agent_prometheus_port }}"
+  # CNI=Cilium（D4/T037）：Cilium agent 安装 CNI——落盘 cilium-cni 到 host /opt/cni/bin，
+  # 写 05-cilium.conflist 到 host /etc/cni/net.d，并排他移除 10-bridge 抢占；
+  # Cilium agent ready ≠ CNI 已接管，必须真正安装 CNI（不仅 node.yml 10-bridge 冒充 Cilium）。
+  cni.install: "true"
+  cni.exclusive: "true"
+  cni.chaining-mode: "none"
+  cni.bin-path: /host/opt/cni/bin
+  cni.conf-path: /host/etc/cni/net.d
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -174,9 +182,27 @@ spec:
             - name: bpf-maps
               mountPath: /sys/fs/bpf
               mountPropagation: Bidirectional
+            - name: cilium-cgroup
+              mountPath: /run/cilium/cgroupv2
+              mountPropagation: Bidirectional
             - name: cilium-config-path
               mountPath: {{ cilium_agent_config_dir }}
               readOnly: true
+            # CNI=Cilium：cilium-cni 二进制落盘 host /opt/cni/bin；05-cilium.conflist 落盘 host /etc/cni/net.d
+            - name: cilium-cni
+              mountPath: /host/opt/cni/bin
+            - name: etc-cni-netd
+              mountPath: /host/etc/cni/net.d
+            - name: lib-modules
+              mountPath: /lib/modules
+              readOnly: true
+            - name: xtables-lock
+              mountPath: /run/xtables.lock
+            - name: host-proc-sys-net
+              mountPath: /host/proc/sys/net
+              mountPropagation: Bidirectional
+            - name: host-proc-sys-kernel
+              mountPath: /host/proc/sys/kernel
       volumes:
         - name: cilium-run
           hostPath:
@@ -186,9 +212,37 @@ spec:
           hostPath:
             path: /sys/fs/bpf
             type: DirectoryOrCreate
+        - name: cilium-cgroup
+          hostPath:
+            path: /run/cilium/cgroupv2
+            type: DirectoryOrCreate
         - name: cilium-config-path
           configMap:
             name: {{ cilium_config_map_name }}
+        - name: cilium-cni
+          hostPath:
+            path: /opt/cni/bin
+            type: DirectoryOrCreate
+        - name: etc-cni-netd
+          hostPath:
+            path: /etc/cni/net.d
+            type: DirectoryOrCreate
+        - name: lib-modules
+          hostPath:
+            path: /lib/modules
+            type: Directory
+        - name: xtables-lock
+          hostPath:
+            path: /run/xtables.lock
+            type: FileOrCreate
+        - name: host-proc-sys-net
+          hostPath:
+            path: /proc/sys/net
+            type: Directory
+        - name: host-proc-sys-kernel
+          hostPath:
+            path: /proc/sys/kernel
+            type: Directory
 {% if cilium_operator_enabled | bool %}
 ---
 apiVersion: v1

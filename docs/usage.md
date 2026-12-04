@@ -243,6 +243,165 @@ ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l k8s-node-02 \
 > 要求节点已有 `ca.crt` + 由集群 CA 签发的 kubelet cert/key（CN=`system:node:<节点名>`、O=`system:nodes`），
 > **不要求权威机签发**、不读取权威机 CA；**worker 仍不应持有 `ca.key`**。
 
+### 加节点 API VIP 路由救急（T035）
+
+新节点若 `ip route get k8s_vip` 显示**经网关（`via ...`）**，kubelet 无法 `reach k8s_vip` →
+`Unable to register node ... Post .../api/v1/nodes ... i/o timeout`、`kubectl get node <新节点>` `NotFound`、
+`add-node:verify` 一直 retry。`playbooks/add-node.yml` 在 **kubelet 之前**（`add-node:bootstrap→validate→cert` 之后、
+`containerd`/`kubelet` 之前）自动救急，与 `playbooks/node.yml` 同口径：
+
+- **仅当 `k8s_vip` 非空**且当前 `ip route get k8s_vip` 经网关（输出含 ` via `）时，
+  在**本节点**执行 `ip route replace k8s_vip/32 dev k8s_vip_interface`（**只改本节点路由**，
+  不触碰既有节点/控制面；跟随 keepalived 的 GARP 选举，VIP 迁移后仍可用）；
+- `k8s_vip_interface` **可配置，默认 `ens192`**（与节点 VIP 所在网卡一致，**不硬编码 NIC**）；
+- `ip route get k8s_vip` 只读、`failed_when: false`，失败不阻断；已直连（无 `via`）则跳过；
+- **二次执行 `changed=0`**；**`--check` 零写入**（只读 `ip route get` 仍执行，`ip route replace` 带 `not ansible_check_mode`）。
+
+```bash
+# 手动救急（等价于 add-node 自动做的；只改本节点）：
+ip route replace <k8s_vip>/32 dev <k8s_vip_interface>     # 如 ip route replace 10.0.0.100/32 dev ens192
+ip route get <k8s_vip>                                    # 复核：不再经 ' via ' 网关，直连 dev <k8s_vip_interface>
+# 变量覆盖：
+ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l k8s-node-02 -e k8s_vip_interface=ens160
+```
+
+> **端口口径澄清（本任务不改任何端口行为）**：kubelet 的 `kubelet_apiserver_url` 仍为
+> `https://k8s_vip:k8s_apiserver_port`，**不会**切换到 haproxy；**`k8s_apiserver_port`（默认 `6443`）是真实 apiserver 端口**，
+> 与 **`haproxy_port`（默认 `16443`，HA keepalived+haproxy 前端监听 `haproxy_lb_port`=`haproxy_port`，后端转发到
+> `k8s_apiserver_port`）** 是两回事。VIP 路由救急**不改 `kubelet_apiserver_url` / `k8s_apiserver_port` / `haproxy_port` 口径**。
+> 上述 `ip route replace` 只修正**到达 k8s_vip 的网络路由**，不改 kubelet 实际连接的地址/端口。
+
+## 外部主机通过 k8s_vip 使用 kubectl（长期外部主机 + VIP）
+
+> **本章只讲网络连通性前提与 kubeconfig 用法，不改任何集群行为。**
+> **不改 `kubelet_apiserver_url` / `k8s_apiserver_port` / `haproxy_port`；不改 `admin.conf` 生成；不新增自动 `ip route replace` 给外部主机**
+> （外部主机路由必须在外部主机或网络侧手工/由网络设备完成；T035 的自动救急只作用于 k8s 节点自身，见下）。
+
+### 症状与定性
+
+场景：把 k8s master 的 `/etc/kubernetes/admin.conf` 复制到**外部主机** `~/.kube/config`（kubeconfig 用法见下文），
+在外部主机执行 `kubectl get node`，报：
+
+```
+couldn't get current server API group list: Get "https://k8s_vip:k8s_apiserver_port/api?timeout=32s": dial tcp k8s_vip:k8s_apiserver_port: i/o timeout
+```
+
+- **这是 kubectl 连不上 `server`（`k8s_vip` 不可达），不是 kubeconfig 证书/RBAC 问题。**
+  请求已发出（`/api?timeout=32s`），失败在 **TCP 连接阶段**（`dial tcp ... i/o timeout`），**尚未进入 TLS 握手与鉴权**；
+  `certificate-authority-data` / `client-key-data` / RBAC 不是首要排查点。
+- 典型缺失的前提：外部主机到 `k8s_vip` 的路由不存在或经网关不通；`k8s_vip` 不在同二层；跨 VRF；firewall 未放行；
+  VIP 所在网卡/端口未对外部主机暴露。
+
+### server 口径（已核对，不要改）
+
+- `k8s_vip`：keepalived VIP（`/32`，运行在 master `k8s_vip_interface` 上；默认 `k8s_vip=10.0.0.100`）；
+  **VIP 只存在于集群 master 一侧，外部主机不自动可达**。
+- `k8s_vip_interface`：VIP 所在 master 网卡（默认 `ens192`；**不硬编码 NIC**）。
+- `k8s_apiserver_port`：**kube-apiserver 真实端口，默认 `k8s_apiserver_port=6443`**。
+- `haproxy_port`：**HA haproxy 前端端口，默认 `haproxy_port=16443`**；`haproxy_port=16443` 与 `k8s_apiserver_port=6443` 是两回事（与 T035 澄清一致）：
+  - haproxy HA：`k8s_vip:haproxy_port -> k8s-master-0X:k8s_apiserver_port`；
+  - haproxy 只是前置 LB；**`admin.conf server=https://k8s_vip:k8s_apiserver_port`（`k8s_vip:6443`），不是 `haproxy_port`（`k8s_vip:16443`）**。
+- `kubelet_apiserver_url=https://k8s_vip:k8s_apiserver_port`（`k8s_vip:6443`）；**本章不改 kubelet；不改 `kubelet_apiserver_url` / `k8s_apiserver_port` / `haproxy_port`；不改 `admin.conf` 生成**。
+- 已核对事实：`k8s_vip=10.0.0.100`；`k8s_vip_interface=ens192`；`k8s_apiserver_port=6443`；`haproxy_port=16443`。
+
+### TLS 与 kubeconfig（kubectl 默认校验 TLS）
+
+- apiserver 证书 **SAN 含 `k8s_vip` + master IP/hostname**；**kubectl 默认校验 TLS**；**`certificate-authority-data` 来自 `admin.conf`**。
+- **不要 `--insecure-skip-tls-verify`**；不要把 server 改成不在 TLS SAN 里的地址。
+- kubeconfig `cluster=kubernetes`、`user=kubernetes-admin`、context `kubernetes-admin@kubernetes`（**不要假设 cluster 名，先 `kubectl config get-clusters`**；实际以输出为准）。
+- **不泄露 `client-key-data`/`ca.key`/`kubelet.key`**：`admin.conf` 内嵌 `client-key-data`（`kubernetes-admin` 私钥）+ `certificate-authority-data`；
+  **不提交 kubeconfig/`*.key`**；不外传；不要打印/复制私钥内容；外部主机 `~/.kube/config` 权限 `0600`；
+  cluster CA 私钥 `/etc/kubernetes/pki/ca.key` **不**复制到外部主机。kubeconfig `certificate-authority-data` 是 CA 公钥证书，不是私钥，但仍不要外传 kubeconfig。
+
+### 长期外部主机 + VIP 检查清单（网络前提，手工/网络侧）
+
+长期外部主机（非 k8s 节点）想稳定用 `k8s_vip`，逐项确认；**本仓库不对外部主机自动执行 `ip route replace`**：
+
+- [ ] **路由**：外部主机 `ip route get k8s_vip` 直连、**不经 `via` 网关**；缺失时手工 `ip route replace k8s_vip/32 dev k8s_vip_interface`
+  （或等价静态路由/策略路由/网关配置；需 root），**跟随 keepalived VIP 迁移**；注意这与 T035 给 k8s 节点做的“只改本节点路由”不同，
+  外部主机需在自身/网络侧配置。
+- [ ] **同二层/网关/VRF**：外部主机与 master **同二层可达 `k8s_vip`**，或经网关可达且网关回程正确；**不跨 VRF/隔离网络**；
+  keepalived VIP `/32` 在 master `k8s_vip_interface`；`ip route get k8s_vip` 经网关（`via ...`）通常不通 VIP。
+- [ ] **firewall**：放行外部主机 -> `k8s_vip:k8s_apiserver_port`（6443）；如走 haproxy 放行 -> `k8s_vip:haproxy_port`（16443）；
+  master 本地 firewall/SELinux 不挡；VIP 所在网卡放行。
+- [ ] **暴露 VIP+端口**：`k8s_vip` 对外部主机可达；`k8s_apiserver_port`（6443）开放；可选 haproxy `haproxy_port`（16443）开放。
+- [ ] **TLS SAN**：server 地址（`k8s_vip`，或降级时 master 名/IP）在 apiserver 证书 SAN 内；CA `certificate-authority-data` 与 `admin.conf` 一致。
+- [ ] **kubeconfig 不泄露私钥**：见上；`client-key-data`/`ca.key`/`kubelet.key` 不外传/不入库；不提交 kubeconfig/`*.key`。
+
+### k8s 节点 vs 外部主机（T035 不修外部主机）
+
+- **k8s 节点（`[k8s_node]` / add-node）**：T035 `playbooks/add-node.yml` / `playbooks/node.yml` 在 kubelet 之前对**本节点**执行
+  `ip route replace k8s_vip/32 dev k8s_vip_interface`（仅当 `k8s_vip` 非空且 `ip route get k8s_vip` 经网关；**`--check` 零写入；二次 `changed=0`**），
+  让 kubelet 能连 `k8s_vip`；**只改该 k8s 节点路由，不触碰控制面/既有节点；kubelet_apiserver_url/k8s_apiserver_port/haproxy_port 口径不变**。
+- **外部主机（非 k8s 节点）**：上述自动化**不运行、不会自动修复外部主机**；kubelet 口径不变；外部主机必须自行满足上方
+  「长期外部主机 + VIP 检查清单」，或走下方降级。**不新增自动 `ip route replace` 给外部主机**（仅文档给出手工命令）。
+
+### 可复制命令
+
+**A. 在 k8s master 执行**（取 `admin.conf`、核对 server/TLS SAN/cluster 名、复制到外部主机；master 侧 kubectl 用 `/etc/kubernetes/admin.conf`；**不打印私钥**）：
+
+```bash
+# kubeconfig 来源与 server 口径（不泄露私钥；不要 cat 出 client-key-data/ca.key）
+sudo grep -E 'server:' /etc/kubernetes/admin.conf
+# 期望 server=https://k8s_vip:k8s_apiserver_port（如 https://10.0.0.100:6443）；kubelet_apiserver_url 同口径
+kubectl --kubeconfig=/etc/kubernetes/admin.conf config get-clusters        # 不要假设 cluster=kubernetes
+kubectl --kubeconfig=/etc/kubernetes/admin.conf config current-context     # 如 kubernetes-admin@kubernetes
+kubectl --kubeconfig=/etc/kubernetes/admin.conf get node
+
+# TLS SAN（apiserver 证书；只读，不打印私钥）
+sudo openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -text | grep -A1 'Subject Alternative Name'
+# 期望 SAN 含 k8s_vip（如 10.0.0.100）+ master IP/hostname
+
+# 复制到外部主机 ~/.kube/config（在 k8s master 执行；<user>=外部主机用户；<ext-host>=外部主机）
+# 仓库不提交 kubeconfig；admin.conf 含 client-key-data 私钥，安全通道传输、勿外传/勿入库；外部主机目标 0600
+ssh <user>@<ext-host> 'mkdir -p ~/.kube'                          # 外部主机先建目录
+scp /etc/kubernetes/admin.conf <user>@<ext-host>:~/.kube/config   # admin.conf 通常 root 可读：需读权限（常需 root/免密 sudo；此处手工运维命令）
+ssh <user>@<ext-host> 'chmod 600 ~/.kube/config'                  # 外部主机 0600
+```
+
+**B. 在外部主机执行**（连通性 + kubectl；不改 kubelet/`admin.conf`；`kubectl config get-clusters` 等核对可在 k8s master 或外部主机执行）：
+
+```bash
+# 路由检查：直连、不经 ' via ' 网关
+ip route get k8s_vip                                 # 期望直连 k8s_vip（如 10.0.0.100），不经网关
+# 复核不再经 ' via ' 网关：ip route get k8s_vip
+
+# 手工网络前提（只改本外部主机路由；不是本仓库自动化；不新增自动 ip route replace 给外部主机；需 root）：
+# sudo ip route replace k8s_vip/32 dev k8s_vip_interface   # 如 sudo ip route replace 10.0.0.100/32 dev ens192
+# ip route get k8s_vip                                    # 复核不再经 ' via ' 网关
+
+# TCP/TLS 连通性（不要 --insecure-skip-tls-verify；CA 来自 admin.conf certificate-authority-data）
+curl -v https://k8s_vip:k8s_apiserver_port/api         # 默认 https://k8s_vip:6443/api；i/o timeout=网络不可达
+# 可选 haproxy 前端：curl https://k8s_vip:haproxy_port/api   # k8s_vip:16443 -> k8s-master-0X:6443
+
+# kubeconfig 与 kubectl（server=https://k8s_vip:k8s_apiserver_port=k8s_vip:6443）
+kubectl config get-clusters                            # 先取 cluster 名，不要假设 cluster=kubernetes
+kubectl config current-context
+kubectl get node                                       # 目标验证
+kubectl get node -o wide
+```
+
+**C. 降级：`k8s_vip` 不可达 -> 指向单个 master（失去 VIP HA）**（外部主机执行；**仍不 `--insecure-skip-tls-verify`**；
+master 名/IP 须在 apiserver 证书 SAN 内；**不改 `k8s_apiserver_port`/`haproxy_port` 口径**；`kubectl config set-cluster` 只改 server，不改 CA/私钥）：
+
+```bash
+CLUSTER=$(kubectl config get-clusters | grep -v '^NAME' | head -n1)   # 或 kubectl config get-clusters 手工取名；不要假设 cluster=kubernetes
+
+# 直连 kube-apiserver（k8s_apiserver_port=6443；失去 VIP HA；单 master 故障即不可用）
+kubectl config set-cluster "$CLUSTER" --server=https://k8s-master-01:6443
+kubectl get node
+
+# 或走 haproxy 前端端口 haproxy_port=16443（仍失去 VIP HA；须 haproxy 绑定/可达该地址+端口；须在 SAN 内）
+kubectl config set-cluster "$CLUSTER" --server=https://k8s-master-01:16443
+kubectl get node
+
+# 不改 certificate-authority-data / client-key-data；不要 --insecure-skip-tls-verify
+# VIP 恢复后改回：kubectl config set-cluster "$CLUSTER" --server=https://k8s_vip:k8s_apiserver_port
+```
+
+取 `admin.conf`/证书核对/复制到外部主机的命令**在 k8s master 执行**；降级 `kubectl config set-cluster` 在持有 kubeconfig 的外部主机执行。
+**不要**：`--insecure-skip-tls-verify`；提交/外传 `~/.kube/config`、`admin.conf`、`*.key`（含 `client-key-data`/`ca.key`/`kubelet.key`）；把 server 改成不在 TLS SAN 里的地址。
+
 ## 升级
 
 相邻 minor 升级；升级前自动备份 etcd 快照、证书与二进制。

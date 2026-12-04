@@ -20,3 +20,10 @@
 - name: "add-node:cert | 只签发本节点 kubelet 证书（不重建 CA）"
   ansible.builtin.import_tasks: cert.yml
   tags: ["add-node", "add-node:cert"]
+
+# T035 API VIP 路由救急：add-node:bootstrap/validate/cert 之后、containerd/kubelet 之前；
+# 仅当 k8s_vip 非空且 ip route get 经网关时 ip route replace k8s_vip/32 dev k8s_vip_interface；
+# 只改本节点路由；不改 kubelet 的 API server 地址与端口口径；--check 零写入。
+- name: "add-node:vip-route | API VIP 路由救急（kubelet 之前；与 node.yml 对齐）"
+  ansible.builtin.import_tasks: vip-route.yml
+  tags: ["add-node", "add-node:vip-route"]

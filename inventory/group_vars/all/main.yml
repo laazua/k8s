@@ -41,3 +41,9 @@ container_runtime_cgroup_driver: "systemd"
 
 # --- CNI ---
 cilium_version: "1.16.3"
+
+# --- 网络基线（T037 D1 no route）---
+# k8s 场景：关闭 firewalld，避免 Rocky/RHEL firewalld 拦 inbound kubelet:10250 /
+# apiserver:6443 / CoreDNS / kube-dns 等 → `connect: no route to host`（kubectl→kubelet、kubectl logs、pod→apiserver）。
+# 如需保留防火墙请置 false 并自行放行端口（见 roles/base `base_manage_firewall`）。不改内核路由。
+base_manage_firewall: true

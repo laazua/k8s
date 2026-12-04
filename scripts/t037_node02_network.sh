@@ -38,7 +38,7 @@ echo "== T037 目标节点网络最小修复：$NODE（不跑全量 deploy）=="
 
 # kube-proxy（+ kubeconfig）+ 最小 CNI + kube-proxy 前置；不动 kubelet/containerd/ T034/T035。
 "$ANSIBLE_PLAYBOOK" -i "$INVENTORY" playbooks/node.yml -l "$NODE" \
-  --tags kube-proxy,node:credentials,node:cni,node:prereq
+  --tags kube-proxy,node:credentials,node:cni,node:prereq,node:dns
 
 echo "== 只读复核 =="
 if command -v kubectl >/dev/null 2>&1; then

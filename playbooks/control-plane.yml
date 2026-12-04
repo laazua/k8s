@@ -190,7 +190,7 @@
       ansible.builtin.meta: flush_handlers
       tags: [control-plane, "control-plane:handlers"]
   post_tasks:
-    - name: "control-plane | 应用 RBAC 与 CoreDNS 清单（render → apply）"
+    - name: "control-plane | 应用 RBAC 清单（render → apply）"
       ansible.builtin.command:
         argv:
           - kubectl
@@ -198,10 +198,55 @@
           - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
           - apply
           - -f
-          - "{{ item }}"
-      loop:
-        - "{{ k8s_config_dir | default('/etc/kubernetes') }}/addons/manifests/rbac.yaml"
-        - "{{ k8s_config_dir | default('/etc/kubernetes') }}/addons/manifests/coredns.yaml"
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/addons/manifests/rbac.yaml"
       run_once: true
       changed_when: false
       tags: [control-plane, "cluster-addons:apply"]
+
+    # D1/D2/T037 顺序：先 CNI=Cilium + kube-proxy + kube-apiserver reachability，
+    # 再 cluster-addons render + kubectl apply + rollout restart + rollout status + CoreDNS Ready + kube-dns + nslookup。
+    # CoreDNS 不是仅改 Corefile：apply → rollout restart → rollout status。幂等：kubectl apply unchanged；
+    # 重启后 status 等待 ready；ansible 状态 changed=0（kubectl 输出不当 changed 计）。
+    - name: "control-plane | 应用 CoreDNS 清单（cluster-addons render → kubectl apply）"
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+          - apply
+          - -f
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/addons/manifests/coredns.yaml"
+      run_once: true
+      changed_when: false
+      tags: [control-plane, "cluster-addons:apply", "cluster-addons:coredns"]
+
+    - name: "control-plane | CoreDNS rollout restart（应用新 Corefile/清单后重启，非仅改 Corefile）"
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+          - -n
+          - kube-system
+          - rollout
+          - restart
+          - deploy/coredns
+      run_once: true
+      changed_when: false
+      tags: [control-plane, "cluster-addons:apply", "cluster-addons:coredns", "cluster-addons:restart"]
+
+    - name: "control-plane | CoreDNS rollout status（等待 Ready；kube-dns 非空 + nslookup 前提）"
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --kubeconfig
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+          - -n
+          - kube-system
+          - rollout
+          - status
+          - deploy/coredns
+        timeout: 120
+      run_once: true
+      changed_when: false
+      tags: [control-plane, "cluster-addons:apply", "cluster-addons:coredns", "cluster-addons:status"]

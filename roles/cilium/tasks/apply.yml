@@ -26,11 +26,23 @@
     quiet: true
   tags: ["cilium", "cilium:apply"]
 
-- name: "cilium:apply | kubectl apply -f {{ cilium_manifest_path }}（幂等）"
-  ansible.builtin.command:
-    cmd: "{{ cilium_kubectl }} apply -f {{ cilium_manifest_path }}"
+# kubectl 不一定装在 worker 节点；kubectl + kubeconfig 在 k8s_master 运行。
+# 渲染已在当前节点落盘 {{ cilium_manifest_path }}，这里 slurp 读回，
+# `kubectl apply -f -` 经 stdin 应用（等价 `kubectl apply -f {{ cilium_manifest_path }}`；
+# 渲染非空已校验；**不** `kubectl replace --force`；**不**伪称 render=applied；
+# KUBECONFIG 变量化不打印；幂等 created/configured→changed、unchanged 不计；run_once）。
+- name: "cilium:apply | 读回渲染清单 {{ cilium_manifest_path }}"
+  ansible.builtin.slurp:
+    src: "{{ cilium_manifest_path }}"
+  register: cilium_apply_manifest_content
+  tags: ["cilium", "cilium:apply"]
+
+- name: "cilium:apply | kubectl apply -f {{ cilium_manifest_path }}（幂等；stdin -f -；kubectl on k8s_master）"
+  ansible.builtin.shell:
+    cmd: "printf '%s' '{{ cilium_apply_manifest_content.content }}' | base64 -d | {{ cilium_kubectl }} apply -f -"
   environment:
     KUBECONFIG: "{{ cilium_kubeconfig_path }}"
+  delegate_to: "{{ (groups['k8s_master'] | default([inventory_hostname]))[0] }}"
   register: cilium_apply_result
   changed_when: cilium_apply_result.stdout is regex('(created|configured)')
   failed_when: cilium_apply_result.rc != 0

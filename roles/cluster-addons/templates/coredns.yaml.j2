@@ -16,6 +16,29 @@ metadata:
 data:
   Corefile: |
 {{ lookup('template', 'Corefile.j2') | indent(4, true) }}
+  # remote endpoint + kubeconfig 渲染（不手改 Corefile；kubernetes-ca + admin；server=k8s_vip + apiserver port）。
+  kubeconfig: |
+    apiVersion: v1
+    kind: Config
+    clusters:
+      - name: {{ cluster_addons_cluster_name }}
+        cluster:
+          certificate-authority-data: {{ addons_ca_b64 }}
+          server: {{ cluster_addons_server }}
+          # D4/T037：server=k8s_vip 时按 apiserver 证书 CN/SAN `kubernetes` 做 TLS 校验，避免 TLS unknown authority。
+          tls-server-name: kubernetes
+    users:
+      - name: {{ cluster_addons_admin_user }}
+        user:
+          client-certificate-data: {{ addons_admin_cert_b64 }}
+          client-key-data: {{ addons_admin_key_b64 }}
+    contexts:
+      - name: {{ cluster_addons_admin_user }}@{{ cluster_addons_cluster_name }}
+        context:
+          cluster: {{ cluster_addons_cluster_name }}
+          user: {{ cluster_addons_admin_user }}
+    current-context: {{ cluster_addons_admin_user }}@{{ cluster_addons_cluster_name }}
+    preferences: {}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -86,6 +109,8 @@ spec:
             items:
               - key: Corefile
                 path: Corefile
+              - key: kubeconfig
+                path: kubeconfig
 ---
 apiVersion: v1
 kind: Service
