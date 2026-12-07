@@ -1,5 +1,56 @@
 # 交接摘要（Handoff）
 
+## [2026-12-07] Planner · **T040 r2 = PASS → accepted/done（done=39）**
+
+- 报告：`docs/harness/state/reports/T040-r2.md`（PASS）。r1 四项缺陷全部 CLOSE（MAJOR-1 + MINOR-2/3/4）；牙齿两处变异均红、恢复绿。
+- 交付：`db22e7e`（r1 文档+测试）+ `4791d05`（r2 轮换口径修正 + 断言收紧）。门禁：lint/syntax/vars 931/skeleton 27/full_flow 109/t040 49/49/ssh_ca 50。
+- 状态：T040=`done`；`done_tasks=39/40`；active 回到 T037（`changes_requested`，r5=FAIL，待真机收敛后 r6）。
+- 未放行生产：T037（跨节点网络/`kube-dns`/`k8s-node-01`）仍未解决；`inventory/group_vars/all/main.yml` 明文口令已由用户清理、历史未入库。
+
+## [2026-12-07] Planner · **T040 r2 已修复+提交（4791d05）→ 待 eval r2**
+
+- 修复（Generator）：轮换段改为事实口径——`ssh_ca_keygen=true` 会强制覆盖 `ssh_ca_pubkey_file`、内联 `ssh_ca_pubkey` 失效；轮换/多 CA 必须 `ssh_ca_keygen=false` + 多行新旧 CA 公钥并存；先验证新证书能登录再移除旧公钥；keygen 不做信任合并。补 MINOR：sshd_config `Include` 说明、`--ca-key` 随 `ssh_ca_keygen_path` 覆盖提示、反向半套如实说明。
+- 测试：`tests/t040` 收紧（`rot_has` + 禁止旧无条件表述），牙齿红/绿已证实。
+- 门禁：lint/syntax/vars 931/skeleton 27/full_flow 109/t040 49/49（两次）/ssh_ca 50 全绿。
+- 状态：T040=`ready_for_eval`，`next_action="eval T040 (r2)"`。不自判 PASS。
+
+## [2026-12-07] Planner · **明文引导口令已清理（用户操作），历史无泄露；评估报告去敏**
+
+- 核对：`inventory/group_vars/all/main.yml` 已无 `ssh_ansible_root_pass`，与 HEAD 一致（`git diff -- inventory/` 空）；
+  `git log -S'ssh_ansible_root_pass' --all` 为空 → **该值从未进入 git 历史**。
+- 后续 root 引导仍按 `docs/usage.md`：凭据放仓库外（`~/.secrets/*.yml`，0600）+ `-e @<file>` 或 `--ask-pass`。
+- 发现并处理：`reports/T040-r1.md` 曾把该口令原值写进报告（未提交）；已让 Evaluator 去敏为 `<redacted>` 并加注记。
+- CA 密钥对保留：`/opt/codes/k8s/ssh_user_ca`(0600) + `.pub`(0644)，`.gitignore` 覆盖；续签命令见 `docs/usage.md`。
+- 提醒：harness 报告类文件**提交前先扫敏感值**（口令/私钥），避免文档化泄露。
+
+## [2026-12-07] Planner · **T040 r1 = FAIL（MAJOR：CA 轮换文档在 keygen=true 下是空操作）**
+
+- 报告：`docs/harness/state/reports/T040-r1.md`。门禁/测试全绿（`t040` 39/0 两次、`t031/t032/t033/ssh_ca` 回归绿），
+  但文档声明与实现不符：`ssh_ca_keygen=true` 时 `ssh_ca_pubkey_file` 被强制指向 `<path>.pub`，内联 `ssh_ca_pubkey` 被忽略，
+  所以「改 `ssh_ca_pubkey` 再跑 role 即可同时信任新旧 CA」在主流程下**不生效**；role 实际支持多 CA（多行公钥原样落盘），
+  前提是 `ssh_ca_keygen=false`。
+- 结论：T040 = FAIL；`roadmap` T040=`changes_requested`；`state` `contract_status=changes_requested`、`eval_round=1`、
+  `next_action="build T040 (r2: 修轮换段 + 收紧 t040 断言) → eval r2；T037 仍待真机收敛"`。
+- MINOR（可在 r2 一并收）：role 不只写 3 个文件（还会动 `sshd_config` Include、可选 principals）；续签命令写死
+  `./ssh_user_ca` 与 `ssh_ca_keygen_path` 覆盖示例不自洽；`tests/t040` 轮换断言过松（牙齿未判红）。
+
+## [2026-12-07] Planner · **真机 `ssh-ca` 落地：4/4 节点免密登录 + NOPASSWD 提权**
+
+- 命令（密码经临时 extra-vars 文件传入，`0600`，跑完即删；未进命令行/日志/仓库）：
+  `ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml -e @/tmp/opencode/sshca-bootstrap.yml -e ssh_ca_keygen=true`
+  （`ansible_user=root`，引导完成后日常用 `ansible_user=zhangsan`）。
+- 结果：4 台全部 `failed=0 unreachable=0`（master-01/02/03 + node-01）；二次运行 **`changed=0`**（幂等）。
+- CA：控制端新生成 `/opt/codes/k8s/ssh_user_ca`（0600，`.gitignore` 命中）+ `.pub`（0644）；4 台
+  `/etc/ssh/trusted-user-ca-keys.pem` sha256 一致；`sshd_config.d/99-ssh-ca.conf` 含 `TrustedUserCAKeys`。
+- 用户：`zhangsan`（uid 1000）已存在；`/etc/sudoers.d/zhangsan` NOPASSWD 生效（4/4 `sudo -n true` OK）。
+- 证书：`scripts/ssh_user_cert.sh` 用新 CA 重签 `~/.ssh/id_ed25519.pub`（`+30d`，principals=zhangsan）；
+  旧证书（已过期 2026-12-06）备份为 `~/.ssh/id_ed25519-cert.pub.expired-20261206`。
+- 验收：4/4 `ssh -o BatchMode=yes zhangsan@<host>` 成功；`ansible k8s_cluster -m ping` 4/4 `pong`；
+  `ansible -b -m command -a 'id -un'` 返回 root。
+- ⚠️ 安全：`inventory/group_vars/all/main.yml` 当前含明文 `ssh_ansible_root_pass`（**未提交**）。
+  **禁止 `git add -A` / 整目录提交**；建议改用 `ansible-vault` 或放到仓库外 `-e @<file>`。密码强度弱（实验室口令）。
+- 下一步仍是 T037 真机收敛（reset 范围待用户确认），不放行生产。
+
 ## [2026-12-07] Planner · **T038/T039 r1 评估双 PASS → accepted/done（done=38）**
 
 - 报告：`docs/harness/state/reports/T038T039-r1.md`（Evaluator 独立复跑全部门禁 + 自建断言 + 4 类牙齿）。

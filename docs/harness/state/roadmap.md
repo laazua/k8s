@@ -143,6 +143,8 @@
 | T039 | done | ssh-ca 自生成 SSH User CA 密钥对（项目根路径；私钥不入库） | `roles/ssh-ca/`, `.gitignore`, `inventory/group_vars/all/main.yml`, `docs/usage.md`, `docs/variables.md`, `tests/t031/`, `docs/harness/state/contracts/T039.md` | `roles/ssh-ca` 可生成 `ssh-keygen -t ed25519 -N '' -C k8s-user-ca` 密钥对；路径默认项目根路径可变量覆盖；私钥 0600、公钥 0644；**私钥 `.gitignore` 且不提交/不分发到节点**；公钥自动作为本次 `ssh_ca_pubkey_file` 输入；已存在密钥不覆盖（幂等、`changed=0`）；缺 `ssh-keygen` fail fast；不把 ssh-ca 放回 `site.yml`；不改 T034/T035/T036/T037 已定语义；`not self-PASS` [C21/C22/A24/A25/D11/D12] | T038 | 静态断言 + 沙箱生成/幂等/牙齿（删生成/覆盖私钥/入库→红）+ `make lint`/`syntax`/`gen_vars_doc`/`skeleton`/`full_flow --static-only`/`tests/t031` | normal |
 | T038 | done | ssh-ca 不放入 `site.yml`；作为部署前免密登录前置 | `playbooks/site.yml`, `playbooks/ssh-ca.yml`, `roles/ssh-ca/`, `Makefile`, `README.md`, `docs/usage.md`, `docs/variables.md`, `tests/t031/`, `tests/skeleton/`, `tests/e2e/full_flow.sh`, `docs/harness/state/` | `site.yml`(/`make deploy`) **不再 `import_playbook: ssh-ca.yml`**，只 `control-plane→node→taints`；`playbooks/ssh-ca.yml` 保留；**免密登录前置顺序：已有 `ansible_user`+`ansible become` → `ansible-playbook playbooks/ssh-ca.yml` → `playbooks/site.yml`/`make deploy`**；`make deploy` 不再要求 `ssh_ca_pubkey` 等 ssh-ca 变量；`ssh-ca` **不写任何 k8s 集群组件、不破坏 T037**；不改 `roles/ssh-ca` 安全语义（`TrustedUserCAKeys`,`ssh_ca_principals`,`ssh_ca_user`,`NOPASSWD`,`no private key`,`fail fast`,`k8s-node-01` `k8s-node-01` `k8s-node-01`, `not `k8s-node-01` verified`); 二次 `changed=0`; docs/usage/README `site` not ssh-ca; tests static + t031; no `kubectl replace`, no `make deploy` full proof, no `kubectl reset`. [C21/C15/A17/D11/T031] | T031 | `make lint`, `syntax`, `gen_vars_doc`, `skeleton`, `full_flow --static-only`, `tests/t031`, `test_add_node_flow`, T034/T035/T036; not self-PASS | normal |
 
+| T040 | done | 文档补充：ssh-ca 免密登录/提权实操流程 + 证书续签命令 | `docs/usage.md`, `README.md`（如需）, `docs/harness/state/contracts/T040.md` | docs-only：写清「root 引导（密码外部传入）→ `ssh_ca_keygen=true`（默认 `<repo>/ssh_user_ca`）→ `playbooks/ssh-ca.yml` → 二次 `changed=0`」；写清验证证据（`ssh -v` 出现 `ED25519-CERT` / `Server accepts key`、节点无 `authorized_keys`、`sudo -n id` → uid=0、`ansible ping` N/N、`sshd -T | grep trustedusercakeys`）；写入续签命令 `bash scripts/ssh_user_cert.sh --ca-key ./ssh_user_ca --pubkey ~/.ssh/id_ed25519.pub --principals zhangsan --identity zhangsan@k8s-cluster --validity +30d` 及到期症状（`Permission denied (publickey)`）与检查方式（`ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub`）；密码/私钥不入库（vault 或仓库外 `-e @file`）；不改 role 语义、不新增变量、不跑 `make deploy` [C21/A24/T039] | T039 | 静态断言（文档含关键命令与证据串）+ `make lint`/`syntax`/`gen_vars_doc --check`/`skeleton`/`full_flow --static-only` | normal |
+
 ## 依赖与并行
 
 ```
@@ -195,7 +197,8 @@ T001 ─┬─ T002 ─┐
   - `ssh_ca_keygen_bin` 目前只用于探测，生成命令仍写死 `ssh-keygen`；改了该变量不会改变实际执行的二进制（如需支持非 PATH 安装，需让生成任务也用该变量）。
   - 仅缺公钥而私钥存在时，走通用 lookup 报错（rc=2，仍 fail fast，但诊断不如其它分支清晰）。
   - `inventory/group_vars/all/main.yml` 固定 `ssh_ca_user: zhangsan`；换环境需覆盖（root 引导场景语义正确）。
-  - 真机项未验：root→普通用户切换后，用签发证书实际登录节点（属部署前人工步骤）。
+  - 真机项已验（2026-12-07）：对 4 台节点执行 `playbooks/ssh-ca.yml`（`ssh_ca_keygen=true`，root 引导），
+    二次运行 `changed=0`；签发证书后 `ssh zhangsan@<node>` 免密 + `sudo -n` 免密提权均通过，`ansible ping` 4/4。
 
 - **验证环境（v1.2 勘定，影响 T005/T006/T008/T014/T015/T016）**：PID1 = systemd（`is-system-running` = running）、**免密 sudo 可用**；但 docker **registry 不可达**（`docker pull` i/o timeout，无镜像）、`molecule`/`testinfra`/`ansible-lint` 不可安装。
   因此表中「molecule / docker / libvirt」类**测试方式当前不可执行**：这类任务一律改为「**可执行部分真实跑 + 不可执行部分显式受限 + 给出真机复验步骤**」；
