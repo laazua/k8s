@@ -1,3 +1,7 @@
+## [2026-12-07] Evaluator · T047 r1 PASS（accepted）
+- 证据：t047 5/0、lint RC=0。clusterDNS 读取不再 silent skip。
+- 下一步：T048 真机一条命令验收（需用户再次确认清理范围）。
+
 ## [2026-12-07] Generator · T047 clusterDNS/taints 幂健壮性（ready_for_eval）
 - 变更：`playbooks/node.yml` kube-dns 读取 `failed_when: node_kube_dns_ip.rc != 0`（不再 silent skip）；`taints.yml` 已含 kubectl role（T043）。
 - 测试：`tests/t047/test_t047_dns_taints.sh` 5/0；lint/skeleton 27/0/full_flow static PASS。
