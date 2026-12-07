@@ -1,3 +1,7 @@
+## [2026-12-07] Evaluator · T045 r2 PASS（accepted）
+- D1 关闭：`roles/containerd/defaults/main.yml:125-126` 防御式 `proxy_env` 取值；测试新增 2 断言。门禁 t045 23/0、base 39/0、lint/vars 955/skeleton 27/0 通过。
+- 下一步：`build T046`（Cilium 真接管 CNI / 去 bridge 冲突 / T037 收口）。
+
 ## [2026-12-07] Generator · T045 r2 fix（ready_for_eval）
 - 修 D1：`roles/containerd/defaults/main.yml` 改为 `(proxy_env | default({})).get('http_proxy'/'https_proxy', ...)`，`proxy_env` 未定义时安全回退空串。
 - TDD：`tests/t045/test_t045_proxy_selinux.sh` 新增 2 条防御断言（红 21/2 → 绿 23/0）。
