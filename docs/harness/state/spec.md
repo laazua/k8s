@@ -459,3 +459,25 @@
 | SSH 用户证书签发/续签受控流程（v1.24） | C22 / A25 / D12 / T032 |
 | K8s 集群证书有效期与续签（v1.25） | C23 / A26 / D13 / T033 |
 | 加节点凭据自举（新节点无 CA 一条命令，v1.26） | C24 / A27 / D14 / T034 |
+
+## 10. v1.30 生产可用 / 一条命令完整部署（基于 2026-12-07 真机验收）
+
+### 10.1 背景（真实证据）
+- 真机 4 节点（3 master + 1 node）干净后 `make deploy` 多次中断；修复 T041/T042 + 手工补救后达到：4/4 Ready、控制面 active、Cilium Pod 4/4+2/2 Running、CoreDNS Pod Running 但 0/1 Ready。
+- **未达标**：Cilium 未接管 CNI（`CNI Config file: CNI configuration management disabled`，`/etc/cni/net.d/10-bridge.conflist` 仍在）；CoreDNS `no route to host` 访问 `10.0.0.100:6443`；非一条命令。
+
+### 10.2 必须关闭的缺口（验收门）
+- G14: `make deploy INVENTORY=inventory/hosts.ini` 在干净节点上 **RC=0** 完成（含 control-plane + node + taints），无需手工拷贝二进制/手工 apply/手工改路由。
+- G15: 控制面/节点均安装受管 `kubectl`（版本与集群一致）到固定路径；playbook/taints/cluster-addons 统一使用该路径。
+- G16: CNI **只有 Cilium** 生效：cilium conflist 存在、无 active `10-bridge.conflist`；Cilium CNI management enabled；`cilium status` 健康、Cluster health N/N。
+- G17: CoreDNS Ready（N/N）、`kube-dns` endpoints 非空；Pod 内 `nslookup kubernetes.default.svc.cluster.local` 返回 `10.96.0.1`；Pod→`10.0.0.100:6443` 可达。
+- G18: 所有 master+node 对 `k8s_vip` 可达（host 路由）；不依赖手工 `ip route`。
+- G19: containerd 镜像代理（HTTP/HTTPS/NO_PROXY）可配置且默认可填；`NO_PROXY` 覆盖 localhost/127.0.0.1/集群 CIDR/Service CIDR/Pod CIDR/VIP/节点网段。
+- G20: SELinux 场景可配置（支持 policy 参数或明确受支持模式），不因绑定 16443 失败；默认行为文档化。
+- G21: `node.yml` 不再写入与 Cilium 冲突的 bridge CNI（当 CNI=cilium）；clusterDNS 指向 kube-dns 且不被跳过。
+
+### 10.3 约束
+- 不改端口口径：`k8s_vip=10.0.0.100`、`k8s_apiserver_port=6443`、`haproxy_port=16443`、`kubernetes 10.96.0.1:443→6443`。
+- 仍是二进制部署 + containerd + Cilium + keepalived/haproxy；不引入 kubeadm。
+- 破坏性 reset 仅在用户确认范围内执行；不得误伤 `/etc/ssh`、sudoers、CA 私钥。
+- 每个缺口独立任务、TDD、可回滚；不把手工临时补救当作“完成”。

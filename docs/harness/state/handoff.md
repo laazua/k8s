@@ -6,6 +6,13 @@
 - 门禁：lint/syntax/vars/skeleton 27/full_flow 109/t041 20/0/t034 88/0 全绿；`tests/pki/test_pki_role.sh` = 98 PASS / 2 FAIL（A12 “不覆盖仍有效的既有证书”，与本次改动路径无关，待评估确认）。
 - 真机仍是半成品：master-02 etcd 在跑且 data dir 已初始化；master-01/03 PKI/etcd 不完整。重跑 deploy 前必须确认清理范围（破坏性）。
 
+## [2026-12-07] Planner · **v1.30 规划：一条命令生产可用收口（基于真机验收）**
+
+- 真机证据：4/4 Ready、控制面 active、Cilium Pod 4/4+2/2 Running 且 `Cluster health 4/4 reachable`；但 `CNI Config file: CNI configuration management disabled`，4 台仍是 `10-bridge.conflist`；CoreDNS 0/1 Ready，日志 `dial tcp 10.0.0.100:6443: connect: no route to host`。deploy 需手工补救（kubectl 拷贝、cilium apply、VIP 路由、setenforce 0、containerd 代理）。
+- 规划：T043 kubectl 受管安装/路径统一；T044 master+node VIP 路由覆盖；T045 containerd 代理+SELinux policy；T046 Cilium 真接管CNI/去bridge/CoreDNS恢复（收口 T037）；T047 taints/clusterDNS 幂等；T048 干净节点一条命令真机验收。
+- 状态：`planned_tasks=48` `done=39`；next=`build T043`。T041/T042 已提交待评（d8aead2/48bc708）。
+- 仍未放行生产；当前现场有手工临时改动（setenforce 0、手工 kubectl、手工路由、containerd proxy drop-in、bridge 仍在）。
+
 ## [2026-12-07] Planner · **真机 deploy RC=2（T041 blocker）+ etcd 超时根因已确认**
 
 - 现场：`make deploy INVENTORY=inventory/hosts.ini` 在 control-plane 阶段失败（`/tmp/opencode/deploy.log`）。
