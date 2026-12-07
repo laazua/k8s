@@ -77,6 +77,27 @@
         - control_plane_selinux_mode.stdout | default('') == 'Enforcing'
       tags: [control-plane, "control-plane:ha-selinux"]
 
+    # VIP 与 master 不在同一网段时默认会被网关路由；强制走本地二层，跟随 keepalived 的 GARP 选举。
+    # 修复 master-02/03 到 10.0.0.100 经网关不可达 → kubelet/控制面组件连不上 VIP 的问题（T044）。
+    - name: "control-plane | 读取 API VIP 当前路由"
+      ansible.builtin.command:
+        cmd: "ip route get {{ k8s_vip }}"
+      register: control_plane_vip_route
+      changed_when: false
+      failed_when: false
+      check_mode: false
+      when: k8s_vip | default('') | length > 0
+      tags: [control-plane, "control-plane:vip-route"]
+
+    - name: "control-plane | API VIP 被网关路由时改走本地接口"
+      ansible.builtin.command:
+        cmd: "ip route replace {{ k8s_vip }}/32 dev {{ k8s_vip_interface | default('ens192') }}"
+      when:
+        - k8s_vip | default('') | length > 0
+        - "' via ' in (control_plane_vip_route.stdout | default(''))"
+        - not ansible_check_mode
+      tags: [control-plane, "control-plane:vip-route"]
+
     # control-plane-only 时三组件都不得运行；若从 hybrid 切换而来，幂等 stop/disable。
     - name: "control-plane | 停止并禁用残留 kube-proxy（仅 control-plane-only：master 非 Node）"
       ansible.builtin.systemd:

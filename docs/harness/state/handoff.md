@@ -1,3 +1,23 @@
+## [2026-12-07] Generator · T044 VIP 路由覆盖（含 control-plane）（ready_for_eval）
+- 目标：修复 master-02/03 到 `k8s_vip` 经网关不可达（master kubelet/控制面组件连不上 VIP）。
+- TDD：`tests/control-plane/test_t044_vip_route.sh` 红 12 FAIL/4 PASS → 绿 16 PASS/0 FAIL。
+- 实现：`playbooks/control-plane.yml` pre_tasks 增加“读取 API VIP 当前路由/经网关则 `ip route replace .../32 dev k8s_vip_interface(default ens192)`”，`check_mode:false` 只读探测 + `not ansible_check_mode` 写守卫，位于 `roles:` 前。
+- 自测：`make lint` RC=0；`gen_vars_doc --check` 一致；`skeleton` 27/0；`full_flow --static-only` 109/0；回归 `tests/add-node/test_t035_vip_route.sh` 35/0。
+- 幂等/风险：仅 `via` 网关路由时 replace；未真机复跑（留 T048）。未改端口/URL 口径；未动 node.yml/add-node 逻辑。
+- 下一步：`eval T044 (r1)`；通过后 `build T045`。
+
+## [2026-12-07] Evaluator · T042 r1 PASS（accepted）
+- 证据：t042 21/0、回归 t041 20/0、lint/vars 951/skeleton 27/0/full_flow 109/0。修复对称守卫 source exists，保留 exists+size>0 断言与 creates。
+- 下一步：build T044（master+node VIP 路由覆盖）。
+
+## [2026-12-07] Evaluator · T041 r1 PASS（accepted）
+- 证据：t041 20/0×2、t042 回归 21/0、lint/syntax/vars 951/skeleton 27/0/full_flow 109/0；手工牙齿确认守卫移除后 not-found 条件 2→0。N1：pki_role.sh 前次 98/2 FAIL(A12)与 reload 无关，本轮长测未取尾行；N2：未真机 fresh-deploy 复跑（留 T048）。
+- 下一步：eval T042 (r1) → build T044。
+
+## [2026-12-07] Evaluator · T043 r1 PASS（accepted）
+- 证据：t043 28/0×2、lint/syntax/vars 951一致/skeleton 27/0/full_flow 109/0、回归 t041 20/0 t042 21/0；裸 kubectl 扫描无遗漏。非阻塞：N1 kubectl_proxy_* 死参数；N2 测试 check_mode 牙齿偏弱；N3 未真机双跑 changed=0（留 T048）。
+- 下一步：eval T041 (r1) → eval T042 (r1) → build T044。
+
 ## [2026-12-07] Generator · T043 受管 kubectl 安装 + 路径统一（ready_for_eval）
 
 - 目标：干净 master 由项目安装 kubectl（跟随 `k8s_version`，sha256 校验）到固定路径；control-plane/taints/node/cilium 统一走同一变量路径，消除手工拷贝 kubectl 阻塞。

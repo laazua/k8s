@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING      # T043 已实现待评；T041/T042 亦 ready_for_eval
-active_task: T043      # P0：受管 kubectl 安装 + 路径统一
-contract_status: ready_for_eval  # T043 已提交待评；不自判 PASS
+phase: EVALUATING      # T044 已实现待评
+active_task: T044      # master+node VIP 路由覆盖（含 control-plane）
+contract_status: ready_for_eval  # T044 已提交待评；不自判 PASS
 eval_round: 0
-next_action: "eval T043 (r1)；然后 eval T041/T042；再 build T044"
+next_action: "eval T044 (r1)；通过后 build T045"
 
 # 计划摘要（planner 写）
 planned_tasks: 48
-done_tasks: 39         # T001–T036 + T038/T039/T040；T037/T041-T048 待完成
+done_tasks: 42         # T001–T036 + T038-T043；T037/T044-T048 待完成
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031, T032, T033, T034]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
