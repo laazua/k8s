@@ -40,3 +40,38 @@
     group: "{{ containerd_root_group }}"
   notify: "containerd:restart"
   tags: ["containerd", "containerd:config"]
+
+- name: "containerd:config | 创建 systemd drop-in 目录（proxy）"
+  ansible.builtin.file:
+    path: "{{ containerd_unit_dir }}/{{ containerd_unit_name }}.d"
+    state: directory
+    mode: "{{ containerd_config_dir_mode }}"
+    owner: "{{ containerd_root_owner }}"
+    group: "{{ containerd_root_group }}"
+  when: (containerd_http_proxy | default('') | length > 0) or (containerd_https_proxy | default('') | length > 0)
+  tags: ["containerd", "containerd:config"]
+
+- name: "containerd:config | 渲染 proxy drop-in（HTTP_PROXY/HTTPS_PROXY/NO_PROXY）"
+  ansible.builtin.copy:
+    dest: "{{ containerd_unit_dir }}/{{ containerd_unit_name }}.d/http-proxy.conf"
+    mode: "{{ containerd_config_mode }}"
+    owner: "{{ containerd_root_owner }}"
+    group: "{{ containerd_root_group }}"
+    content: |
+      [Service]
+      Environment="HTTP_PROXY={{ containerd_http_proxy }}"
+      Environment="HTTPS_PROXY={{ containerd_https_proxy }}"
+      Environment="NO_PROXY={{ containerd_no_proxy }}"
+  when: (containerd_http_proxy | default('') | length > 0) or (containerd_https_proxy | default('') | length > 0)
+  notify: "containerd:restart"
+  tags: ["containerd", "containerd:config"]
+
+- name: "containerd:config | 移除 proxy drop-in（未配置代理时）"
+  ansible.builtin.file:
+    path: "{{ containerd_unit_dir }}/{{ containerd_unit_name }}.d/http-proxy.conf"
+    state: absent
+  when:
+    - (containerd_http_proxy | default('') | length == 0)
+    - (containerd_https_proxy | default('') | length == 0)
+  notify: "containerd:restart"
+  tags: ["containerd", "containerd:config"]

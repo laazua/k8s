@@ -38,6 +38,7 @@ k8s_artifact_dir: "/opt/k8s/artifacts"
 k8s_bin_dir: "/usr/local/bin"
 k8s_kubectl_binary: "{{ k8s_bin_dir }}/kubectl"
 k8s_config_dir: "/etc/kubernetes"
+# containerd 代理：默认复用 proxy_env.http_proxy（roles/containerd defaults: containerd_http_proxy/containerd_https_proxy/containerd_no_proxy）
 proxy_env: { http_proxy: "http://192.168.165.86:8081", https_proxy: "http://192.168.165.86:8081"}
 
 # --- 容器运行时 ---
@@ -52,5 +53,6 @@ cilium_version: "1.16.3"
 # apiserver:6443 / CoreDNS / kube-dns 等 → `connect: no route to host`（kubectl→kubelet、kubectl logs、pod→apiserver）。
 # 如需保留防火墙请置 false 并自行放行端口（见 roles/base `base_manage_firewall`）。不改内核路由。
 base_manage_firewall: true
-# SELinux：已用 setenforce 0 临时放开；base role 当前不支持 policy 参数，暂不声明式设置
-# base_selinux_state: permissive  # 需 role 支持 policy 后再启用
+# SELinux：RHEL/Rocky Enforcing 下 haproxy 绑定 16443 会被拒绝；permissive + policy=targeted 可声明式生效（T045）
+base_selinux_state: permissive
+base_selinux_policy: targeted

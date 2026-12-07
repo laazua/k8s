@@ -51,8 +51,10 @@ base_timezone: "Asia/Shanghai"
 # --- 安全基线 ---------------------------------------------------------------
 # 是否关闭 firewalld（k8s 场景常用；如需保留防火墙请置 false 并自行放行端口）
 base_manage_firewall: false
-# SELinux 目标状态: "" (不管理) | permissive | enforcing
+# SELinux 目标状态: "" (不管理) | permissive | enforcing | disabled
 base_selinux_state: ""
+# SELinux policy（state 非 disabled 时 ansible.posix.selinux 要求提供 policy）
+base_selinux_policy: targeted
 
 # --- 基础工具依赖（C20/D10，T030）-------------------------------------------
 # 生成证书依赖 openssl；解压制品依赖 tar/unzip。由 base 统一安装+校验，

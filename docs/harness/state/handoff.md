@@ -1,3 +1,11 @@
+## [2026-12-07] Generator · T045 containerd 代理 + SELinux policy 可配置（ready_for_eval）
+- 目标：containerd 镜像拉取走可配代理；base SELinux 支持 policy（修复 Enforcing 绑 16443 失败）。
+- TDD：`tests/t045/test_t045_proxy_selinux.sh` 红 17 FAIL/4 PASS → 绿 21 PASS/0 FAIL。
+- 实现：`roles/containerd/defaults/main.yml` 新增 `containerd_http_proxy/https_proxy/no_proxy`（兼容 `proxy_env`，NO_PROXY 含 localhost/127.0.0.1/ServiceCIDR/PodCIDR/VIP/节点IP）；`roles/containerd/tasks/config.yml` 渲染/删除 `containerd.service.d/http-proxy.conf` 并 notify restart；`roles/base` 新增 `base_selinux_policy` 并传给 `ansible.posix.selinux`；`inventory/group_vars/all/main.yml` 启用 `base_selinux_state: permissive`+`base_selinux_policy: targeted`（按用户 A）并标注 proxy 复用。
+- 自测：t045 21/0；base 39/0；t030 PASS；`make lint` RC=0；`gen_vars_doc --check` 955 一致；`skeleton` 27/0；`full_flow --static-only` PASS。
+- 幂等/风险：drop-in 内容不变不重启；无代理时移除残留 drop-in；未真机复跑（留 T048）。未改端口/VIP/CNI。
+- 下一步：`eval T045 (r1)`；通过后 `build T046`。
+
 ## [2026-12-07] Evaluator · T044 r1 PASS（accepted）
 - 证据：t044 16/0×2、t035 回归 35/0、lint/syntax/vars 951/skeleton 27/0/full_flow 109/0。control-plane pre_tasks 已补 VIP route get/replace（check_mode 安全、via 条件、roles 前）。
 - 下一步：build T045（containerd 代理 + SELinux policy 可配置）。

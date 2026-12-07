@@ -63,7 +63,8 @@
 | `base_ntp_service` | `"{{ 'chronyd' if ansible_os_family == 'RedHat' else 'chrony' }}"` | 服务名随发行版：RedHat 系为 chronyd；Debian/Ubuntu 的 chrony 包为 chrony。 仍可在 group_vars / host_vars / -e 中覆盖（如使用自定义 unit 名）。 |
 | `base_timezone` | `"Asia/Shanghai"` | - |
 | `base_manage_firewall` | `false` | 是否关闭 firewalld（k8s 场景常用；如需保留防火墙请置 false 并自行放行端口） |
-| `base_selinux_state` | `""` | SELinux 目标状态: "" (不管理) \| permissive \| enforcing |
+| `base_selinux_state` | `""` | SELinux 目标状态: "" (不管理) \| permissive \| enforcing \| disabled |
+| `base_selinux_policy` | `targeted` | SELinux policy（state 非 disabled 时 ansible.posix.selinux 要求提供 policy） |
 | `base_dep_packages_map` | `（映射/列表，见 defaults）` | 生成证书依赖 openssl；解压制品依赖 tar/unzip。由 base 统一安装+校验， 包名按 ansible_os_family 映射且可变量覆盖；缺失时 fail fast 可诊断。 |
 | `base_dep_package_openssl` | `（多行，见 defaults）` | - |
 | `base_dep_package_tar` | `（多行，见 defaults）` | - |
@@ -260,6 +261,9 @@
 | `containerd_service_enabled` | `true` | - |
 | `containerd_service_state` | `started` | - |
 | `containerd_service_type` | `notify` | - |
+| `containerd_http_proxy` | `"{{ proxy_url \| default(proxy_env.http_proxy \| default('')) }}"` | HTTP/HTTPS 代理地址（如 http://192.168.165.86:8081）；空则不渲染 proxy drop-in。 兼容现有 proxy_env.http_proxy / proxy_env.https_proxy。 |
+| `containerd_https_proxy` | `"{{ proxy_env.https_proxy \| default(containerd_http_proxy) }}"` | - |
+| `containerd_no_proxy` | `（多行，见 defaults）` | NO_PROXY 必须覆盖本地/集群网段/VIP/节点，避免把集群内流量误走代理。 |
 | `containerd_user` | `root` | - |
 | `containerd_group` | `root` | - |
 | `containerd_restart_sec` | `5` | - |
@@ -977,4 +981,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **951** 个默认变量。
+共 **955** 个默认变量。

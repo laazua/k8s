@@ -79,6 +79,7 @@
 - name: 设置 SELinux 状态（可选，仅 RedHat 系）
   ansible.posix.selinux:
     state: "{{ base_selinux_state }}"
+    policy: "{{ base_selinux_policy }}"
   when:
     - base_selinux_state | length > 0
     - ansible_os_family == 'RedHat'
