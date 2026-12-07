@@ -12,7 +12,7 @@
 
 # --- kubectl / kubeconfig ---------------------------------------------------
 # 必须是绝对路径（validate 会 stat 并断言可执行）。
-taints_kubectl: /usr/local/bin/kubectl
+taints_kubectl: "{{ k8s_kubectl_binary | default((k8s_bin_dir | default('/usr/local/bin')) ~ '/kubectl') }}"
 taints_kubeconfig: /etc/kubernetes/admin.conf
 # 额外 kubectl 参数（例如沙箱缓存目录：["--cache-dir", "/tmp/.../cache"]）
 taints_kubectl_extra_args: []

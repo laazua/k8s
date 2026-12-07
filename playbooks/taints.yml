@@ -20,5 +20,7 @@
       when: not (k8s_hybrid_topology | default(false) | bool)
       tags: ["taints"]
   roles:
+    - role: kubectl
+      tags: ["kubectl", "taints"]
     - role: taints
       tags: ["taints"]

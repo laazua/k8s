@@ -1,0 +1,28 @@
+---
+# =============================================================================
+# kubectl:validate — 前置校验（fail fast）
+# =============================================================================
+
+- name: "kubectl:validate | 断言版本非空"
+  ansible.builtin.assert:
+    that:
+      - kubectl_version is string
+      - kubectl_version | length > 0
+    fail_msg: "kubectl_version 不能为空（应跟随 k8s_version）。"
+    quiet: true
+  tags: ["kubectl", "kubectl:validate"]
+
+- name: "kubectl:validate | 断言安装路径为绝对路径"
+  ansible.builtin.assert:
+    that:
+      - kubectl_binary is string
+      - kubectl_binary is match('^/')
+    fail_msg: "kubectl_binary 必须是绝对路径，当前={{ kubectl_binary | default('') }}"
+    quiet: true
+  tags: ["kubectl", "kubectl:validate"]
+
+- name: "kubectl:validate | 解析 sha256（已知版本兜底）"
+  ansible.builtin.set_fact:
+    kubectl_resolved_sha256: "{{ (kubectl_sha256 | default('') | string | trim | lower) }}"
+  changed_when: false
+  tags: ["kubectl", "kubectl:validate", "kubectl:binary"]

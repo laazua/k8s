@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: PLANNING        # 2026-12-07 真机验收：4/4 Ready 但 CNI 仍为 bridge、CoreDNS no-route、deploy 非一命令；已规划 v1.30 收口
-active_task: T043      # P0：受管 kubectl 安装 + 路径统一（解除 deploy/taints 硬阻塞）
-contract_status: proposed  # T043 尚未开工；T041/T042 ready_for_eval；T037 由 T046 收口
+phase: EVALUATING      # T043 已实现待评；T041/T042 亦 ready_for_eval
+active_task: T043      # P0：受管 kubectl 安装 + 路径统一
+contract_status: ready_for_eval  # T043 已提交待评；不自判 PASS
 eval_round: 0
-next_action: "build T043（kubectl）→ T044（VIP 路由）→ T045（代理/SELinux）→ T046（Cilium 接管/T037 收口）→ T047 → T048 真机一条命令验收"
+next_action: "eval T043 (r1)；然后 eval T041/T042；再 build T044"
 
 # 计划摘要（planner 写）
 planned_tasks: 48

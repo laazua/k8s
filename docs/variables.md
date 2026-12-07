@@ -102,7 +102,7 @@
 | `cilium_kube_proxy_replacement` | `false` | 默认保留 kube-proxy（项目默认决策 D2）。 |
 | `cilium_kube_proxy_enabled` | `true` | - |
 | `cilium_apply` | `false` | 默认 `cilium_apply=false`：role 只渲染 `cilium_manifest_path`，**不**声称已 applied； 由操作者显式 `kubectl apply -f {{ cilium_manifest_path }}`。 置 `cilium_apply=true`：render+verify 后由本 role 显式执行 `kubectl apply`（幂等；run_once； 不伪称 render 即 applied）。kubectl + kubeconfig 变量化；不泄露/不提交 kubeconfig。 |
-| `cilium_kubectl` | `kubectl` | - |
+| `cilium_kubectl` | `"{{ k8s_kubectl_binary \| default((k8s_bin_dir \| default('/usr/local/bin')) ~ '/kubectl') }}"` | - |
 | `cilium_kubeconfig_path` | `"{{ cilium_config_dir }}/admin.conf"` | - |
 | `cilium_routing_mode` | `"{{ 'tunnel' if cilium_mode in ['vxlan', 'geneve'] else 'native' }}"` | - |
 | `cilium_tunnel_protocol` | `"{{ cilium_mode if cilium_mode in ['vxlan', 'geneve'] else '' }}"` | - |
@@ -728,6 +728,27 @@
 | `kube_scheduler_limit_nofile` | `65536` | - |
 | `kube_scheduler_check_port_conflict` | `true` | - |
 | `kube_scheduler_required_files` | `（映射/列表，见 defaults）` | - |
+| **role: kubectl** | | |
+| `kubectl_root_prefix` | `""` | - |
+| `kubectl_version` | `"{{ k8s_version \| default('1.31.0') }}"` | - |
+| `kubectl_arch` | `"{{ k8s_arch \| default('amd64') }}"` | - |
+| `kubectl_download_url_base` | `"https://dl.k8s.io"` | - |
+| `kubectl_download_url` | `（多行，见 defaults）` | - |
+| `kubectl_known_sha256` | `（映射/列表，见 defaults）` | 已知版本的官方 sha256（离线/可复现）；换版本时若为空则自动读取官方 .sha256 侧车。 |
+| `kubectl_sha256` | `"{{ kubectl_known_sha256[kubectl_version] \| default('') }}"` | - |
+| `kubectl_checksum_timeout` | `30` | - |
+| `kubectl_artifact_dir` | `"{{ kubectl_root_prefix }}{{ k8s_artifact_dir \| default('/opt/k8s/artifacts') }}"` | - |
+| `kubectl_artifact_path` | `"{{ kubectl_artifact_dir }}/kubectl"` | - |
+| `kubectl_bin_dir` | `"{{ kubectl_root_prefix }}{{ k8s_bin_dir \| default('/usr/local/bin') }}"` | - |
+| `kubectl_binary` | `"{{ kubectl_bin_dir }}/kubectl"` | - |
+| `kubectl_bin_mode` | `"0755"` | - |
+| `kubectl_root_owner` | `root` | - |
+| `kubectl_root_group` | `root` | - |
+| `kubectl_download_timeout` | `120` | - |
+| `kubectl_download_retries` | `3` | - |
+| `kubectl_download_retry_delay` | `2` | - |
+| `kubectl_proxy_url` | `"{{ download_proxy_url \| default(proxy_url \| default('')) }}"` | 代理（复用 download role 约定；空则不走代理） |
+| `kubectl_no_proxy` | `"{{ download_no_proxy \| default(no_proxy \| default('')) }}"` | - |
 | **role: kubelet** | | |
 | `kubelet_root_prefix` | `""` | - |
 | `kubelet_version` | `"{{ k8s_version \| default('1.31.0') }}"` | - |
@@ -878,7 +899,7 @@
 | `ssh_ca_sudoers_rule` | `"{{ ssh_ca_user }} ALL=(ALL) NOPASSWD:ALL"` | sudoers 规则（NOPASSWD，范围可变量收窄；默认受控 ALL） |
 | `ssh_ca_sudoers_mode` | `"0440"` | sudoers 文件权限（必须 0440） |
 | **role: taints** | | |
-| `taints_kubectl` | `/usr/local/bin/kubectl` | 必须是绝对路径（validate 会 stat 并断言可执行）。 |
+| `taints_kubectl` | `"{{ k8s_kubectl_binary \| default((k8s_bin_dir \| default('/usr/local/bin')) ~ '/kubectl') }}"` | 必须是绝对路径（validate 会 stat 并断言可执行）。 |
 | `taints_kubeconfig` | `/etc/kubernetes/admin.conf` | - |
 | `taints_kubectl_extra_args` | `[]` | 额外 kubectl 参数（例如沙箱缓存目录：["--cache-dir", "/tmp/.../cache"]） |
 | `taints_control_plane_nodes` | `"{{ groups['k8s_master'] \| default([]) }}"` | 默认直接取 inventory 的 [k8s_master] 分组；可显式覆盖为节点名列表。 |
@@ -956,4 +977,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **931** 个默认变量。
+共 **951** 个默认变量。

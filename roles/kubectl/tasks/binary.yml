@@ -1,0 +1,125 @@
+---
+# =============================================================================
+# kubectl:binary — 官方二进制获取与安装（强制 sha256）
+#   1) 目录 root:root 0755
+#   2) sha256：优先显式/已知固定值；否则读取官方 `<url>.sha256` 侧车
+#      —— 制品已存在但未固定 sha256 时直接失败（离线部署必须固定哈希）
+#   3) 复用 download role（代理 / 缓存 / sha256 校验）
+#   4) 安装到 kubectl_bin_dir（内容不变 → changed=0）
+#   5) 断言 `kubectl version --client` 与 kubectl_version 一致（防缓存/URL 错配）
+# =============================================================================
+
+- name: "kubectl:binary | 创建制品与安装目录（{{ kubectl_root_owner }}:{{ kubectl_root_group }} 0755）"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+    owner: "{{ kubectl_root_owner }}"
+    group: "{{ kubectl_root_group }}"
+  loop:
+    - "{{ kubectl_artifact_dir }}"
+    - "{{ kubectl_bin_dir }}"
+  loop_control:
+    label: "{{ item }}"
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 检查既有制品"
+  ansible.builtin.stat:
+    path: "{{ kubectl_artifact_path }}"
+  register: kubectl_artifact_stat
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 断言既有制品必须显式固定 sha256（离线可复现）"
+  ansible.builtin.assert:
+    that:
+      - kubectl_resolved_sha256 | length == 64
+    fail_msg: >-
+      制品 {{ kubectl_artifact_path }} 已存在，但未提供 kubectl_sha256。
+      离线部署必须显式固定哈希（不可用本地文件自证）；请设置
+      kubectl_sha256 或使用已知版本（kubectl_known_sha256）。
+    quiet: true
+  when:
+    - kubectl_resolved_sha256 | length == 0
+    - kubectl_artifact_stat.stat.exists
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 读取官方 sha256 侧车（未固定且制品缺失时）"
+  ansible.builtin.uri:
+    url: "{{ kubectl_download_url }}.sha256"
+    return_content: true
+    status_code: 200
+    timeout: "{{ kubectl_checksum_timeout }}"
+  register: kubectl_checksum_response
+  when:
+    - kubectl_resolved_sha256 | length == 0
+    - not kubectl_artifact_stat.stat.exists
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 解析并校验官方 sha256"
+  ansible.builtin.set_fact:
+    kubectl_resolved_sha256: "{{ (kubectl_checksum_response.content | default('') | trim | lower).split(' ')[0] }}"
+  when:
+    - kubectl_resolved_sha256 | length == 0
+    - not kubectl_artifact_stat.stat.exists
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 断言解析出的 sha256 合法"
+  ansible.builtin.assert:
+    that:
+      - kubectl_resolved_sha256 is match('^[0-9a-f]{64}$')
+    fail_msg: >-
+      无法获得合法 sha256（kubectl_resolved_sha256={{ kubectl_resolved_sha256 | default('') }}）。
+      请显式设置 kubectl_sha256，或确认 {{ kubectl_download_url }}.sha256 可访问。
+    quiet: true
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 下载 kubectl 官方二进制（强制 sha256）"
+  ansible.builtin.include_role:
+    name: download
+  vars:
+    download_items:
+      - name: kubectl
+        url: "{{ kubectl_download_url }}"
+        dest: "{{ kubectl_artifact_path }}"
+        sha256: "{{ kubectl_resolved_sha256 }}"
+        mode: "{{ kubectl_bin_mode }}"
+        owner: "{{ kubectl_root_owner }}"
+        group: "{{ kubectl_root_group }}"
+        timeout: "{{ kubectl_download_timeout }}"
+        retries: "{{ kubectl_download_retries }}"
+        retry_delay: "{{ kubectl_download_retry_delay }}"
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 安装 kubectl 到 {{ kubectl_binary }}"
+  ansible.builtin.copy:
+    src: "{{ kubectl_artifact_path }}"
+    dest: "{{ kubectl_binary }}"
+    remote_src: true
+    mode: "{{ kubectl_bin_mode }}"
+    owner: "{{ kubectl_root_owner }}"
+    group: "{{ kubectl_root_group }}"
+  register: kubectl_install_result
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 读取已安装 kubectl 版本"
+  ansible.builtin.command:
+    argv:
+      - "{{ kubectl_binary }}"
+      - version
+      - --client
+      - --output=yaml
+  register: kubectl_version_cmd
+  changed_when: false
+  check_mode: false
+  tags: ["kubectl", "kubectl:binary"]
+
+- name: "kubectl:binary | 断言 kubectl 版本与目标一致"
+  ansible.builtin.assert:
+    that:
+      - "('v' ~ kubectl_version) in kubectl_version_cmd.stdout or kubectl_version in kubectl_version_cmd.stdout"
+    fail_msg: >-
+      已安装 kubectl 版本与目标不一致：期望 v{{ kubectl_version }}，
+      实际输出={{ kubectl_version_cmd.stdout | default('') | trim }}。
+      请检查制品 URL/sha256 是否匹配 {{ kubectl_version }}。
+    quiet: true
+  tags: ["kubectl", "kubectl:binary"]

@@ -108,7 +108,7 @@
   post_tasks:
     - name: "node | 读取 kube-dns service clusterIP（kube-dns 非空前提）"
       ansible.builtin.command:
-        cmd: "kubectl --kubeconfig {{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf -n kube-system get svc kube-dns -o jsonpath={.spec.clusterIP}"
+        cmd: "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }} --kubeconfig {{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf -n kube-system get svc kube-dns -o jsonpath={.spec.clusterIP}"
       register: node_kube_dns_ip
       changed_when: false
       failed_when: false

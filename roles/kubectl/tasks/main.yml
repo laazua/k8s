@@ -1,0 +1,14 @@
+---
+# =============================================================================
+# roles/kubectl — 入口
+#   validate → 版本/路径/sha256 前置校验（fail fast）
+#   binary   → download role 取官方二进制 + sha256 + 版本断言
+# =============================================================================
+
+- name: "kubectl:validate | 前置校验（fail fast）"
+  ansible.builtin.import_tasks: validate.yml
+  tags: ["kubectl", "kubectl:validate"]
+
+- name: "kubectl:binary | 安装官方二进制"
+  ansible.builtin.import_tasks: binary.yml
+  tags: ["kubectl", "kubectl:binary"]

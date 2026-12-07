@@ -1,3 +1,21 @@
+## [2026-12-07] Generator · T043 受管 kubectl 安装 + 路径统一（ready_for_eval）
+
+- 目标：干净 master 由项目安装 kubectl（跟随 `k8s_version`，sha256 校验）到固定路径；control-plane/taints/node/cilium 统一走同一变量路径，消除手工拷贝 kubectl 阻塞。
+- TDD：先写 `tests/kubectl/test_t043_kubectl.sh` 红 25 FAIL/2 PASS → 实现后绿 28 PASS/0 FAIL。
+- 实现（最小）：
+  - 新增 `roles/kubectl/`（defaults/validate/binary）：download role + 强制 sha256（含 `1.31.0` 已知 hash + 侧车兜底）+ install 到 `{{ k8s_bin_dir }}/kubectl` + `kubectl version --client --output=yaml` 版本断言；幂等（sha256/copy 不变则 changed=0）。
+  - `inventory/group_vars/all/main.yml`：新增 `k8s_kubectl_binary: "{{ k8s_bin_dir }}/kubectl"`。
+  - `playbooks/control-plane.yml`：加入 `role: kubectl`；RBAC/CoreDNS apply + rollout restart/status 全部改用 `k8s_kubectl_binary`（无裸 `kubectl` argv）。
+  - `playbooks/taints.yml`：加入 `role: kubectl`（独立运行也可装）。
+  - `roles/taints/defaults/main.yml`：`taints_kubectl` 默认改为受管路径变量。
+  - `roles/cilium/defaults/main.yml`：`cilium_kubectl` 默认改为受管路径变量。
+  - `playbooks/node.yml`：kube-dns clusterIP 查询改用受管路径变量。
+  - `docs/variables.md`：regen（951 变量一致）。
+  - `tests/e2e/full_flow.sh`：accepted-role 例外列表补 `T043 例外 kubectl`（新 role 被守卫误伤）。
+- 自测：`make lint` RC=0；`python3 scripts/gen_vars_doc.py --check` RC=0；`tests/skeleton/test_skeleton.sh` 27/0；`tests/e2e/full_flow.sh --static-only` 109/0；回归 `t041` 20/0、`t042` 21/0；T043 28/0。
+- 幂等：未跑真实 deploy（按指令/环境约束）；结构幂等依赖 download sha256 + copy remote_src + 只读 version 断言。需真机确认“干净 master 安装 + 二次复跑 changed=0”。
+- 遗留/风险：`inventory/group_vars/all/main.yml` 里还有本会话早前的 SELinux 注释（临时 hotfix 笔记，非 T043 语义变更）会随该文件一并入提交；`docs/harness/state/contracts/T037.md`、`docs/harness/state/reports/T037-r5.md` 仍为未提交脏件（非本任务）。未自判 PASS。
+- 下一步：`eval T043 (r1)`；再 eval T041/T042；后续 `build T044`。
 # 交接摘要（Handoff）
 
 ## [2026-12-07] Planner · **T041 已修复提交(d8aead2)，待评；等待用户确认半成品清理范围**

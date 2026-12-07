@@ -1,0 +1,39 @@
+---
+# =============================================================================
+# roles/kubectl — 默认变量
+#
+# 设计要点：
+#   1) 版本跟随 k8s_version；URL/sha256/路径全部可配置；tasks 禁止硬编码。
+#   2) 制品复用 download role（URL + 强制 sha256 + 代理 + 本地缓存）。
+#   3) 安装到 k8s_bin_dir（与其它 k8s 二进制一致）；幂等（内容不变 changed=0）。
+#   4) 沙箱前缀 kubectl_root_prefix（生产留空）支持隔离测试。
+# =============================================================================
+
+# --- 沙箱前缀（仅测试；生产保持空串）---------------------------------------
+kubectl_root_prefix: ""
+
+# --- 版本 / 架构 / 官方制品 ---------------------------------------------------
+kubectl_version: "{{ k8s_version | default('1.31.0') }}"
+kubectl_arch: "{{ k8s_arch | default('amd64') }}"
+kubectl_download_url_base: "https://dl.k8s.io"
+kubectl_download_url: >-
+  {{ kubectl_download_url_base }}/v{{ kubectl_version }}/bin/linux/{{ kubectl_arch }}/kubectl
+# 已知版本的官方 sha256（离线/可复现）；换版本时若为空则自动读取官方 .sha256 侧车。
+kubectl_known_sha256:
+  "1.31.0": "7c27adc64a84d1c0cc3dcf7bf4b6e916cc00f3f576a2dbac51b318d926032437"
+kubectl_sha256: "{{ kubectl_known_sha256[kubectl_version] | default('') }}"
+kubectl_checksum_timeout: 30
+kubectl_artifact_dir: "{{ kubectl_root_prefix }}{{ k8s_artifact_dir | default('/opt/k8s/artifacts') }}"
+kubectl_artifact_path: "{{ kubectl_artifact_dir }}/kubectl"
+kubectl_bin_dir: "{{ kubectl_root_prefix }}{{ k8s_bin_dir | default('/usr/local/bin') }}"
+kubectl_binary: "{{ kubectl_bin_dir }}/kubectl"
+kubectl_bin_mode: "0755"
+kubectl_root_owner: root
+kubectl_root_group: root
+kubectl_download_timeout: 120
+kubectl_download_retries: 3
+kubectl_download_retry_delay: 2
+
+# 代理（复用 download role 约定；空则不走代理）
+kubectl_proxy_url: "{{ download_proxy_url | default(proxy_url | default('')) }}"
+kubectl_no_proxy: "{{ download_no_proxy | default(no_proxy | default('')) }}"

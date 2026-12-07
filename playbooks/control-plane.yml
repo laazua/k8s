@@ -174,6 +174,8 @@
       when: k8s_hybrid_topology | default(false) | bool
     - role: kube-proxy
       when: k8s_hybrid_topology | default(false) | bool
+    - role: kubectl
+      tags: ["kubectl"]
   tasks:
     - name: "control-plane | 新装 SELinux 规则后重启 keepalived（恢复 VIP 选举）"
       ansible.builtin.systemd:
@@ -193,7 +195,7 @@
     - name: "control-plane | 应用 RBAC 清单（render → apply）"
       ansible.builtin.command:
         argv:
-          - kubectl
+          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
           - --kubeconfig
           - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
           - apply
@@ -210,7 +212,7 @@
     - name: "control-plane | 应用 CoreDNS 清单（cluster-addons render → kubectl apply）"
       ansible.builtin.command:
         argv:
-          - kubectl
+          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
           - --kubeconfig
           - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
           - apply
@@ -223,7 +225,7 @@
     - name: "control-plane | CoreDNS rollout restart（应用新 Corefile/清单后重启，非仅改 Corefile）"
       ansible.builtin.command:
         argv:
-          - kubectl
+          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
           - --kubeconfig
           - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
           - -n
@@ -238,7 +240,7 @@
     - name: "control-plane | CoreDNS rollout status（等待 Ready；kube-dns 非空 + nslookup 前提）"
       ansible.builtin.command:
         argv:
-          - kubectl
+          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
           - --kubeconfig
           - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
           - -n
