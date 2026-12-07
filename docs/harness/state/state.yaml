@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING      # T045 已实现待评
+phase: BUILDING        # T045 r1 FAIL（proxy_env undefined）
 active_task: T045      # containerd 代理 + SELinux policy 可配置
-contract_status: ready_for_eval  # T045 已提交待评；不自判 PASS
-eval_round: 0
-next_action: "eval T045 (r1)；通过后 build T046"
+contract_status: changes_requested  # r1 FAIL: D1 proxy_env 未定义时 defaults 报错
+eval_round: 1
+next_action: "build T045 (fix r1: proxy_env 防御式取值 + 补测试) → eval T045 (r2)"
 
 # 计划摘要（planner 写）
 planned_tasks: 48

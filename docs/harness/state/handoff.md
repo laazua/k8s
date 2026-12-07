@@ -1,3 +1,7 @@
+## [2026-12-07] Evaluator · T045 r1 FAIL（changes_requested）
+- D1(MAJOR)：`roles/containerd/defaults/main.yml:125-126` 直接访问 `proxy_env.http_proxy/https_proxy`，当 `proxy_env` 未定义时 defaults 求值会 undefined 失败（无代理环境受损）。需改为防御式取值（如 `(proxy_env | default({})).get(...)`）并补负例测试。
+- 下一步：`build T045 (fix r1)` → `eval T045 (r2)`。
+
 ## [2026-12-07] Generator · T045 containerd 代理 + SELinux policy 可配置（ready_for_eval）
 - 目标：containerd 镜像拉取走可配代理；base SELinux 支持 policy（修复 Enforcing 绑 16443 失败）。
 - TDD：`tests/t045/test_t045_proxy_selinux.sh` 红 17 FAIL/4 PASS → 绿 21 PASS/0 FAIL。
