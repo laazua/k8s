@@ -1,3 +1,8 @@
+## [2026-12-07] Generator · T047 clusterDNS/taints 幂健壮性（ready_for_eval）
+- 变更：`playbooks/node.yml` kube-dns 读取 `failed_when: node_kube_dns_ip.rc != 0`（不再 silent skip）；`taints.yml` 已含 kubectl role（T043）。
+- 测试：`tests/t047/test_t047_dns_taints.sh` 5/0；lint/skeleton 27/0/full_flow static PASS。
+- 下一步：`eval T047 (r1)` → `T048` 真机一条命令验收。
+
 ## [2026-12-07] Evaluator · T046 r1 PASS（代码/静态）
 - 证据：t046 6/0、t037 62/0、lint/vars 955/skeleton 27/0/full_flow PASS。
 - 风险（生产阻塞留 T048）：未真机证明 CNI 管理生效/CoreDNS Ready/Pod→VIP；去 bridge 后 Cilium apply 失败会导致节点 NotReady。
