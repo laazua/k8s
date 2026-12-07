@@ -4,6 +4,10 @@
 # 骨架与必要占位；具体取值由后续任务细化，禁止在 role/task 中硬编码。
 # =============================================================================
 
+# --- kubernetes 集群节点 免密用户设置  ---
+ssh_ca_user: zhangsan
+ssh_ca_user_manage: true
+
 # --- Kubernetes 版本（任意版本：只改这里） ---
 k8s_version: "1.31.0"
 k8s_min_supported: "1.24"
