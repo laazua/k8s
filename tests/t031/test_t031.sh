@@ -121,8 +121,10 @@ echo "-- A6 playbook 接线+tags"
 check "A6 playbooks/ssh-ca.yml 存在" bash -c "[[ -f playbooks/ssh-ca.yml ]]"
 check "A6 ssh-ca.yml 编排 ssh-ca role" \
   bash -c "grep -qE 'role:[[:space:]]*ssh-ca' playbooks/ssh-ca.yml"
-check "A6 site.yml 接线 ssh-ca.yml（最小接线）" \
-  bash -c "grep -qE 'import_playbook:[[:space:]]*ssh-ca\.yml' playbooks/site.yml"
+check "A6 site.yml 不编排 ssh-ca.yml（T038：独立前置入口）" \
+  bash -c "! grep -qE 'import_playbook:[[:space:]]*ssh-ca\.yml' playbooks/site.yml"
+check "A6 ssh-ca.yml 保留为独立前置入口（T038）" \
+  bash -c "[[ -f playbooks/ssh-ca.yml ]]"
 check "A6 role tasks 带 ssh-ca tag" \
   bash -c "grep -rq 'ssh-ca' roles/ssh-ca/tasks/main.yml"
 

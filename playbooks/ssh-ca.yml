@@ -2,12 +2,17 @@
 # =============================================================================
 #  SSH CA 免密登录 + 免密提权运维用户（独立入口）
 #
-#  用法：
-#    ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
-#    （也可由 playbooks/site.yml 统一调用）
+#  用法（部署前独立前置，先于 site.yml / make deploy）：
+#    1) 用已有的 root/管理员 SSH 登录 + become 执行本入口，配置节点免密登录与 sudo：
+#       ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+#    2) 切回普通用户 ansible_user + become 执行集群部署：
+#       ansible-playbook -i inventory/hosts.ini playbooks/site.yml   # 或 make deploy
+#  本入口不在 playbooks/site.yml 中编排；make deploy 不要求 ssh_ca_pubkey 变量。
 #
-#  安全：仅消费 CA 公钥（ssh_ca_pubkey / ssh_ca_pubkey_file），不入库私钥。
-#  前置：目标主机 sshd 可用；提供 CA 公钥变量；运维用户 sudoers 规则按需收窄。
+#  安全：默认仅消费 CA 公钥（ssh_ca_pubkey / ssh_ca_pubkey_file），不入库私钥；
+#        可选 ssh_ca_keygen=true 在控制端自生成（私钥 0600/公钥 0644，私钥绝不入库/不上节点）。
+#  前置：目标主机 sshd 可用；默认需提供 CA 公钥变量（或开启 ssh_ca_keygen）；
+#        运维用户 sudoers 规则按需收窄。
 # =============================================================================
 - name: Configure SSH CA trust and sudo ops user
   hosts: k8s_cluster

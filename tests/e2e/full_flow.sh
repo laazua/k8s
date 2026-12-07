@@ -460,7 +460,7 @@ check "playbooks/taints.yml 保留 taints role（显式混合拓扑入口）" \
   grep -qE '^\s*- role: taints' playbooks/taints.yml
 check "site.yml 在 hybrid 部署中编排 taints.yml（T028）" \
   grep -qE 'import_playbook:[[:space:]]*taints\.yml' playbooks/site.yml
-check "site.yml 编排 ssh-ca.yml（T031）" \
+check_not "site.yml 不编排 ssh-ca.yml（T038：ssh-ca 为独立前置入口）" \
   grep -qE 'import_playbook:[[:space:]]*ssh-ca\.yml' playbooks/site.yml
 for r in base containerd kubelet kube-proxy cilium; do
   check "node.yml 编排 $r" grep -qE "^\s*- role: $r" playbooks/node.yml

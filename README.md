@@ -18,6 +18,12 @@ make deploy INVENTORY=inventory/hosts.ini
 kubectl get nodes -o wide
 ```
 
+> SSH CA 免密登录是**独立于 `site.yml` 的部署前置**：先用已有的 root/管理员 SSH + `become`
+> 执行 `ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml`（配置节点信任与 sudo），
+> 再用普通用户 `ansible_user` + `become` 执行 `make deploy` / `playbooks/site.yml`。
+> `make deploy` 本身不编排 ssh-ca、也不要求 `ssh_ca_pubkey` 变量；详见
+> [`docs/usage.md`](docs/usage.md#ssh-ca-免密登录与免密提权)。
+
 常用后续操作：
 
 ```bash

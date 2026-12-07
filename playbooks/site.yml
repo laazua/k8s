@@ -1,7 +1,7 @@
 ---
-# 全量部署入口：控制面 + 工作节点 +（hybrid）控制面污点 + SSH CA 免密访问
+# 全量部署入口：控制面 + 工作节点 +（hybrid）控制面污点
 # 用法: ansible-playbook -i inventory/hosts.ini playbooks/site.yml
+# 注意：SSH CA 免密登录是部署前置，不在此编排；先跑 playbooks/ssh-ca.yml（见 docs/usage.md）。
 - import_playbook: control-plane.yml
 - import_playbook: node.yml
 - import_playbook: taints.yml
-- import_playbook: ssh-ca.yml

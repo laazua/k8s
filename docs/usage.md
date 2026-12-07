@@ -144,6 +144,12 @@ ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
 一条命令：`make deploy`（等价于对 `playbooks/site.yml` 执行 ansible-playbook）。
 先控制面、再工作节点；重复执行幂等（changed=0）。
 
+> **部署前置顺序（T038）**：`playbooks/site.yml` 只编排 `control-plane → node → taints`，
+> **不再** `import_playbook: ssh-ca.yml`。若节点尚未配好 SSH CA 免密登录/免密 sudo，先用已有的
+> root/管理员 SSH 登录 + `become` 执行 `ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml`；
+> 之后再切回普通用户 `ansible_user` + `become` 跑 `playbooks/site.yml` / `make deploy`。
+> `make deploy` 本身不要求 `ssh_ca_pubkey` 等 ssh-ca 变量；详见下文「SSH CA 免密登录与免密提权」。
+
 ```bash
 make deploy INVENTORY=inventory/hosts.ini
 ```
@@ -439,9 +445,37 @@ ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
 ## SSH CA 免密登录与免密提权
 
 通过 SSH User CA 信任节点登录，并为运维用户配置受控 sudo NOPASSWD。**CA 私钥/用户私钥不入库**，
-只消费 CA 公钥内容或控制端公钥文件路径。
+默认只消费 CA 公钥内容或控制端公钥文件路径（可选在控制端自生成，见下）。
 
-### 使用示例
+**顺序（T038）**：先用已有的 root/管理员 SSH + `become` 跑 `playbooks/ssh-ca.yml` 配好免密登录与
+sudo，再用普通用户 `ansible_user` + `become` 跑 `playbooks/site.yml` / `make deploy`。
+`ssh-ca.yml` 是独立前置入口，**不在 `site.yml` 中编排**；`make deploy` 不要求 `ssh_ca_pubkey` 变量。
+
+### 控制端自生成 CA 密钥对（可选，T039）
+
+默认 `ssh_ca_keygen: false`（缺 CA 公钥仍 fail fast，保持 T031 语义）。开启后由 role 在**控制端**
+（`delegate_to: localhost` + `run_once` + `become: false`）生成，并把公钥自动喂给本次 `TrustedUserCAKeys`
+流程，无需再手填 `ssh_ca_pubkey`：
+
+```yaml
+# inventory/group_vars/all/main.yml（或 -e ssh_ca_keygen=true）
+ssh_ca_keygen: true
+ssh_ca_keygen_path: "/secure/path/ssh_user_ca"   # 可覆盖；默认 <项目根>/ssh_user_ca
+# ssh_ca_keygen_bin: ssh-keygen                  # 缺 ssh-keygen 时 fail fast
+```
+
+```bash
+# 等价的手工生成命令（role 内部执行；不做外部输入）
+ssh-keygen -t ed25519 -N '' -f /secure/path/ssh_user_ca -C k8s-user-ca
+ls -l /secure/path/ssh_user_ca /secure/path/ssh_user_ca.pub   # 私钥 0600 / 公钥 0644
+```
+
+语义与边界：私钥**不入库**（默认路径已被 `.gitignore` 的 `/ssh_user_ca*` 命中）、**不分发到节点**、
+不输出到日志（`no_log: true`）；已存在私钥/公钥则不覆盖，二次运行 `changed=0`；公钥存在但私钥缺失
+时 fail fast，拒绝生成半套密钥；控制端缺少 `ssh-keygen` 时 fail fast 并给出修复提示。开启 keygen 时
+生成的公钥会覆盖用户提供的 `ssh_ca_pubkey_file`（两者二选一即可）。
+
+### 使用示例（外部已有 CA 密钥对）
 
 **1) 准备 CA 公钥（私钥离线保管）**
 
