@@ -121,9 +121,9 @@ containerd_service_type: notify
 
 # --- 镜像拉取代理（T045；默认空=不注入；用于 containerd 拉取 pause/cilium 等镜像）---
 # HTTP/HTTPS 代理地址（如 http://192.168.165.86:8081）；空则不渲染 proxy drop-in。
-# 兼容现有 proxy_env.http_proxy / proxy_env.https_proxy。
-containerd_http_proxy: "{{ proxy_url | default(proxy_env.http_proxy | default('')) }}"
-containerd_https_proxy: "{{ proxy_env.https_proxy | default(containerd_http_proxy) }}"
+# 兼容现有 proxy_env 的 http_proxy/https_proxy（proxy_env 未定义时安全回退空串）。
+containerd_http_proxy: "{{ proxy_url | default((proxy_env | default({})).get('http_proxy', '')) }}"
+containerd_https_proxy: "{{ (proxy_env | default({})).get('https_proxy', containerd_http_proxy) }}"
 # NO_PROXY 必须覆盖本地/集群网段/VIP/节点，避免把集群内流量误走代理。
 containerd_no_proxy: >-
   127.0.0.1,localhost,{{ k8s_service_cidr | default('10.96.0.0/12') }},{{ k8s_pod_cidr | default('10.244.0.0/16') }},{{ k8s_vip | default('') }}{% for h in (groups['k8s_cluster'] | default([])) %}{% set ip = hostvars[h].get('ansible_host', h) %}{% if ip %},{{ ip }}{% endif %}{% endfor %}

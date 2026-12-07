@@ -1,3 +1,9 @@
+## [2026-12-07] Generator · T045 r2 fix（ready_for_eval）
+- 修 D1：`roles/containerd/defaults/main.yml` 改为 `(proxy_env | default({})).get('http_proxy'/'https_proxy', ...)`，`proxy_env` 未定义时安全回退空串。
+- TDD：`tests/t045/test_t045_proxy_selinux.sh` 新增 2 条防御断言（红 21/2 → 绿 23/0）。
+- 门禁：`make lint` RC=0；`gen_vars_doc --check` 955 一致；`skeleton` 27/0；`full_flow --static-only` PASS。
+- 下一步：`eval T045 (r2)`。
+
 ## [2026-12-07] Evaluator · T045 r1 FAIL（changes_requested）
 - D1(MAJOR)：`roles/containerd/defaults/main.yml:125-126` 直接访问 `proxy_env.http_proxy/https_proxy`，当 `proxy_env` 未定义时 defaults 求值会 undefined 失败（无代理环境受损）。需改为防御式取值（如 `(proxy_env | default({})).get(...)`）并补负例测试。
 - 下一步：`build T045 (fix r1)` → `eval T045 (r2)`。

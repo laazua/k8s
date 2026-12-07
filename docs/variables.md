@@ -261,8 +261,8 @@
 | `containerd_service_enabled` | `true` | - |
 | `containerd_service_state` | `started` | - |
 | `containerd_service_type` | `notify` | - |
-| `containerd_http_proxy` | `"{{ proxy_url \| default(proxy_env.http_proxy \| default('')) }}"` | HTTP/HTTPS 代理地址（如 http://192.168.165.86:8081）；空则不渲染 proxy drop-in。 兼容现有 proxy_env.http_proxy / proxy_env.https_proxy。 |
-| `containerd_https_proxy` | `"{{ proxy_env.https_proxy \| default(containerd_http_proxy) }}"` | - |
+| `containerd_http_proxy` | `"{{ proxy_url \| default((proxy_env \| default({})).get('http_proxy', '')) }}"` | HTTP/HTTPS 代理地址（如 http://192.168.165.86:8081）；空则不渲染 proxy drop-in。 兼容现有 proxy_env 的 http_proxy/https_proxy（proxy_env 未定义时安全回退空串）。 |
+| `containerd_https_proxy` | `"{{ (proxy_env \| default({})).get('https_proxy', containerd_http_proxy) }}"` | - |
 | `containerd_no_proxy` | `（多行，见 defaults）` | NO_PROXY 必须覆盖本地/集群网段/VIP/节点，避免把集群内流量误走代理。 |
 | `containerd_user` | `root` | - |
 | `containerd_group` | `root` | - |

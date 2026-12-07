@@ -25,6 +25,9 @@ check "no_proxy 含 Service CIDR 10.96.0.0/12" bash -c "grep -q '10.96.0.0/12' '
 check "no_proxy 含 Pod CIDR 10.244.0.0/16" bash -c "grep -q '10.244.0.0/16' '$CD/defaults/main.yml' || grep -q 'k8s_pod_cidr' '$CD/defaults/main.yml'"
 check "no_proxy 含 k8s_vip" grep -q 'k8s_vip' "$CD/defaults/main.yml"
 
+check "http_proxy 取值兼容 proxy_env 未定义（防御式）" bash -c "! grep -qE 'proxy_env\.http_proxy|proxy_env\.https_proxy' '$CD/defaults/main.yml'"
+check "http_proxy 使用 default({})/get 防御式" bash -c "grep -q 'default({})' '$CD/defaults/main.yml'" 
+
 echo "-- A2 containerd proxy drop-in 落盘"
 check "config.yml 含 proxy drop-in 任务" bash -c "grep -q 'http-proxy.conf\|proxy drop-in\|Environment=.*HTTP_PROXY' '$CD/tasks/config.yml'"
 check "config.yml 创建 containerd.service.d 目录" bash -c "grep -qE 'containerd\.service\.d|containerd_unit_name.*\.d' '$CD/tasks/config.yml'"
