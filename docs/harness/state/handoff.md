@@ -1,5 +1,19 @@
 # 交接摘要（Handoff）
 
+## [2026-12-07] Planner · **T041 已修复提交(d8aead2)，待评；等待用户确认半成品清理范围**
+
+- `d8aead2`：`cluster_target.yml` reload 前探测 `LoadState`，`not-found` 跳过（修复首次部署）；服务存在仍 reload；探测异常不吞错。
+- 门禁：lint/syntax/vars/skeleton 27/full_flow 109/t041 20/0/t034 88/0 全绿；`tests/pki/test_pki_role.sh` = 98 PASS / 2 FAIL（A12 “不覆盖仍有效的既有证书”，与本次改动路径无关，待评估确认）。
+- 真机仍是半成品：master-02 etcd 在跑且 data dir 已初始化；master-01/03 PKI/etcd 不完整。重跑 deploy 前必须确认清理范围（破坏性）。
+
+## [2026-12-07] Planner · **真机 deploy RC=2（T041 blocker）+ etcd 超时根因已确认**
+
+- 现场：`make deploy INVENTORY=inventory/hosts.ini` 在 control-plane 阶段失败（`/tmp/opencode/deploy.log`）。
+- 根因 1（代码缺陷，T041）：`roles/pki/tasks/cluster_target.yml:86` 首次部署时对 master-02 reload `kube-apiserver`，但服务尚未安装 → `Could not find the requested service kube-apiserver: host`；master-01 中断，master-03 PKI 未分发。
+- 根因 2（etcd 首启超时的连锁原因，**不是 etcd 配置错**）：master-02 已拿到 PKI 并启动了 etcd（监听 2379/2380，配置正确：`Type=notify`、`TimeoutStartSec=90`、3 节点 initial-cluster 与 inventory 一致、证书路径正确）。但 master-01/03 因 PKI 中断未启动 etcd → 新集群 `initial-cluster-state=new` 无法形成 quorum → etcd 不发 READY → systemd 90s 超时。证据：master-02 journal 反复 pre-vote + 对 71/73:2380 `connection refused`。
+- 半成品状态（破坏性清理前提）：master-02 etcd 仍在跑且 data dir 已初始化；master-01/03 PKI/etcd 不完整。**重跑前需用户确认清理范围**（至少停 etcd、清 `/var/lib/etcd`、`/etc/etcd/pki`、`/etc/kubernetes/pki` 等），否则新集群引导不一致。
+- 动作：已起 Generator 修 T041（reload 仅在服务存在时执行；服务存在但 restart 失败仍失败；不改 etcd）。
+
 ## [2026-12-07] Planner · **T040 r2 = PASS → accepted/done（done=39）**
 
 - 报告：`docs/harness/state/reports/T040-r2.md`（PASS）。r1 四项缺陷全部 CLOSE（MAJOR-1 + MINOR-2/3/4）；牙齿两处变异均红、恢复绿。
