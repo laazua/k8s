@@ -1,3 +1,7 @@
+## [2026-12-07] Evaluator · T044 r1 PASS（accepted）
+- 证据：t044 16/0×2、t035 回归 35/0、lint/syntax/vars 951/skeleton 27/0/full_flow 109/0。control-plane pre_tasks 已补 VIP route get/replace（check_mode 安全、via 条件、roles 前）。
+- 下一步：build T045（containerd 代理 + SELinux policy 可配置）。
+
 ## [2026-12-07] Generator · T044 VIP 路由覆盖（含 control-plane）（ready_for_eval）
 - 目标：修复 master-02/03 到 `k8s_vip` 经网关不可达（master kubelet/控制面组件连不上 VIP）。
 - TDD：`tests/control-plane/test_t044_vip_route.sh` 红 12 FAIL/4 PASS → 绿 16 PASS/0 FAIL。
