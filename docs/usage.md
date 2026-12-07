@@ -444,136 +444,134 @@ ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
 
 ## SSH CA 免密登录与免密提权
 
-通过 SSH User CA 信任节点登录，并为运维用户配置受控 sudo NOPASSWD。**CA 私钥/用户私钥不入库**，
-默认只消费 CA 公钥内容或控制端公钥文件路径（可选在控制端自生成，见下）。
+节点通过 SSH User CA 信任登录证书，运维用户用受控 `sudo` NOPASSWD 提权。**CA 私钥与用户私钥都不入库**：
+`playbooks/ssh-ca.yml` 只安装节点信任、创建运维用户、写 sudoers，**不发证书**；用户证书由
+`scripts/ssh_user_cert.sh` 用 CA 私钥签发，**CA 私钥只放在仓库外的安全路径**。
 
 **顺序（T038）**：先用已有的 root/管理员 SSH + `become` 跑 `playbooks/ssh-ca.yml` 配好免密登录与
 sudo，再用普通用户 `ansible_user` + `become` 跑 `playbooks/site.yml` / `make deploy`。
 `ssh-ca.yml` 是独立前置入口，**不在 `site.yml` 中编排**；`make deploy` 不要求 `ssh_ca_pubkey` 变量。
 
-### 控制端自生成 CA 密钥对（可选，T039）
+### 从零开始：root/管理员引导一次
 
-默认 `ssh_ca_keygen: false`（缺 CA 公钥仍 fail fast，保持 T031 语义）。开启后由 role 在**控制端**
-（`delegate_to: localhost` + `run_once` + `become: false`）生成，并把公钥自动喂给本次 `TrustedUserCAKeys`
-流程，无需再手填 `ssh_ca_pubkey`：
-
-```yaml
-# inventory/group_vars/all/main.yml（或 -e ssh_ca_keygen=true）
-ssh_ca_keygen: true
-ssh_ca_keygen_path: "/secure/path/ssh_user_ca"   # 可覆盖；默认 <项目根>/ssh_user_ca
-# ssh_ca_keygen_bin: ssh-keygen                  # 缺 ssh-keygen 时 fail fast
-```
+节点这时还没有 CA 信任，运维用户（默认 `zhangsan`）可能尚未创建，普通用户还无法免密登录，所以第一次
+必须用**已有的 root/管理员 SSH**（密码或现成密钥）跑一次 `ssh-ca.yml`。密码只从**仓库外**传入：
+**不要写进 `inventory/group_vars/all/main.yml`**（该文件被 git 跟踪），也不要把密码提交到仓库；
+可用 `ansible-vault`、`-e @<仓库外文件>` 或交互 `--ask-pass`，临时文件用完即删。
 
 ```bash
-# 等价的手工生成命令（role 内部执行；不做外部输入）
-ssh-keygen -t ed25519 -N '' -f /secure/path/ssh_user_ca -C k8s-user-ca
-ls -l /secure/path/ssh_user_ca /secure/path/ssh_user_ca.pub   # 私钥 0600 / 公钥 0644
+# 仓库外凭据文件（chmod 600；不入库；用完删除）。内容：
+#   ansible_user: root
+#   ansible_password: <密码>
+chmod 600 ~/.secrets/k8s-bootstrap.yml
+
+ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml \
+  -e @~/.secrets/k8s-bootstrap.yml -e ssh_ca_keygen=true
 ```
 
-语义与边界：私钥**不入库**（默认路径已被 `.gitignore` 的 `/ssh_user_ca*` 命中）、**不分发到节点**、
-不输出到日志（`no_log: true`）；已存在私钥/公钥则不覆盖，二次运行 `changed=0`；公钥存在但私钥缺失
-时 fail fast，拒绝生成半套密钥；控制端缺少 `ssh-keygen` 时 fail fast 并给出修复提示。开启 keygen 时
-生成的公钥会覆盖用户提供的 `ssh_ca_pubkey_file`（两者二选一即可）。
-
-### 使用示例（外部已有 CA 密钥对）
-
-**1) 准备 CA 公钥（私钥离线保管）**
-
-```bash
-# 在安全机器上生成 SSH User CA（仅示例；私钥不要放进仓库）
-ssh-keygen -t ed25519 -f /secure/ssh_user_ca -C "k8s-user-ca"
-# 公钥：/secure/ssh_user_ca.pub  -> 分发到 Ansible 控制端
-# 私钥：/secure/ssh_user_ca      -> 离线保管，仅签发用户证书时使用
-```
-
-**2) 配置变量**
-
-`inventory/group_vars/all/main.yml`：
-
-```yaml
-# 推荐：用控制端公钥文件路径（避免把长公钥塞进命令行）
-ssh_ca_pubkey_file: "/secure/path/ssh_user_ca.pub"
-
-# 运维用户（默认对齐 ansible_user）
-ssh_ca_user: "ops"
-ssh_ca_user_manage: true
-
-# sudoers 规则（按需收窄；默认 NOPASSWD:ALL）
-ssh_ca_sudoers_rule: "ops ALL=(ALL) NOPASSWD:ALL"
-
-# 可选：启用 principals（节点只信任带指定 principal 的证书）
-# ssh_ca_principals_file: "/etc/ssh/auth_principals/%u"
-# ssh_ca_principals: ["ops", "k8s-admin"]
-```
-
-也可临时用 `-e` 传入（适合一次性验证）：
+- `ssh_ca_keygen=true` 让 role 在**控制端**生成 CA 密钥对，默认路径 `<repo>/ssh_user_ca`
+  （`ssh_ca_keygen_path` 可覆盖）：私钥 `0600`、公钥 `0644`；私钥**不上节点、不入库**
+  （`.gitignore` 已覆盖 `/ssh_user_ca*`）。已有 CA 时跳过 keygen，改用 `ssh_ca_pubkey_file`/`ssh_ca_pubkey`。
+- 首跑期望 `failed=0 unreachable=0`；**再跑一次期望 `changed=0`**（幂等）：
 
 ```bash
 ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml \
-  -e 'ssh_ca_pubkey="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... k8s-user-ca"' \
-  -e ssh_ca_user=ops
-```
-
-**3) 仅运行 ssh-ca role（最小范围）**
-
-```bash
-ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
-```
-
-**4) 幂等验证**
-
-```bash
-ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml
+  -e @~/.secrets/k8s-bootstrap.yml -e ssh_ca_keygen=true
 # 期望：changed=0 failed=0
 ```
 
-**5) 签发用户证书并登录验证**
+### 验证免密登录与免密提权
 
 ```bash
-# 在签发机上用仓库脚本签发（CA 私钥保持在仓库外）
-scripts/ssh_user_cert.sh \
-  --ca-key /secure/ssh_user_ca \
-  --pubkey ~/.ssh/id_ed25519.pub \
-  --principals ops \
-  --identity "ops-$(date +%F)" \
-  --validity +8h
+# 1) 客户端出示 CA 证书、节点接受（应看到 ED25519-CERT）
+ssh -v zhangsan@<node> true 2>&1 | grep -E 'ED25519-CERT|Server accepts key|Authenticated'
 
-# 使用证书登录节点（ssh 会自动使用同名 -cert.pub）
-ssh -i ~/.ssh/id_ed25519 ops@<node-ip>
+# 2) 节点上没有 authorized_keys —— 证明靠 CA 证书而非静态公钥
+ssh zhangsan@<node> 'ls /home/zhangsan/.ssh/authorized_keys'   # 期望 No such file or directory
 
-# 验证免密提权
-ssh -i ~/.ssh/id_ed25519 ops@<node-ip> 'sudo -n id'
-# 期望：uid=0(root) ...
+# 3) 免密提权
+ssh zhangsan@<node> 'sudo -n id'                                # 期望 uid=0(root) ...
+
+# 4) Ansible 批量连通（普通用户 + become）
+ansible -i inventory/hosts.ini k8s_cluster -m ping              # 期望 4/4 pong
 ```
+
+`ssh -v` 的期望关键行：`Offering public key: ... ED25519-CERT`、`Server accepts key: ... ED25519-CERT`、
+`Authenticated to <node> ... using "publickey"`。节点侧可复核信任文件：
+
+```bash
+sudo sshd -T | grep -i trustedusercakeys   # 期望 /etc/ssh/trusted-user-ca-keys.pem
+```
+
+**分工**：`ssh-ca` role 只装信任、建用户、写 sudoers，**不发证书**——它只写
+`/etc/ssh/trusted-user-ca-keys.pem`、`/etc/ssh/sshd_config.d/99-ssh-ca.conf`、`/etc/sudoers.d/zhangsan`；
+用户证书由 `scripts/ssh_user_cert.sh` 用 CA 私钥签发。
+
+### 证书续签
+
+证书到期前用同一命令**重签覆盖**即可；节点配置不变，无需改任何文件：
+
+```bash
+cd /opt/codes/k8s
+bash scripts/ssh_user_cert.sh --ca-key ./ssh_user_ca \
+  --pubkey ~/.ssh/id_ed25519.pub --principals zhangsan \
+  --identity zhangsan@k8s-cluster --validity +30d
+```
+
+- 默认写到 `~/.ssh/id_ed25519-cert.pub`（OpenSSH 自动使用与私钥同名的 `-cert.pub`），覆盖旧证书即完成续期。
+- 检查当前证书有效期与主体：
+
+```bash
+ssh-keygen -L -f ~/.ssh/id_ed25519-cert.pub | grep -E 'Valid|Principals'
+```
+
+- **过期症状**：`Permission denied (publickey,...)`，且 `ssh -v` 中不再出现 `Server accepts key`；重签后立即恢复。
+- **续期节奏**：到期前重签；如 30 天证书每 2–3 周跑一次。`--validity` 用 `ssh-keygen -V` 格式
+  （默认 `+8h`，常用 `+1d`/`+30d`）。
+- **审计**：`--identity` 带日期或批次（如 `zhangsan@k8s-cluster-20261207`），便于在节点日志中定位签发批次。
+- 签发脚本其余行为：缺输入 / CA 私钥不存在 / 用户公钥不存在 / `ssh-keygen` 不可用时 fail fast；证书权限 `0600`。
+
+### 参考：CA 公钥来源与变量
+
+默认 `ssh_ca_keygen: false`（缺 CA 公钥仍 fail fast，保持 T031 语义）。也可用外部已有 CA：
+
+```yaml
+# inventory/group_vars/all/main.yml（或 -e 覆盖）
+ssh_ca_pubkey_file: "/secure/path/ssh_user_ca.pub"   # 推荐文件路径
+# ssh_ca_pubkey: "ssh-ed25519 AAAA... k8s-user-ca"   # 或直接给公钥内容
+ssh_ca_keygen_path: "/secure/path/ssh_user_ca"       # keygen 覆盖路径；默认 <项目根>/ssh_user_ca
+# ssh_ca_keygen_bin: ssh-keygen                      # 缺 ssh-keygen 时 fail fast
+
+ssh_ca_user: "ops"                                   # 运维用户；默认对齐 ansible_user
+ssh_ca_user_manage: true
+ssh_ca_sudoers_rule: "ops ALL=(ALL) NOPASSWD:ALL"    # 按需收窄
+# ssh_ca_principals_file: "/etc/ssh/auth_principals/%u"
+# ssh_ca_principals: ["ops", "k8s-admin"]            # 启用后节点只信任带指定 principal 的证书
+```
+
+```bash
+# 外部已有 CA 时的示例：在安全机器生成，私钥离线保管
+ssh-keygen -t ed25519 -N '' -f /secure/ssh_user_ca -C k8s-user-ca
+# 私钥 /secure/ssh_user_ca（不入库、不上节点）；公钥 /secure/ssh_user_ca.pub 分发到控制端
+```
+
+keygen 语义：私钥 `0600` / 公钥 `0644`，已存在不覆盖；**公钥存在但私钥缺失时 fail fast，拒绝生成半套密钥**；
+控制端缺 `ssh-keygen` 时 fail fast；私钥任务 `no_log: true`。开启 keygen 时生成的公钥会覆盖
+`ssh_ca_pubkey_file`（两者二选一即可）。
 
 关键变量（完整见 `docs/variables.md`）：`ssh_ca_pubkey`/`ssh_ca_pubkey_file`、
 `ssh_ca_trusted_user_ca_keys_file`、`ssh_ca_principals_file`/`ssh_ca_principals`、
 `ssh_ca_user`、`ssh_ca_sudoers_file`、`ssh_ca_sudoers_rule`。缺少 CA 公钥时 role 会 fail fast
 并提示修复变量；sshd 配置写入前执行 `sshd -t` 校验，sudoers 使用 `visudo -cf` 校验。
 
-### SSH 用户证书签发与续签
+### 故障排查
 
-节点侧信任由 `ssh-ca` role 完成（`TrustedUserCAKeys` 不变）；用户侧证书由受控脚本
-`scripts/ssh_user_cert.sh` 签发/续签。**CA 私钥不入库、不复制进仓库**，必须通过外部路径传入。
-
-```bash
-# 签发用户证书（默认有效期 +8h，可用 --validity 覆盖）
-scripts/ssh_user_cert.sh \
-  --ca-key /secure/ssh_ca \           # CA 私钥外部路径（仓库外）
-  --pubkey ~/.ssh/id_ed25519.pub \    # 用户公钥
-  --principals ops \                  # principals（逗号分隔）
-  --identity "ops-$(date +%F)" \      # 证书 identity
-  --validity +8h \                    # 可覆盖，如 +1d
-  --out ~/.ssh/id_ed25519-cert.pub
-```
-
-脚本行为：缺输入/CA 私钥不存在/用户公钥不存在/ssh-keygen 不可用时 fail fast；签发成功后将证书权限设为
-`0600`，并输出证书路径、principals、identity、有效期及 `ssh-keygen -L` 详情。
-
-**续签（重签替换）**：证书到期前用同一命令重新签发，覆盖旧 `*-cert.pub`；节点 `TrustedUserCAKeys` 不变，无需改节点配置。
-建议 identity 带日期/批次便于审计。
-
-**轮换约定**：CA 密钥轮换时，先用新 CA 公钥更新节点 `ssh_ca_pubkey` 并执行 `playbooks/ssh-ca.yml`（可过渡期同时信任新旧 CA，视运维窗口），再用新 CA 私钥签发用户证书；旧 CA 退出后从节点移除。CA 私钥始终离线保管，不入库。
+- **缺少 CA 公钥**：未开 keygen 且未给 `ssh_ca_pubkey`/`ssh_ca_pubkey_file` 时，role 在 `ssh-ca:preflight` fail fast 并提示修改变量。
+- **控制端缺少 `ssh-keygen`**：keygen 开启时 fail fast；安装 `openssh-client/openssh`，或用 `ssh_ca_keygen_bin` 指定绝对路径。
+- **公钥在、私钥没了**：拒绝生成**半套**密钥并 fail fast——换新 CA 或恢复私钥，不要复用残缺密钥对。
+- **私钥泄露/误放**：CA 私钥不得入库、不得分发到节点；一旦怀疑泄露按轮换处理。
+- **CA 轮换**：先用新 CA 公钥**更新节点信任**（改 `ssh_ca_pubkey` 后执行 `playbooks/ssh-ca.yml`；过渡期可同时信任新旧 CA），
+  再用新 CA 私钥签发用户证书，旧 CA 退出后从节点移除。CA 私钥始终离线保管，不入库。
 
 ## K8s 集群证书有效期与续签
 
