@@ -472,6 +472,9 @@ ansible-playbook -i inventory/hosts.ini playbooks/ssh-ca.yml \
 - `ssh_ca_keygen=true` 让 role 在**控制端**生成 CA 密钥对，默认路径 `<repo>/ssh_user_ca`
   （`ssh_ca_keygen_path` 可覆盖）：私钥 `0600`、公钥 `0644`；私钥**不上节点、不入库**
   （`.gitignore` 已覆盖 `/ssh_user_ca*`）。已有 CA 时跳过 keygen，改用 `ssh_ca_pubkey_file`/`ssh_ca_pubkey`。
+- **keygen 会覆盖 CA 输入**：`ssh_ca_keygen=true` 时 role 强制把 `ssh_ca_pubkey_file` 设为
+  `<ssh_ca_keygen_path>.pub`，**内联 `ssh_ca_pubkey` 完全失效**。要换外部 CA 或同时信任多把 CA，
+  必须改回 `ssh_ca_keygen=false`（见「故障排查 · CA 轮换」）。
 - 首跑期望 `failed=0 unreachable=0`；**再跑一次期望 `changed=0`**（幂等）：
 
 ```bash
@@ -503,8 +506,9 @@ ansible -i inventory/hosts.ini k8s_cluster -m ping              # 期望 4/4 pon
 sudo sshd -T | grep -i trustedusercakeys   # 期望 /etc/ssh/trusted-user-ca-keys.pem
 ```
 
-**分工**：`ssh-ca` role 只装信任、建用户、写 sudoers，**不发证书**——它只写
+**分工**：`ssh-ca` role 只装信任、建用户、写 sudoers，**不发证书**——主要写
 `/etc/ssh/trusted-user-ca-keys.pem`、`/etc/ssh/sshd_config.d/99-ssh-ca.conf`、`/etc/sudoers.d/zhangsan`；
+`/etc/ssh/sshd_config` 缺少 `Include /etc/ssh/sshd_config.d/*.conf` 时会补上该行，启用 principals 时另写 principals 文件。
 用户证书由 `scripts/ssh_user_cert.sh` 用 CA 私钥签发。
 
 ### 证书续签
@@ -519,6 +523,7 @@ bash scripts/ssh_user_cert.sh --ca-key ./ssh_user_ca \
 ```
 
 - 默认写到 `~/.ssh/id_ed25519-cert.pub`（OpenSSH 自动使用与私钥同名的 `-cert.pub`），覆盖旧证书即完成续期。
+- 若用 `ssh_ca_keygen_path` 覆盖了路径（或使用外部 CA），把命令里的 `--ca-key` 换成对应私钥路径。
 - 检查当前证书有效期与主体：
 
 ```bash
@@ -556,8 +561,9 @@ ssh-keygen -t ed25519 -N '' -f /secure/ssh_user_ca -C k8s-user-ca
 ```
 
 keygen 语义：私钥 `0600` / 公钥 `0644`，已存在不覆盖；**公钥存在但私钥缺失时 fail fast，拒绝生成半套密钥**；
-控制端缺 `ssh-keygen` 时 fail fast；私钥任务 `no_log: true`。开启 keygen 时生成的公钥会覆盖
-`ssh_ca_pubkey_file`（两者二选一即可）。
+控制端缺 `ssh-keygen` 时 fail fast；私钥任务 `no_log: true`。开启 keygen 时 role 用
+`<ssh_ca_keygen_path>.pub` 强制覆盖 `ssh_ca_pubkey_file`，内联 `ssh_ca_pubkey` 也随之失效；
+keygen 只用于首次生成单向密钥对，**不做多 CA 信任合并**（多 CA/轮换见「故障排查 · CA 轮换」）。
 
 关键变量（完整见 `docs/variables.md`）：`ssh_ca_pubkey`/`ssh_ca_pubkey_file`、
 `ssh_ca_trusted_user_ca_keys_file`、`ssh_ca_principals_file`/`ssh_ca_principals`、
@@ -569,9 +575,19 @@ keygen 语义：私钥 `0600` / 公钥 `0644`，已存在不覆盖；**公钥存
 - **缺少 CA 公钥**：未开 keygen 且未给 `ssh_ca_pubkey`/`ssh_ca_pubkey_file` 时，role 在 `ssh-ca:preflight` fail fast 并提示修改变量。
 - **控制端缺少 `ssh-keygen`**：keygen 开启时 fail fast；安装 `openssh-client/openssh`，或用 `ssh_ca_keygen_bin` 指定绝对路径。
 - **公钥在、私钥没了**：拒绝生成**半套**密钥并 fail fast——换新 CA 或恢复私钥，不要复用残缺密钥对。
+- **私钥在、公钥缺**：同样算**半套**，但 role 没有专门诊断——keygen 的断言只挡「公钥在、私钥缺」，
+  反向会跳过生成，随后 chmod 公钥任务报通用的 file 错误；恢复公钥或改用新的 `ssh_ca_keygen_path` 后重试。
 - **私钥泄露/误放**：CA 私钥不得入库、不得分发到节点；一旦怀疑泄露按轮换处理。
-- **CA 轮换**：先用新 CA 公钥**更新节点信任**（改 `ssh_ca_pubkey` 后执行 `playbooks/ssh-ca.yml`；过渡期可同时信任新旧 CA），
-  再用新 CA 私钥签发用户证书，旧 CA 退出后从节点移除。CA 私钥始终离线保管，不入库。
+- **CA 轮换**（换新 CA，按顺序做）：
+  - **必须 `ssh_ca_keygen=false`**：`ssh_ca_keygen=true` 只用于首次生成一对密钥，**不做信任合并**；
+    它会把 `ssh_ca_pubkey_file` 强制覆盖成 `<ssh_ca_keygen_path>.pub`，内联 `ssh_ca_pubkey` 被完全忽略。
+    开着 keygen 重跑 `ssh-ca.yml` 只是把旧 CA 公钥又写一遍（空操作），换新证书后会
+    `Permission denied (publickey)`。
+  - **过渡期同时信任**：`ssh_ca_keygen=false`，把**新旧两把 CA 公钥按行**写进 `ssh_ca_pubkey`（多行，每行一把），
+    或写进同一个 `ssh_ca_pubkey_file`（文件内两行）；再跑 `playbooks/ssh-ca.yml`，节点同时信任新旧两把 CA。
+  - **切到新 CA**：用新 CA 私钥签发用户证书，**先验证新证书能登录**，再移除旧 CA 公钥并重跑 role（`ssh -v` 出现 `Server accepts key`、
+    `sudo -n id` 为 uid=0），节点只信任新 CA。
+  - **退役旧 CA**：确认所有用户都已换发新证书、旧私钥无引用后再离线销毁；CA 私钥始终不入库、不上节点。
 
 ## K8s 集群证书有效期与续签
 
