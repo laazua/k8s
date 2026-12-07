@@ -1,3 +1,8 @@
+## [2026-12-07] Evaluator · T046 r1 PASS（代码/静态）
+- 证据：t046 6/0、t037 62/0、lint/vars 955/skeleton 27/0/full_flow PASS。
+- 风险（生产阻塞留 T048）：未真机证明 CNI 管理生效/CoreDNS Ready/Pod→VIP；去 bridge 后 Cilium apply 失败会导致节点 NotReady。
+- 下一步：build T047。
+
 ## [2026-12-07] Generator · T046 Cilium CNI 接管/去 bridge（代码侧 ready_for_eval）
 - 目标：T037 收口（Cilium 真接管 CNI、去 bridge 冲突）。
 - 实现：`playbooks/node.yml` 删除 10-bridge.conflist copy，改为 `file state=absent`（node:cni）；`roles/cilium/defaults/main.yml` `cilium_apply=true`；`roles/cilium/templates/cilium.yaml.j2` 增加 `cni-exclusive/write-cni-conf-when-ready/custom-cni-conf=false`。
