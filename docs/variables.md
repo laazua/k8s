@@ -861,6 +861,9 @@
 | **role: ssh-ca** | | |
 | `ssh_ca_pubkey` | `""` | CA 公钥内容（推荐：直接填公钥字符串，如 "ssh-ed25519 AAAA..."） |
 | `ssh_ca_pubkey_file` | `""` | 可选：控制端 CA 公钥文件路径（设置后优先读取文件内容；留空则使用 ssh_ca_pubkey） |
+| `ssh_ca_keygen` | `false` | 可选：在控制端自生成 SSH User CA 密钥对（默认关闭，保持缺公钥 fail fast） |
+| `ssh_ca_keygen_path` | `"{{ playbook_dir \| dirname }}/ssh_user_ca"` | 生成路径（默认项目根路径；私钥=<path>，公钥=<path>.pub；可由 -e/group_vars 覆盖） |
+| `ssh_ca_keygen_bin` | `ssh-keygen` | 控制端 ssh-keygen 命令/路径（缺失时 fail fast，可用 -e 指定绝对路径） |
 | `ssh_ca_trusted_user_ca_keys_file` | `/etc/ssh/trusted-user-ca-keys.pem` | CA 公钥落盘路径（sshd TrustedUserCAKeys 指向此文件） |
 | `ssh_ca_sshd_config_file` | `/etc/ssh/sshd_config.d/99-ssh-ca.conf` | 受管 drop-in 配置路径（优先 sshd_config.d，幂等收敛） |
 | `ssh_ca_sshd_service` | `sshd` | sshd 服务名（按发行版可覆盖） |
@@ -953,4 +956,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **928** 个默认变量。
+共 **931** 个默认变量。

@@ -1,0 +1,92 @@
+---
+# =============================================================================
+# roles/ssh-ca/tasks/keygen.yml — 可选：仅在控制端生成 SSH User CA 密钥对
+# 由 main.yml 在 ssh_ca_keygen=true 时引入；私钥只留控制端，绝不分发到节点/入库/入日志。
+# =============================================================================
+
+- name: "ssh-ca:keygen | 探测控制端 ssh-keygen"
+  ansible.builtin.shell: "command -v {{ ssh_ca_keygen_bin }}"
+  changed_when: false
+  failed_when: false
+  register: ssh_ca_keygen_bin_check
+  delegate_to: localhost
+  run_once: true
+  become: false
+  no_log: true
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 断言 ssh-keygen 可用（缺失 fail fast）"
+  ansible.builtin.assert:
+    that:
+      - ssh_ca_keygen_bin_check.rc == 0
+    fail_msg: >-
+      ssh-ca:keygen fail fast: 控制端缺少 ssh-keygen（{{ ssh_ca_keygen_bin }}），无法生成 SSH User CA 密钥对。
+      修复：在控制端安装 openssh-client/ssh-keygen；或关闭 ssh_ca_keygen 并显式提供 ssh_ca_pubkey/ssh_ca_pubkey_file。
+    success_msg: "ssh-ca:keygen: ssh-keygen 可用"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 检查控制端已有 CA 私钥（存在则不覆盖）"
+  ansible.builtin.stat:
+    path: "{{ ssh_ca_keygen_path }}"
+  register: ssh_ca_keygen_priv_stat
+  delegate_to: localhost
+  run_once: true
+  become: false
+  no_log: true
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 检查控制端已有 CA 公钥（存在则不覆盖）"
+  ansible.builtin.stat:
+    path: "{{ ssh_ca_keygen_path }}.pub"
+  register: ssh_ca_keygen_pub_stat
+  delegate_to: localhost
+  run_once: true
+  become: false
+  no_log: true
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 断言密钥对完整（公钥存在但私钥缺失则 fail fast）"
+  ansible.builtin.assert:
+    that:
+      - not (ssh_ca_keygen_pub_stat.stat.exists and not ssh_ca_keygen_priv_stat.stat.exists)
+    fail_msg: >-
+      ssh-ca:keygen fail fast: 公钥 {{ ssh_ca_keygen_path }}.pub 已存在但私钥缺失，拒绝生成半套密钥或覆盖残留公钥。
+      修复：移走残留公钥，或指定新的 ssh_ca_keygen_path 后重试。
+    success_msg: "ssh-ca:keygen: 密钥对状态完整"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 生成 ed25519 SSH User CA 密钥对（仅控制端，已存在则跳过）"
+  ansible.builtin.command: ssh-keygen -t ed25519 -N '' -C k8s-user-ca -f {{ ssh_ca_keygen_path }}
+  args:
+    creates: "{{ ssh_ca_keygen_path }}"
+  when: not (ssh_ca_keygen_priv_stat.stat.exists or ssh_ca_keygen_pub_stat.stat.exists)
+  delegate_to: localhost
+  run_once: true
+  become: false
+  no_log: true
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 私钥权限 0600（仅控制端）"
+  ansible.builtin.file:
+    path: "{{ ssh_ca_keygen_path }}"
+    mode: "0600"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  no_log: true
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:keygen | 公钥权限 0644（仅控制端，供 role 读取）"
+  ansible.builtin.file:
+    path: "{{ ssh_ca_keygen_path }}.pub"
+    mode: "0644"
+  delegate_to: localhost
+  run_once: true
+  become: false
+  tags: [ssh-ca, "ssh-ca:keygen"]

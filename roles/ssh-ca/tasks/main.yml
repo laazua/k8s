@@ -1,8 +1,19 @@
 ---
 # =============================================================================
 # roles/ssh-ca — SSH User CA 信任 + 免密提权运维用户
-# 安全：只消费 CA 公钥，不生成/不落盘私钥。
+# 安全：默认只消费 CA 公钥；可选 keygen 仅在控制端生成私钥，绝不分发节点。
 # =============================================================================
+
+- name: "ssh-ca:keygen | 可选生成 SSH User CA 密钥对（仅控制端）"
+  ansible.builtin.include_tasks: keygen.yml
+  when: ssh_ca_keygen | bool
+  tags: [ssh-ca, "ssh-ca:keygen"]
+
+- name: "ssh-ca:preflight | 使用自生成公钥作为 ssh_ca_pubkey_file"
+  ansible.builtin.set_fact:
+    ssh_ca_pubkey_file: "{{ ssh_ca_keygen_path }}.pub"
+  when: ssh_ca_keygen | bool
+  tags: [ssh-ca, "ssh-ca:preflight", "ssh-ca:keygen"]
 
 - name: "ssh-ca:preflight | 断言 CA 公钥输入已提供"
   ansible.builtin.assert:
