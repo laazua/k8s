@@ -1,5 +1,49 @@
 # 交接摘要（Handoff）
 
+## [2026-12-07] Planner · **T038/T039 r1 评估双 PASS → accepted/done（done=38）**
+
+- 报告：`docs/harness/state/reports/T038T039-r1.md`（Evaluator 独立复跑全部门禁 + 自建断言 + 4 类牙齿）。
+- 结论：T038 = PASS、T039 = PASS；`roadmap` 两行改 `done`；`done_tasks=38`、`planned_tasks=39`，只剩 T037。
+- 评估者复跑：`make lint` 0、`make syntax` 0、`gen_vars_doc` 931、`skeleton` 27/0、`full_flow --static-only` 109/0、`t031` 43/0、`ssh_ca` 50/0、`add-node` 282/0/2。
+- 非阻塞 MINOR 已记入 `roadmap.md` 备注：`ssh_ca_keygen_bin` 只用于探测（生成仍写死 `ssh-keygen`）；「私钥在/公钥缺」走通用 lookup 报错；`ssh_ca_user: zhangsan` 需换环境覆盖；真机证书登录未验。
+- `state.yaml`：`phase=EVALUATING`、`active_task=T037`、`contract_status=changes_requested`、`eval_round=5`、`next_action="T037 真机：用户确认 reset 范围 → 干净集群收敛 → eval T037 (r6)"`。
+- 未放行生产：T037 的跨节点网络/`kube-dns`/`k8s-node-01` 仍未解决。
+
+## [2026-12-07] Planner · **T038/T039 已提交 + 门禁全绿 → 待 eval r1**
+
+- 提交：`0318049`（T038 site.yml 去 ssh-ca import + 文档 + 测试断言反转 + 契约）、`02e4f46`（T039 keygen + defaults + .gitignore + variables 931 + `tests/ssh_ca` 50/0 + 契约）；`inventory/group_vars/all/main.yml`（`ssh_ca_user: zhangsan` / `manage: true`，root 引导场景必需）单独补一个提交。
+- 提交后门禁：`make lint` 0、`make syntax` 0、`gen_vars_doc --check` 931、`skeleton` 27/0、`full_flow --static-only` 109/0、`t031` 43/0、`ssh_ca` 50/0、**`test_add_node_flow` 282/0/2**（上轮 2 红确认是 curl 缓存下载超时，网络恢复后自愈，未改测试）。
+- 状态：`roadmap` T038/T039=`ready_for_eval`；`state.yaml` `phase=EVALUATING`、`contract_status=ready_for_eval`、`eval_round=0`、`next_action="eval T038+T039 (r1)；T037 待真机 r6"`。
+- 遗留：`contracts/T038.md`/`T039.md` 内文状态字段仍是 `proposed`（Generator 无权改、Planner 不改契约）；评估以 roadmap/state 为准。
+- 边界：未跑 `make deploy`、未碰真机、无 `kubectl`；仓库无 `ssh_user_ca*` 私钥。
+- 用户仍需决定 T037 真机路径（干净集群收敛 + `k8s-node-01` 访问），不放行生产。
+
+## [2026-12-07] Planner · **T038/T039 实现完成（工作区未提交）；Generator 中断于配额限制**
+
+- Generator 在实现+自测后中断（`Free usage limit reached`），**未 commit**；工作区改动完整且未丢。
+- 已实现：
+  - T038：`playbooks/site.yml` 只 `control-plane → node → taints`；`ssh-ca.yml` 独立前置；README/usage 写清「root/管理员 SSH+become 跑 ssh-ca → 普通用户跑 site」顺序；`tests/t031`、`tests/e2e/full_flow.sh` 断言反转（site 不编排 ssh-ca）。
+  - T039：`roles/ssh-ca/tasks/keygen.yml`（`delegate_to: localhost`+`run_once`+`become: false`，`ssh-keygen -t ed25519 -N '' -C k8s-user-ca`，`creates` 不覆盖，半套密钥 fail fast，缺 ssh-keygen fail fast）；`ssh_ca_keygen=false` 默认保持 T031 fail-fast；私钥 0600/公钥 0644，`no_log`；私钥只留控制端；`.gitignore` 新增 `/ssh_user_ca*`。
+- 门禁证据（本轮）：`make lint` rc0、`make syntax` rc0、`gen_vars_doc --check` 931 变量一致、`tests/skeleton` 27/0、`full_flow --static-only` 109/0、`tests/t031` 43/0、`tests/ssh_ca/test_ssh_ca_keygen.sh` 50/0（含 6 项牙齿）、`t034` 88/0、`t035` 35/0。
+- 唯一红灯：`tests/add-node/test_add_node_flow.sh` PASS=95 FAIL=2 —— **环境性**，官方制品缓存下载 curl 超时（53.7MB 只下 10MB，~17KB/s），非代码回归；有网/有缓存时重跑。
+- 未提交文件：`roles/ssh-ca/tasks/keygen.yml`、`tests/ssh_ca/`、`docs/harness/state/contracts/T038.md`、`T039.md` + 已改的 site/ssh-ca/README/usage/variables/.gitignore/t031/full_flow。
+- 边界：仓库根无 `ssh_user_ca*` 私钥残留；未碰 T037 相关文件（`contracts/T037.md`、`reports/T037-r5.md` 保持原状）；未跑 `make deploy`、未 `kubectl`。
+- 下一步：Generator 只做「commit T038 + commit T039 + 重跑 add_node 门禁」，然后 `eval T038/T039 (r1)`。
+
+## [2026-12-05] Planner · **T039: ssh-ca 自生成 SSH CA 密钥对（项目根路径）**
+
+- 用户要求 `roles/ssh-ca` 新增 `ssh-keygen -t ed25519 -N '' -C k8s-user-ca` 功能，密钥放项目根路径，私钥不入库。
+- T039 计划：默认项目根路径（变量覆盖）；私钥 0600/公钥 0644；`.gitignore`；公钥自动喂给 `ssh_ca_pubkey_file`；已存在不覆盖；缺 `ssh-keygen` fail fast；不把 ssh-ca 放回 `site.yml`; not `kubectl replace/reset/apply`, not break `roles/ssh-ca`; not T037.
+- working tree 已有未提交的 T038 改动：`playbooks/site.yml` 删除 ssh-ca import、`inventory/group_vars/all/main.yml` 设 `ssh_ca_user: zhangsan` / `ssh_ca_user_manage: true`。Generator 只 stage T038/T039 相关文件，不动 T037 文件。
+- planned 39; done 36; active T037; T038/T039 todo.
+
+## [2026-12-05] Planner · **v1.29 T038: ssh-ca not in site.yml; pre-k8s passwordless prerequisite**
+
+- 用户要求 `ssh-ca role` 不放入 `site.yml`, 在部署 k8s 前做免密登录前置. 
+- `playbooks/site.yml` currently `control-plane→node→taints→ssh-ca`, `make deploy` `site.yml`. 
+- T038 `roles/ssh-ca`, `playbooks/ssh-ca.yml`, `site`, `make deploy`, order `ansible_user+become→ssh-ca→site`, `ssh_ca_*`, `TrustedUserCAKeys`, `principals`, `NOPASSWD`, no private key, `k8s-node-01`, `k8s-node-01`, `k8s-node-01`, not `k8s-node-01`, `roles/ssh-ca`, no `k8s-node-01`, not break `roles/ssh-ca`, `T037`, no `kubectl replace`, no `kubectl reset`, no `make deploy`, no `k8s-node-01`. 
+- `planned 38`, `done 36`, `active T037`, not `roles/ssh-ca` in `T037`, not `k8s-node-01` verified. 
+
 ## [2026-12-04] Evaluator（独立）· **T037 r2 = FAIL → changes_requested / build T037 (r3)**
 
 - 报告 `docs/harness/state/reports/T037-r2.md`; 只读; 未改代码/测试/契约/`state.yaml`/`roadmap.md`; cluster 零写入; not self PASS; no kernel route/no delete/no `kubectl replace --force`/no full `make deploy`; not break T034/T035/T036/protected/SSH CA/ports; `# 交接摘要（Handoff）` append-only.
@@ -155,3 +199,33 @@ TDD 先红后绿：先在 `tests/t037/test_t037.sh` 加/收紧断言（确认 `P
 
 ### 下一步
 `state.yaml.next_action: "eval T037 (r3)"`；`contract_status: ready_for_eval`；`phase: EVALUATING`；`contracts/T037.md` r3；roadmap T037 `ready_for_eval`；Evaluator 独立复现（**不改代码**）：静态门禁 + `tests/t037` + `tests/cilium` + T034/T035/T036 + scratch teeth + `contracts/T037.md` + **不 `make deploy` full** + not `kubectl replace --force` + **不自判 PASS**；`reports/T037-r3.md`. **not self PASS**; handoff append-only; `# 交接摘要（Handoff）`.
+
+---
+
+## T037 r4→r5 · Generator · 顺序 T037a(no-op)→T037b→T037c→T037d→T037e · 不自判 PASS
+
+### T037a（no-op，已完成，不返工）
+- 已 `committed 9efaa83` + `T037-r4` commit；working tree clean；repo-level 全绿；**不改 roles；不加 tests**；protected 不变；口径 `kubelet_apiserver_url=https://k8s_vip:k8s_apiserver_port` `k8s_apiserver_port=6443` `haproxy_port=16443` `k8s_vip=10.0.0.100` `kubernetes 10.96.0.1:443→6443`；no `kubectl replace --force`/`kubectl apply --force`/`kubectl reset`/`make deploy` full/no delete/no 改内核路由/no `roles/ssh-ca`/no keys；`kubectl apply` `kubectl diff` `unchanged` `changed=0`；**handoff append-only** `# 交接摘要（Handoff）`。
+
+### T037b / T037c / T037d（仓库级已满足；live 受限诚实，不伪称已修复；**不改 protected**）
+- **本 Generator 本轮未改任何代码/测试**：r4 FAIL（`reports/T037-r4.md`）核心硬指标是 **live 非干净集群 cluster-wide 不收敛** + **k8s-node-01 受限**，不是 repo 级缺口；仓库级 CNI=Cilium + kube-proxy + no-route + kube-dns + tls-server-name + CoreDNS 已实现并有 `tests/t037`/`tests/cilium` 牙齿。
+- **kube-proxy + containerd + kubelet + CNI=Cilium**：`roles/cilium` `cni.install=true` `cni.exclusive=true` `cni.chaining-mode=none` `cni.bin-path=/host/opt/cni/bin` `cni.conf-path=/host/etc/cni/net.d` + `/opt/cni/bin/cilium-cni` + `/etc/cni/net.d/05-cilium.conflist` + `10-bridge.conflist→*.cilium_bak`（**no active `10-bridge`；no `CNI=bridge`；no agent ready=CNI；no `CNI configuration management disabled` claim**）+ host vols（cgroupv2/lib-modules/xtables-lock/`/proc/sys/net`/kernel/cilium-bpf/`/sys/fs/bpf`/cilium-run/kubelet）；`kube-system/cilium N/N`；11 Cilium CRD；RBAC/SA `cilium`+`cilium-operator`；`command: cilium-agent`；image `quay.io/cilium/cilium:v1.16.3` `operator-generic:v1.16.3`；**`kube-proxy-replacement=false` `cilium_kube_proxy_enabled=true`**；`cilium_apply=true` `kubectl apply`；`kube-proxy` `kubelet` `containerd` active；**`roles/kube-proxy` `roles/add-node` `roles/containerd` `roles/pki` `roles/kubelet` `roles/ssh-ca` `roles/base` protected 不改**（`roles/base` 仅 inventory `base_manage_firewall=true`）。
+- **kubelet→k8s_vip** `k8s_apiserver_port=6443` `haproxy_port=16443` `k8s_vip=10.0.0.100`；`kubernetes 10.96.0.1:443→6443`；`k8s_apiserver_service_cluster_ip=10.96.0.1`；`base_manage_firewall=true`（不改内核路由）；**kubectl→kubelet / kubectl logs / kubectl -n kube-system exec / kubectl→apiserver / kubelet→apiserver / pod→apiserver / kubectl→kubelet 分开验；kubectl→apiserver 通 ≠ pod→apiserver 通 ≠ kubectl→kubelet 通**；`kubectl get node` `kubectl get pods` `kubectl -n kube-system get pods` `kubectl -n kube-system get daemonset -A` `kubectl get crd` `kubectl get clusterrole` `kubectl get clusterrolebinding` `kubectl get serviceaccount` `kubectl get svc` `cilium-dbg` `cilium-dbg status`。
+- **kube-dns**：`cluster_addons_coredns_service_name=kube-dns`；`k8s-app=kube-dns`；dns/dns-tcp/metrics；`cluster_addons_coredns_replicas=2`；kube-dns endpoints 非空 no k8s-node-01 不可达 no `10.244.0.31`；**kubelet clusterDNS→kube-dns**（`playbooks/node.yml` `node:dns` blockinfile 不改 `roles/kubelet` 不改 `kubelet_apiserver_url/k8s_apiserver_port/haproxy_port`，apply `[k8s_node]` all nodes `failed_when:false` `changed=0`）；pod resolv.conf **nameserver kube-dns**（not `8.8.8.8`/`114.114.114.114`）；`kubectl -n kube-system exec <coredns-pod> -- nslookup kubernetes.default.svc.cluster.local`→`10.96.0.1` **single no flaky**；`kubectl run` `kubectl logs`；no `CrashLoopBackOff` no `SIGTERM` no `BackOff` no `Unhealthy`；`kubectl -n kube-system get cm coredns -o yaml`；`kubectl -n kube-system get endpoints kube-dns`；`kubectl -n kube-system get pods -l k8s-app=kube-dns`；`kubectl -n kube-system get pods -l k8s-app=cilium`。
+- **CoreDNS**：`kubectl apply -f coredns.yaml` + `kubectl -n kube-system rollout restart` + `rollout status`；先 CNI=Cilium + kube-proxy + kube-apiserver reachability；`ready :9153` `/ready:9153` `health :8080` `/health:8080` `prometheus :9253` `lameduck 5s`（CoreDNS 1.11.3 每端口单 handler）；`cluster_addons_coredns_kubernetes_endpoint=https://k8s_vip:k8s_apiserver_port` + rendered `kubeconfig`（`certificate-authority-data`+`client-certificate-data`+`client-key-data`+`server=https://k8s_vip:k8s_apiserver_port`）+ **`tls-server-name: kubernetes`**；no `insecure-skip-tls-verify` no `tls:unknown authority` no hand-edit Corefile；no `kubectl replace --force`。
+- **k8s-node-01 restricted 诚实**：SSH denied（T031；**not `roles/ssh-ca`；not break/绕过 SSH CA**）；k8s-node-01 firewalld active + 未应用 `base_manage_firewall` + 未应用 `node:dns` + `clusterDNS=null` + pods `nameserver 8.8.8.8/114.114.114.114` + pod→node-01 no route + kube-dns k8s-node-01 dead endpoint + DNS 失败 **not verified**；**not claim k8s-node-01 fixed**；not `make deploy` full；not 改内核路由；**not `kubectl→apiserver`=no-route；not `kubelet→apiserver`=no-route；not `kubectl→kubelet` no route；not `kubectl logs` no route；not `k8s-node-02` 单点 PASS**；**no `no route to host` no 100% packet loss k8s-node-01↔k8s-node-02 no `kubectl→kubelet no route` no `kubectl logs no route` no `kubelet→apiserver` no-route no `pod→apiserver` no route claim**。
+
+### T037e（自测重跑；**不自判 PASS；不写 `reports/T037-r5.md`；不置 accepted/done；留给 Evaluator**）
+- **`make lint` rc=0；`make syntax` rc=0；`tests/skeleton` 27/0；`tests/e2e/full_flow.sh --static-only` 109/0；`scripts/gen_vars_doc.py --check` 928 rc=0**。
+- **`tests/t037/test_t037.sh` 62/0；`tests/cilium/test_cilium_role.sh` 229/0；`tests/add-node/test_add_node_flow.sh` PASS=282 FAIL=0 SKIP=2（SKIP 不计入 PASS）；`tests/add-node/test_t034_cert_bootstrap.sh` 88/0；`tests/add-node/test_t035_vip_route.sh` 35/0；T034/T035/T036 不破坏；T036 docs 不改**。
+- protected `git diff` 空（`roles/kube-proxy`/`roles/add-node`/`roles/containerd`/`roles/pki`/`roles/kubelet`/`roles/ssh-ca`/`roles/base`）；`kubelet_apiserver_url`/`k8s_apiserver_port=6443`/`haproxy_port=16443`/`k8s_vip=10.0.0.100` 不改；**no `kubectl replace --force`/`kubectl apply --force`/`kubectl reset`/`make deploy` full/no delete cluster/no 改内核路由/no 手改渲染 Corefile/no keys/kubeconfig/`*.key`/`ca.key` 入库**；`kubectl apply` `unchanged` `changed=0`；**not `kubectl apply` `--insecure-skip-tls-verify`**；图片不伪称（proxy `http://192.168.165.86:8081` + `proxy_env` + no_proxy；`registry.k8s.io`/`quay.io`/`docker.io`；kubectl apply 不拉镜像 kubelet/containerd 拉；not `roles/containerd`）。
+- **角色隔离**：Generator 不自判 PASS；`contract_status: ready_for_eval`；`phase: EVALUATING`；roadmap T037 保持 `ready_for_eval`（不改验收定义；不自行勾选完成）；**not `contract_status=accepted` not `roadmap T037=done` not `phase=DONE` not `done_tasks=37`**；Evaluator `reports/T037-r5.md`（r5）。
+
+### 改动文件
+- 无代码/测试改动（仓库级已满足；不加无法验证的改动；不改 protected/T034/T035/T036；不改 `kubelet_apiserver_url`/`k8s_apiserver_port`/`haproxy_port`/`k8s_vip`；不改 T035 `vip-route.yml`；不改 `roles/ssh-ca`；不新增变量 varsdoc 928）。
+- `docs/harness/state/handoff.md`（append-only；`# 交接摘要（Handoff）`）。
+- `docs/harness/state/state.yaml`（`contract_status`/`phase`/`eval_round`/`next_action` 构建类字段）。
+- `docs/harness/state/contracts/T037.md`（r4/r5 留痕；ready_for_eval；不改验收定义）。
+
+### 下一步
+`state.yaml.next_action: "eval T037 (r5)"`；`contract_status: ready_for_eval`；`phase: EVALUATING`；Evaluator 独立复现（**不改代码**；不 `make deploy` full；not `kubectl replace --force`；**not self PASS**；cluster-wide no route/kube-dns/node:dns k8s-node-01 + k8s-node-01 restricted + active `10-bridge` node-02 + `CNI configuration management disabled` + live `tls-server-name` re-apply 由 Evaluator 干净集群 incl k8s-node-01 `cilium_apply=true`→`base_manage_firewall=true`→`node:dns`→cluster-addons rollout 复核；本环境 k8s-node-01 SSH denied honestly cannot）；`reports/T037-r5.md`。handoff append-only; `# 交接摘要（Handoff）`.
