@@ -66,26 +66,12 @@
       when: kube_proxy_proxy_mode | default('iptables') == 'iptables'
       tags: [node, "node:prereq"]
 
-    # kubelet 只有在 /etc/cni/net.d 下读到 CNI 配置时才会把 NetworkReady 置真。
-    # Cilium 清单的 CRD 注册属独立缺陷（见契约 §7），这里用节点已有的 bridge/host-local
-    # 插件提供最小可用 CNI 配置，让节点可真正 Ready；Cilium 清单落盘仍由 cilium role 负责。
-    - name: "node | 写入最小 CNI 配置（NetworkReady）"
-      ansible.builtin.copy:
-        dest: "/etc/cni/net.d/10-bridge.conflist"
-        content: |
-          {
-            "cniVersion": "0.4.0",
-            "name": "bridge",
-            "plugins": [
-              { "type": "bridge", "bridge": "cni0", "isGateway": true, "ipMasq": true,
-                "ipam": { "type": "host-local", "subnet": "{{ k8s_pod_cidr | default('10.244.0.0/16') }}",
-                          "routes": [{ "dst": "0.0.0.0/0" }] } },
-              { "type": "portmap", "capabilities": { "portMappings": true } }
-            ]
-          }
-        mode: "0644"
-        owner: root
-        group: root
+    # CNI 由 Cilium 接管（T046/T037）：不得写 10-bridge.conflist 与 cilium 冲突。
+    # 清理历史 bridge 配置，避免 Cilium exclusive 与残留 conflist 抢占。
+    - name: "node | 移除历史 bridge CNI 配置（Cilium 接管）"
+      ansible.builtin.file:
+        path: "/etc/cni/net.d/10-bridge.conflist"
+        state: absent
       tags: [node, "node:cni"]
 
     - name: "node | 分发 admin.conf 到工作节点（0600 root:root）"

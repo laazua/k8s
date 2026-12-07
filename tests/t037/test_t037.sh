@@ -51,8 +51,8 @@ check "cilium 渲染 kind: DaemonSet" bash -c "grep -q 'kind: DaemonSet' '$CTMPL
 check "cilium 渲染 kind: ServiceAccount" bash -c "grep -q 'kind: ServiceAccount' '$CTMPL'"
 check "cilium 渲染 kind: ClusterRole" bash -c "grep -q 'kind: ClusterRole' '$CTMPL'"
 check "cilium 渲染 kind: ClusterRoleBinding" bash -c "grep -q 'kind: ClusterRoleBinding' '$CTMPL'"
-check "cilium 默认 render-only 不 apply（cilium_apply 默认 false）" \
-  bash -c "grep -qE '^cilium_apply:[[:space:]]*false' '$CDEF'"
+check "cilium_apply 默认 true（deploy 可生效；T046 收口；仍可配置 false）" \
+  bash -c "grep -qE '^cilium_apply:[[:space:]]*true' '$CDEF'"
 
 # ---------------------------------------------------------------------------
 echo "-- A2 roles/cilium 可选完整 apply（kubectl apply -f cilium_manifest_path；幂等；不伪称）"
@@ -104,21 +104,8 @@ check "node.yml 分发 admin.conf 给 kube-proxy（k8s-node-01 已验证范式�
 #   + content 非空 + node:cni tag；移除任务体 / 改名 node:cni → 红。
 # ---------------------------------------------------------------------------
 T037_CNI_BLOCK=/tmp/opencode/t037-cni-block.txt
-check "node.yml CNI 任务体：ansible.builtin.copy + dest /etc/cni/net.d/10-bridge.conflist(或05-cilium) + 非空 content + node:cni tag（不只 grep /etc/cni/net.d）" \
-  bash -c '
-    awk "/node \| 写入最小 CNI/,/^\$/" "'"$NODE_PLAY"'" > "'"$T037_CNI_BLOCK"'"
-    block="$(cat "'"$T037_CNI_BLOCK"'" 2>/dev/null || true)"
-    [ -n "$block" ] || exit 1
-    printf "%s" "$block" | grep -q "ansible.builtin.copy" || exit 1
-    printf "%s" "$block" | grep -qE "dest:.*\"/etc/cni/net.d/10-bridge\.conflist\"" \
-      || printf "%s" "$block" | grep -qE "dest:.*\"/etc/cni/net.d/05-cilium" \
-      || exit 1
-    printf "%s" "$block" | grep -q "content:" || exit 1
-    printf "%s" "$block" | grep -qw node:cni || exit 1
-    # 任务体非空：content 下存在非注释、非空行
-    printf "%s" "$block" | grep -vE "^[[:space:]]*(#|$)" | grep -qE "\S" || exit 1
-  '
-# kube-proxy 仍是 k8s-node-02/kubelet 节点组件（CNI 与 kube-proxy 缺一不可；kube-proxy-replacement=false）
+check "node.yml CNI 任务体：移除 10-bridge.conflist（Cilium 接管，T046）+ node:cni tag" \
+  bash -c "awk '/移除历史 bridge CNI 配置/{found=1} found && /tags:.*node:cni/{print; exit} found{print}' '$NODE_PLAY' | grep -q 'ansible.builtin.file' && awk '/移除历史 bridge CNI 配置/{found=1} found && /tags:.*node:cni/{print; exit} found{print}' '$NODE_PLAY' | grep -q '10-bridge.conflist' && awk '/移除历史 bridge CNI 配置/{found=1} found && /tags:.*node:cni/{print; exit} found{print}' '$NODE_PLAY' | grep -q 'state: absent'"
 check "kube-proxy 不被移除且 kube-proxy-replacement=false（kubeProxyReplacement=false + kube-proxy active）" \
   bash -c "grep -qE 'role: kube-proxy([[:space:]]|$)' '$NODE_PLAY' && grep -qE '^cilium_kube_proxy_replacement:[[:space:]]*false' '$CDEF' && grep -qE '^cilium_kube_proxy_enabled:[[:space:]]*true' '$CDEF'"
 # T037 真机修复脚本（可复现，不跑全量 deploy；不破坏 T034/T035）
@@ -128,7 +115,7 @@ check "T037 kube-proxy/CNI 脚本请求 kube-proxy + CNI（node:cni）+ kubeconf
 check "scripts/t037 请求 node:dns（kubelet clusterDNS→kube-dns；apply all nodes；不跑全量）" bash -c "grep -q 'node:dns' scripts/t037_node02_network.sh"
 # D5：脚本里 node:cni 必须真实存在于 node.yml 且为 copy 任务（改名/删任务体 → 红）
 check "scripts/t037 node:cni 指向 node.yml 真实 copy 任务" \
-  bash -c "grep -q 'node:cni' scripts/t037_node02_network.sh && grep -qw node:cni '$NODE_PLAY' && grep -q 'ansible.builtin.copy' '$NODE_PLAY'"
+  bash -c "grep -q 'node:cni' scripts/t037_node02_network.sh && grep -qw node:cni '$NODE_PLAY' && grep -qE 'ansible.builtin.(copy|file)' '$NODE_PLAY'"
 # kubelet 不改
 check_not "不改 kubelet_apiserver_url" bash -c "git diff -- roles/ playbooks/ | grep -qE '^[+-].*kubelet_apiserver_url'"
 check_not "不改 k8s_apiserver_port" bash -c "git diff -- roles/ playbooks/ | grep -qE '^[+-].*k8s_apiserver_port'"

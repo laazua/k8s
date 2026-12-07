@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING        # T045 r2 PASS accepted；进入 T046
+phase: EVALUATING      # T046 代码侧就绪，待评/真机验证
 active_task: T046      # Cilium 真正接管 CNI + 去 bridge 冲突（T037 收口）
-contract_status: none  # T046 尚未开工
+contract_status: ready_for_eval  # 代码/静态就绪；真机CNI接管/CoreDNS/一条命令留 T048
 eval_round: 0
-next_action: "build T046（Cilium CNI 接管/T037 收口）→ T047 → T048"
+next_action: "eval T046 (r1)；通过后 build T047"
 
 # 计划摘要（planner 写）
 planned_tasks: 48

@@ -102,7 +102,7 @@
 | `cilium_identity_allocation_mode` | `crd` | - |
 | `cilium_kube_proxy_replacement` | `false` | 默认保留 kube-proxy（项目默认决策 D2）。 |
 | `cilium_kube_proxy_enabled` | `true` | - |
-| `cilium_apply` | `false` | 默认 `cilium_apply=false`：role 只渲染 `cilium_manifest_path`，**不**声称已 applied； 由操作者显式 `kubectl apply -f {{ cilium_manifest_path }}`。 置 `cilium_apply=true`：render+verify 后由本 role 显式执行 `kubectl apply`（幂等；run_once； 不伪称 render 即 applied）。kubectl + kubeconfig 变量化；不泄露/不提交 kubeconfig。 |
+| `cilium_apply` | `true` | `cilium_apply=true`：render+verify 后由本 role 显式执行 `kubectl apply`（幂等；run_once； 不伪称 render 即 applied）。kubectl + kubeconfig 变量化；不泄露/不提交 kubeconfig。 置 false 仅渲染不 apply（需操作者显式 kubectl apply）。 |
 | `cilium_kubectl` | `"{{ k8s_kubectl_binary \| default((k8s_bin_dir \| default('/usr/local/bin')) ~ '/kubectl') }}"` | - |
 | `cilium_kubeconfig_path` | `"{{ cilium_config_dir }}/admin.conf"` | - |
 | `cilium_routing_mode` | `"{{ 'tunnel' if cilium_mode in ['vxlan', 'geneve'] else 'native' }}"` | - |

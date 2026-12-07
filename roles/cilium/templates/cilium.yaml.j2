@@ -88,7 +88,7 @@ data:
   kube-proxy-replacement: "{{ cilium_kube_proxy_replacement | bool | lower }}"
   agent-health-port: "{{ cilium_agent_health_port }}"
   prometheus-serve-addr: ":{{ cilium_agent_prometheus_port }}"
-  # CNI=Cilium（D4/T037）：Cilium agent 安装 CNI——落盘 cilium-cni 到 host /opt/cni/bin，
+  # CNI=Cilium（D4/T037/T046）：Cilium agent 安装 CNI——落盘 cilium-cni 到 host /opt/cni/bin，
   # 写 05-cilium.conflist 到 host /etc/cni/net.d，并排他移除 10-bridge 抢占；
   # Cilium agent ready ≠ CNI 已接管，必须真正安装 CNI（不仅 node.yml 10-bridge 冒充 Cilium）。
   cni.install: "true"
@@ -96,6 +96,9 @@ data:
   cni.chaining-mode: "none"
   cni.bin-path: /host/opt/cni/bin
   cni.conf-path: /host/etc/cni/net.d
+  cni-exclusive: "true"
+  write-cni-conf-when-ready: /host/etc/cni/net.d/05-cilium.conflist
+  custom-cni-conf: "false"
 ---
 apiVersion: apps/v1
 kind: DaemonSet

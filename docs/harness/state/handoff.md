@@ -1,3 +1,10 @@
+## [2026-12-07] Generator · T046 Cilium CNI 接管/去 bridge（代码侧 ready_for_eval）
+- 目标：T037 收口（Cilium 真接管 CNI、去 bridge 冲突）。
+- 实现：`playbooks/node.yml` 删除 10-bridge.conflist copy，改为 `file state=absent`（node:cni）；`roles/cilium/defaults/main.yml` `cilium_apply=true`；`roles/cilium/templates/cilium.yaml.j2` 增加 `cni-exclusive/write-cni-conf-when-ready/custom-cni-conf=false`。
+- 测试：`tests/t046/test_t046_cilium_cni.sh` 6/0；`tests/t037/test_t037.sh` 62/0（按 T046 契约更新 2 处：apply 默认、bridge copy→absent）；`make lint` RC=0；`vars 955` 一致；`skeleton` 27/0；`full_flow --static-only` PASS。
+- 未证实（需真机/T048）：Cilium 实际写 05-cilium.conflist、CNI management enabled、CoreDNS Ready、`nslookup kubernetes.default`=10.96.0.1、Pod→VIP 可达、一条命令 deploy RC=0。风险：去掉 bridge 后若 Cilium 未成功 apply/写 CNI，节点会 NotReady。
+- 下一步：`eval T046 (r1)`（静态）→ `build T047`；T048 真机闭环。
+
 ## [2026-12-07] Evaluator · T045 r2 PASS（accepted）
 - D1 关闭：`roles/containerd/defaults/main.yml:125-126` 防御式 `proxy_env` 取值；测试新增 2 断言。门禁 t045 23/0、base 39/0、lint/vars 955/skeleton 27/0 通过。
 - 下一步：`build T046`（Cilium 真接管 CNI / 去 bridge 冲突 / T037 收口）。
