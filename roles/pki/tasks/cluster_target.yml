@@ -83,6 +83,25 @@
   no_log: true
   tags: ["pki", "pki:cluster"]
 
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kube-apiserver 服务是否存在"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kube-apiserver.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_apiserver_unit
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
 - name: "pki:cluster:{{ pki_target_host }} | 重载 kube-apiserver（master 证书已变）"
   ansible.builtin.systemd:
     name: kube-apiserver
@@ -92,6 +111,26 @@
   when:
     - pki_target_needs_sync | bool
     - pki_target_scope == 'master'
+    - not (pki_apiserver_unit.rc | default(1) == 0 and (pki_apiserver_unit.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kubelet 服务是否存在"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kubelet.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_kubelet_unit
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'node'
   tags: ["pki", "pki:cluster"]
 
 - name: "pki:cluster:{{ pki_target_host }} | 重载 kubelet（node 凭据已变）"
@@ -103,4 +142,5 @@
   when:
     - pki_target_needs_sync | bool
     - pki_target_scope == 'node'
+    - not (pki_kubelet_unit.rc | default(1) == 0 and (pki_kubelet_unit.stdout | default('') | trim) == 'not-found')
   tags: ["pki", "pki:cluster"]
