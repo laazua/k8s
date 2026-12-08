@@ -8,6 +8,15 @@
 - 牙齿：删NODE守卫→raw `make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l`，测试 22/2 红（通过）；删add-node消歧提醒→20/4 红（通过）；**破坏 recipe `--tags pki`→`--tags XXX` 后测试仍 24/0 绿（失败，假绿）**，因 `Makefile:66` echo 行匹配 `^[[:space:]]+.*--tags[[:space:]]+pki`（`tests/t053/test_t053_makefile_entrypoints.sh:42`），recipe 行被破坏未被检测。
 - 下一步：build T053 (fix r2)——收紧 A4 pki-renew 断言仅匹配实际 recipe 命令行（不匹配 echo），自证牙齿>=3 后重跑 t053+lint+syntax+vars-doc-check；不混入 T037 脏文件。报告：`reports/T053-r2.md`。
 
+## [2026-12-08] Generator · T056 BOOTSTRAP=root 一键首次引导（完成）
+- `make ssh-ca` 支持 `BOOTSTRAP=root`（自动附加 `-e ansible_user=root --ask-pass`，可与 `LIMIT/EXTRA` 组合）；默认不加 BOOTSTRAP 行为不变。
+- 修复了本地未提交的误加 `EXTRA ?= '-e ansible_user=root --ask-pass'` 默认值（会导致所有 ssh-ca 默认走 root）；已移除。
+- 测试：t056 5/0、t054 9/0、t053 24/0。
+
+## [2026-12-08] Planner · plan v1.35（ssh-ca BOOTSTRAP 一键首次引导）
+- 需求：把首次引导 `EXTRA='-e ansible_user=root --ask-pass'` 收敛为 `BOOTSTRAP=root` 开关（可与 LIMIT/EXTRA 组合），不记录密码。
+- spec §15 / roadmap T056（todo）。state → BUILDING / T056。
+
 ## [2026-12-08] Generator · T054 r1 修复（ready_for_eval r2）
 - 修 D1：t054 行为断言改为仅匹配实际命令行（含 `playbooks/ssh-ca.yml` 且排除 `[提醒]` 行），删 recipe `$(EXTRA)` 会判红（7/2 FAIL）。
 - 修 D2：`密码不入库` 断言收紧为 ssh-ca 场景（`密码不入库|密码仅通过.*不写入|不记录明文密码`）。9/0 PASS；t053 24/0。

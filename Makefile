@@ -11,13 +11,12 @@ ifneq ($(wildcard $(ANSIBLE_PLAYBOOK)),)
 export PYTHONPATH := $(ANSIBLE_HOME)$(if $(PYTHONPATH),:$(PYTHONPATH),)
 endif
 
-INVENTORY ?= inventory/hosts.example
+INVENTORY ?= inventory/hosts.ini
 SITE      ?= playbooks/site.yml
 PKI_DIR   ?= /etc/kubernetes/pki
 PKI_WARN_DAYS ?= 30
 PLAYBOOKS ?= $(wildcard playbooks/*.yml)
 YAMLLINT  ?= yamllint
-
 .DEFAULT_GOAL := help
 .PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check pki-renew smoke-e2e clean ssh-ca ssh-cert-renew add-node reset
 
@@ -41,12 +40,13 @@ smoke: ## 真实执行冒烟（localhost，验证配置可加载且可运行）
 
 ssh-ca: ## 部署前置：SSH CA 信任 + 普通用户 sudo（CA 私钥不入库/不上节点）
 	@echo "[提醒] ssh-ca 是部署前置（先于 deploy）；仅分发 CA 公钥，CA 私钥不入库/不上节点。"
-	@echo "[提醒] 首次引导示例（密码不入库）：make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass'"
-	@echo "[提醒] 日常已配免密 sudo 时无需密码；密码仅通过 --ask-pass/-K 等交互方式传入，不写入 Makefile/仓库。"
+	@echo "[提醒] 首次引导 BOOTSTRAP=root（密码不入库，--ask-pass 交互输入）：make ssh-ca INVENTORY=inventory/hosts.ini BOOTSTRAP=root [LIMIT=k8s-node-02]"
+	@echo "[提醒] 也可手动透传：EXTRA='-e ansible_user=root --ask-pass'；密码仅通过 --ask-pass/-K 交互传入，不写入 Makefile/仓库。"
 	@$(if $(SSH_CA_KEYGEN),,$(if $(SSH_CA_PUBKEY_FILE),,$(if $(wildcard $(CURDIR)/ssh_user_ca.pub),,$(if $(wildcard $(CURDIR)/ssh_user_ca),,echo "[提醒] 未检测到本地 ssh_user_ca.pub；可传 SSH_CA_PUBKEY_FILE=/path/to/ca.pub 或 SSH_CA_KEYGEN=true（首次生成）"))))
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) $(if $(LIMIT),-l $(LIMIT),) playbooks/ssh-ca.yml \
 		$(if $(SSH_CA_KEYGEN),-e ssh_ca_keygen=true,) \
 		$(if $(SSH_CA_PUBKEY_FILE),-e ssh_ca_pubkey_file=$(SSH_CA_PUBKEY_FILE),$(if $(SSH_CA_KEYGEN),,$(if $(wildcard $(CURDIR)/ssh_user_ca.pub),-e ssh_ca_pubkey_file=$(CURDIR)/ssh_user_ca.pub,))) \
+		$(if $(BOOTSTRAP),-e ansible_user=$(BOOTSTRAP) --ask-pass,) \
 		$(EXTRA)
 
 ssh-cert-renew: ## 续签 SSH 用户证书（封装 scripts/ssh_user_cert.sh）

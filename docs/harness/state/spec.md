@@ -663,3 +663,18 @@
 ### 14.3 任务落点
 - **T054**：ssh-ca Makefile 首次引导透传（LIMIT/EXTRA + 提醒 + 测试）。
 
+## 15. 规格增量（v1.35，2026-12-08）— ssh-ca 首次引导一键参数
+
+> 背景：用户反馈首次引导仍需手写 `EXTRA='-e ansible_user=root --ask-pass'`，希望 `make ssh-ca` 更直接。
+
+### 15.1 目标/约束
+- **G29**：`make ssh-ca` 提供显式首次引导开关（如 `BOOTSTRAP=root`），自动附加 root 用户与交互式密码询问，无需手写 EXTRA。
+- **C34 仍适用**：不接收/不记录明文密码值；仅触发 `--ask-pass` 交互。
+
+### 15.2 验收
+- **A40**：`make ssh-ca INVENTORY=... BOOTSTRAP=root` 等价于首次引导（含 `-e ansible_user=root --ask-pass`，可与 `LIMIT=` 组合）；默认不启用 BOOTSTRAP 时行为不变。
+- **A41**：help/提醒给出该用法；不存密码。
+
+### 15.3 任务落点
+- **T056**：make ssh-ca BOOTSTRAP 一键首次引导。
+

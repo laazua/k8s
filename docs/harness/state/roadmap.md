@@ -189,6 +189,12 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T054 | done | make ssh-ca 支持首次引导（LIMIT/EXTRA 透传 + 提醒） | `Makefile`, `tests/t053` 或 `tests/t054`（静态断言）, `docs/usage.md`（按需） | `make ssh-ca` 支持 `LIMIT=`（`-l`）与 `EXTRA='...'` 透传（可用于 `-e ansible_user=root --ask-pass`）；不接收明文密码变量；help/提醒含首次引导示例与“不入库”说明；不改 playbook 语义；静态测试/牙齿通过 [G28/C32/C34/A37/A38/A39] | T053 | 静态断言 + `make -n`/行为检查 + lint/syntax | normal |
 
+### 增量任务（v1.35，2026-12-08）— ssh-ca 首次引导一键参数
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T056 | done | make ssh-ca BOOTSTRAP=root 一键首次引导 | `Makefile`, `tests/`（静态断言）, `docs/usage.md`（按需） | `make ssh-ca BOOTSTRAP=root` 自动附加 `-e ansible_user=root --ask-pass`（可与 `LIMIT/EXTRA` 组合）；不记录密码；默认行为不变；提醒含用法 [G29/C34/A40/A41] | T054 | 静态断言 + `make -n`/行为检查 | normal |
+
 ## 依赖与并行
 
 ```

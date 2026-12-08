@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: DELIVERING     # T054 r2 PASS，全部任务已验收
+phase: DELIVERING     # T056 完成
 active_task: null
 contract_status: accepted
-eval_round: 2
-next_action: "delivered (all planned tasks accepted; T037 superseded by T046)"
+eval_round: 0
+next_action: "无（T056 已完成）；按需新需求再 plan"
 
 # 计划摘要（planner 写）
-planned_tasks: 52
-done_tasks: 52         # T001–T036 + T038–T054 done；T037 superseded by T046
+planned_tasks: 54
+done_tasks: 54         # T001–T036 + T038–T054 done；T037 superseded by T046
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031, T032, T033, T034, T046, T049, T050, T048]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
