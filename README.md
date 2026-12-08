@@ -34,7 +34,8 @@ make ssh-cert-renew CA_KEY=./ssh_user_ca PUBKEY=~/.ssh/id_ed25519.pub PRINCIPALS
 make deploy INVENTORY=inventory/hosts.ini                    # 部署/收敛
 make reset  INVENTORY=inventory/hosts.ini RESET_CONFIRM=yes  # 破坏性清理（保留 SSH/sudo/CA）
 
-# 节点（配置~/..kube/config和sudo ip route replace <k8s_vip>/32 dev <k8s_vip_interface>）
+# 节点（配置~/.kube/config和sudo ip route replace <k8s_vip>/32 dev <k8s_vip_interface>）
+# 控制端(当前项目所在主机)期望 /etc/kubernetes/admin.conf、/usr/local/bin/kubectl
 make add-node INVENTORY=inventory/hosts.ini NODE=k8s-node-02 # 新增 worker（自动处理节点侧 admin.conf/VIP 路由）
 
 # 证书
