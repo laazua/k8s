@@ -43,7 +43,7 @@ check_grep "pki-renew 提醒 SAN/强制重签" Makefile 'PKI_FORCE_REGEN|强制�
 echo "-- A4 薄封装（命令行锚定）"
 check_grep "ssh-ca 调用 playbooks/ssh-ca.yml（recipe）" Makefile '^[[:space:]]+.*playbooks/ssh-ca\.yml'
 check_grep "add-node 调用 playbooks/add-node.yml（recipe）" Makefile '^[[:space:]]+.*playbooks/add-node\.yml'
-check_grep "pki-renew 调用 --tags pki（recipe）" Makefile '^[[:space:]]+.*--tags[[:space:]]+pki'
+check_grep "pki-renew 调用 --tags pki（recipe）" Makefile '^[[:space:]]+\$\(ANSIBLE_PLAYBOOK\).*playbooks/site\.yml.*--tags[[:space:]]+pki'
 
 echo ""
 echo "T053 结果: $PASS PASS, $FAIL FAIL"
