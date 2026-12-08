@@ -171,6 +171,18 @@
 | T050 | done | 部署完整性门禁（清单枚举 + 配置键校验 + verify 可诊断） | `roles/cilium/`, `playbooks/verify.yml`, `tests/`, `docs/usage.md`, `docs/harness/state/contracts/T050.md` | 完整性清单测试逐项断言（SA/RBAC/CRD/ConfigMap/DS/Deployment；cilium-cni、conflist、kubectl、节点二进制）；删除任一项判红；ConfigMap 键全部为 agent 真实 flag（点号/未知键判红，校验方式可复现）；配置变更→重启→Ready 证据链存在（不重启判红）；`verify` 失败信息含缺失项与修复提示；`make deploy` 首跑 RC=0、二次 `changed=0` [G23/C26/C27/A29/A30/D17] | T046 | TDD 反向断言（缺组件/错键/不重启逐一判红）+ lint/syntax + 真机最小复验 | normal |
 | T051 | done | 干净状态重装入口（确认 + 范围 + 保留 SSH/CA） | `playbooks/reset.yml`（名称可变）, `Makefile`, `docs/usage.md`, `tests/`, `docs/harness/state/contracts/T051.md` | 缺显式确认参数 → 拒绝且零变更；范围可选（all/分组/单机）；清理后 `/etc/ssh`、`/etc/sudoers*`、SSH CA 信任与 CA 私钥仍在；`--check` 零写入；二次执行 `changed=0`；清理后同一 inventory `make deploy` RC=0（可复现）；不删除 inventory/仓库文件 [G25/C29/A32] | T043,T044,T045 | TDD 静态 + 沙箱 + 真机（用户确认范围后）清理→重装 + 牙齿（去确认参数/越界路径→红） | normal |
 
+### 增量任务（v1.32，2026-12-08）— 新增 worker 节点接入现有集群
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T052 | done | 新增 worker 节点接入现有集群（add-node 实证） | `playbooks/add-node.yml`（按需）, `docs/usage.md`, `tests/add-node/`（按需）, `docs/harness/state/contracts/T052.md` | 在不重建现有集群前提下新增 1 台 worker：inventory 新增主机后 `add-node.yml -l <new-node>` RC=0；`kubectl get node <new-node>` Ready（非 control-plane）；Cilium/CoreDNS 正常；新节点 Pod 可解析 DNS 且可达 `https://k8s_vip:k8s_apiserver_port`；二次执行 changed=0；既有 4 节点 Ready、既有 Pod 无异常重启；不重建/轮换 CA、不影响既有节点。无真实新主机则给出沙箱/静态证据并标记受限未验（不宣称 PASS）[G26/C24/C30/C31/A33/D18] | T048 | 沙箱/静态回归 + 真机 add-node（有新主机时）+ 幂等二次 + 牙齿 | normal |
+
+### 增量任务（v1.33，2026-12-08）— Makefile 运维入口收拢
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T053 | done | Makefile 收拢 SSH CA/部署/加节点/证书续签入口 + 消歧提醒 | `Makefile`, `README.md`（按需）, `docs/usage.md`（按需）, `tests/`（静态断言） | `make help` 暴露 `ssh-ca`/`ssh-cert-renew`/`deploy`/`add-node`/`pki-check`/`pki-renew`；`add-node` 无 `NODE` 时失败并打印提醒：`ip route replace <k8s_vip>/32 dev <k8s_vip_interface>`+`admin.conf` 拷贝是“长期外部主机 kubectl 访问 VIP”手工前置，**不是**新 worker 注册前提，add-node 自动处理节点侧 admin.conf/VIP 路由；`ssh-ca`/`pki-renew` 含安全提醒；Makefile 仅薄封装不改 playbook 语义；lint/syntax/静态测试通过 [G27/C32/C33/A34/A35/A36/D19] | T052 | 静态断言 + `make -n`/help 检查 + lint/syntax | normal |
+
 ## 依赖与并行
 
 ```

@@ -1,3 +1,25 @@
+## [2026-12-08] Generator · T053 Makefile 入口收拢（ready_for_eval）
+- Makefile 新增薄封装目标：`ssh-ca`、`ssh-cert-renew`、`add-node`、`pki-renew`（保留 `deploy`/`pki-check`/`reset`）。
+- `add-node` 无 `NODE` 失败并打印消歧提醒：`ip route replace <k8s_vip>/32 dev <k8s_vip_interface>` + `admin.conf` 拷贝是“长期外部主机 kubectl 访问 VIP”手工前置，**不是**注册新 worker 节点前提；add-node 自动处理节点侧 admin.conf 分发与 VIP 路由救急（仅本节点）。
+- `ssh-ca`/`pki-renew` 含安全/滚动重启提醒。测试：`tests/t053/test_t053_makefile_entrypoints.sh` 20/0；`make lint` OK。
+
+## [2026-12-08] Planner · plan v1.33（Makefile 入口收拢 + 消歧提醒）
+- 需求：把 4 类功能入口收拢到 Makefile（SSH CA 免密/提权 + SSH 证书续签；部署 K8s；新增 worker 节点；K8s 证书续签/检查）。
+- 特别消歧（必须在 add-node 入口提醒）：`ip route replace <k8s_vip>/32 dev <k8s_vip_interface>` 与 `admin.conf` 拷贝是“长期外部主机 kubectl 访问 VIP”的手工前置，**不是**注册新 worker 节点前提；add-node 自动处理节点侧 admin.conf 分发与 VIP 路由救急。
+- spec §13 / roadmap T053（todo）；state → BUILDING / T053。
+
+## [2026-12-08] Generator · T052 新增 worker 节点接入（实机 PASS）
+- 节点：`k8s-node-02 192.168.165.75`（ssh-ca 引导后 zhangsan 免密+sudo OK）。inventory 已新增。
+- 修复：`playbooks/add-node.yml` 补齐 admin.conf 分发/clusterDNS/kube-proxy/cilium（原缺 kube-proxy+cilium 导致 node NotReady）；verify 改为“admin.conf 若存在须 0600”（与 node.yml 行为对齐）；`tests/add-node/test_add_node_flow.sh` 同步。
+- 真机：add-node r4 RC=0，node-02 Ready；cilium agent Running；node-02 上 Pod DNS=10.96.0.1、VIP 10.0.0.100:6443 TCP open、10.96.0.1:443 TCP open、跨节点 ping 0% loss；既有 4 节点 Ready。
+- 幂等：r7 RC=0 `ok=258 changed=0 failed=0`（r5/r6 为修复自振荡收敛）。
+- 注意：控制端执行 add-node 需显式传 `add_node_verify_kubeconfig/kubectl`（本机 kubeconfig 不在默认路径）；未提交，T037 脏文件仍排除。
+
+## [2026-12-08] Planner · plan v1.32（新增 worker 节点接入）
+- 新增需求：在不重建现有集群前提下加入 1 个新 worker 节点。
+- spec 增量 §12（G26/C30/C31/A33/D18/R11）：add-node 单命令 RC=0、节点 Ready、DNS/VIP 可达、二次 changed=0、既有节点不受影响；无真实新主机则受限未验（C13/C14）。
+- roadmap 新增 T052（todo，deps T048，QAgate normal）。state：phase=BUILDING，active_task=T052，next_action=build T052（先确认新节点 IP/SSH 凭据）。
+
 ## [2026-12-08] Generator/Evaluator · T048/T049/T050/T051 收口（PASS，待提交）
 - 真机（按确认范围清理后）：deploy_t049_clean1b RC=0；幂等 deploy_t049_clean2_idem RC=0 且 4 台 changed=0。功能面：4/4 Ready、cilium DS 4/4、CoreDNS 2/2、DNS=10.96.0.1、Pod->VIP:6443 TCP open、Pod->10.96.0.1:443 open、跨节点/host↔pod 0% 丢包。
 - T049 根因修复：`cilium_enable_endpoint_routes=true`（agent flag `enable-endpoint-routes`）。T049 幂等修复：kubelet clusterDNS 改为模板渲染（去 blockinfile 振荡）。

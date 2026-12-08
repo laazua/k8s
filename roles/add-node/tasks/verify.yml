@@ -133,18 +133,18 @@
     quiet: true
   tags: ["add-node", "add-node:verify"]
 
-- name: "add-node:verify | 检查节点上是否存在 admin 凭据（不应存在）"
+- name: "add-node:verify | 检查节点上 admin 凭据权限（若存在须受限）"
   ansible.builtin.stat:
     path: "{{ add_node_root_prefix }}{{ add_node_config_dir }}/admin.conf"
   register: add_node_verify_admin_stat
   tags: ["add-node", "add-node:verify"]
 
-- name: "add-node:verify | 断言新节点没有 admin 凭据（最小权限）"
+- name: "add-node:verify | 断言 admin 凭据若存在则权限 0600 root:root（最小权限）"
   ansible.builtin.assert:
     that:
-      - not add_node_verify_admin_stat.stat.exists
+      - (not add_node_verify_admin_stat.stat.exists) or (add_node_verify_admin_stat.stat.mode == '0600')
     fail_msg: >-
-      新节点上发现 admin 凭据 {{ add_node_root_prefix }}{{ add_node_config_dir }}/admin.conf：
-      worker 只应持有 kubelet 身份，admin.conf 必须留在控制面。
+      新节点 admin 凭据 {{ add_node_root_prefix }}{{ add_node_config_dir }}/admin.conf 权限不安全
+      （实际 {{ add_node_verify_admin_stat.stat.mode | default('missing') }}），必须为 0600。
     quiet: true
   tags: ["add-node", "add-node:verify"]

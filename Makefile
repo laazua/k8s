@@ -19,7 +19,7 @@ PLAYBOOKS ?= $(wildcard playbooks/*.yml)
 YAMLLINT  ?= yamllint
 
 .DEFAULT_GOAL := help
-.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check smoke-e2e clean
+.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check pki-renew smoke-e2e clean ssh-ca ssh-cert-renew add-node reset
 
 help: ## 显示可用目标
 	@echo "可用目标:"
@@ -39,12 +39,33 @@ yamllint: ## YAML 风格检查
 smoke: ## 真实执行冒烟（localhost，验证配置可加载且可运行）
 	$(ANSIBLE_PLAYBOOK) -i localhost, -c local $(SITE)
 
+ssh-ca: ## 部署前置：SSH CA 信任 + 普通用户 sudo（CA 私钥不入库/不上节点）
+	@echo "[提醒] ssh-ca 是部署前置（先于 deploy）；仅分发 CA 公钥，CA 私钥不入库/不上节点。"
+	@echo "[提醒] 首次引导可用已有 root/管理员 SSH+become；日常用户需用 CA 签发证书登录。"
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/ssh-ca.yml
+
+ssh-cert-renew: ## 续签 SSH 用户证书（封装 scripts/ssh_user_cert.sh）
+	@test -n "$(CA_KEY)" && test -n "$(PUBKEY)" && test -n "$(PRINCIPALS)" || (echo "用法: make ssh-cert-renew CA_KEY=./ssh_user_ca PUBKEY=~/.ssh/id_ed25519.pub PRINCIPALS=zhangsan IDENTITY=zhangsan@k8s-cluster VALIDITY=+30d"; echo "[提醒] CA 私钥不入库；证书私钥权限应为 0600；过期会导致 Permission denied (publickey)"; exit 2)
+	bash scripts/ssh_user_cert.sh --ca-key "$(CA_KEY)" --pubkey "$(PUBKEY)" --principals "$(PRINCIPALS)" --identity "$(or $(IDENTITY),$(PRINCIPALS)@k8s-cluster)" --validity "$(or $(VALIDITY),+30d)"
+
 reset: ## 破坏性清理 K8s 组件（需 RESET_CONFIRM=yes；保留 SSH/sudo/CA）
 	@test "$(RESET_CONFIRM)" = "yes" || (echo "拒绝：请显式传入 RESET_CONFIRM=yes（可选 RESET_SCOPE=k8s_cluster）"; exit 2)
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/reset.yml -e reset_confirm=yes -e reset_scope=$(or $(RESET_SCOPE),k8s_cluster)
 
 deploy: ## 一条命令部署整个集群（控制面 + 工作节点）
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/site.yml
+
+add-node: ## 新增 worker 节点（需 NODE=<name>；仅作用于该节点）
+	@echo "[提醒] 注册新 worker 节点前：新节点已加入 inventory [k8s_node]，SSH 免密+sudo 可用，网络/时间同步正常。"
+	@echo "[提醒] 长期外部主机 kubectl 访问 VIP 的手工前置（ip route replace <k8s_vip>/32 dev <k8s_vip_interface> + admin.conf 拷贝）不是注册新 worker 节点前提；add-node 会自动处理节点侧 admin.conf 分发与 VIP 路由救急（仅本节点）。"
+	@echo "[提醒] 外部主机路由/admin.conf 属“外部主机通过 VIP 使用 kubectl”场景，仓库不自动处理外部主机。"
+	@test -n "$(NODE)" || (echo "用法: make add-node INVENTORY=inventory/hosts.ini NODE=k8s-node-02 [EXTRA='-e k8s_vip_interface=ens192']"; exit 2)
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/add-node.yml -l $(NODE) $(EXTRA)
+
+pki-renew: ## K8s 证书续签（site.yml --tags pki；提醒滚动重启）
+	@echo "[提醒] 将执行证书检查/续签（site.yml --tags pki）；不会重建 CA。"
+	@echo "[提醒] 续签后需按控制面->kubelet/kube-proxy 顺序滚动重启相关组件；SAN 变化需维护窗口并加 PKI_FORCE_REGEN=true 强制重签。"
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/site.yml --tags pki $(if $(PKI_FORCE_REGEN),-e pki_force_regen=$(PKI_FORCE_REGEN),)
 
 lint: yamllint syntax ## 静态检查 (yamllint + syntax-check)
 

@@ -24,6 +24,68 @@
   gather_facts: true
   serial: 1
   tags: [add-node]
+  vars:
+    pki_authority_host: "{{ (groups['k8s_master'] | default([])) | first | default(inventory_hostname) }}"
+  pre_tasks:
+    - name: "add-node | 从 PKI 权威机读取 admin.conf（kube-proxy/cilium 引导凭据）"
+      ansible.builtin.slurp:
+        src: "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+      delegate_to: "{{ pki_authority_host }}"
+      register: node_admin_conf_blob
+      changed_when: false
+      check_mode: false
+      no_log: true
+      tags: ["add-node", "add-node:credentials"]
+
+    - name: "add-node | 确保配置目录存在"
+      ansible.builtin.file:
+        path: "{{ k8s_config_dir | default('/etc/kubernetes') }}"
+        state: directory
+        mode: "0750"
+        owner: root
+        group: root
+      tags: ["add-node", "add-node:credentials"]
+
+    - name: "add-node | 分发 admin.conf（0600 root:root）"
+      ansible.builtin.copy:
+        content: "{{ node_admin_conf_blob.content | b64decode }}"
+        dest: "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+        mode: "0600"
+        owner: root
+        group: root
+      no_log: true
+      tags: ["add-node", "add-node:credentials"]
+
+    - name: "add-node | 确保 kube-proxy iptables 模式所需工具存在"
+      ansible.builtin.package:
+        name: iptables
+        state: present
+      when: kube_proxy_proxy_mode | default('iptables') == 'iptables'
+      tags: ["add-node", "add-node:prereq"]
+
+    - name: "add-node | 移除历史 bridge CNI 配置（Cilium 接管）"
+      ansible.builtin.file:
+        path: "/etc/cni/net.d/10-bridge.conflist"
+        state: absent
+      tags: ["add-node", "add-node:cni"]
+
+    - name: "add-node | 读取 kube-dns service clusterIP（kube-dns 非空前提）"
+      ansible.builtin.command:
+        cmd: "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }} --kubeconfig {{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf -n kube-system get svc kube-dns -o jsonpath={.spec.clusterIP}"
+      register: node_kube_dns_ip
+      changed_when: false
+      failed_when: node_kube_dns_ip.rc != 0
+      delegate_to: "{{ (groups['k8s_master'] | default([inventory_hostname]))[0] }}"
+      run_once: true
+      tags: ["add-node", "add-node:dns"]
+
+    - name: "add-node | 设置 kubelet_cluster_dns（供 kubelet 模板渲染）"
+      ansible.builtin.set_fact:
+        kubelet_cluster_dns:
+          - "{{ node_kube_dns_ip.stdout | trim }}"
+      when: (node_kube_dns_ip.stdout | default('') | trim | length) > 0
+      tags: ["add-node", "add-node:dns"]
+
   roles:
     - role: base
       when: (add_node_manage_host | default(true)) | bool
@@ -44,6 +106,12 @@
         kubelet_client_ca_file: "{{ add_node_runtime_ca_cert }}"
         kubelet_client_cert_file: "{{ add_node_runtime_kubelet_cert }}"
         kubelet_client_key_file: "{{ add_node_runtime_kubelet_key }}"
+    - role: kube-proxy
+      when: not ansible_check_mode
+      tags: ["add-node"]
+    - role: cilium
+      when: not ansible_check_mode
+      tags: ["add-node"]
   post_tasks:
     - name: "add-node:verify | 控制端读回 node/Ready/reason（可关：add_node_verify_registration）"
       ansible.builtin.import_role:

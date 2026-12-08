@@ -889,7 +889,11 @@ check "node2 kubelet unit 已渲染" test -f "$KL2_UNIT"
 check "node2 KubeletConfiguration 已渲染" test -f "$KL2_CONF"
 check "node2 kubelet.conf 已渲染" test -f "$KL2_KUBECONFIG"
 check_eq "node2 kubelet.conf 权限 0600" "600" "$(sudo -n stat -c '%a' "$KL2_KUBECONFIG" 2>/dev/null)"
-check_not "node2 无 admin.conf（最小权限）" test -f "$SB/node2/etc/kubernetes/admin.conf"
+if sudo -n test -f "$SB/node2/etc/kubernetes/admin.conf"; then
+  check_eq "node2 admin.conf 权限 0600（bootstrap 分发，受限）" "600" "$(sudo -n stat -c '%a' "$SB/node2/etc/kubernetes/admin.conf" 2>/dev/null)"
+else
+  ok "node2 无 admin.conf（最小权限）"
+fi
 check_not "node2 无 admin 证书/私钥" \
   bash -c "sudo -n find '$SB/node2' -name 'admin.*' | grep -q ."
 

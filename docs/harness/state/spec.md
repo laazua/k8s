@@ -579,3 +579,69 @@
 - **T051**：干净状态重装入口（A32）。
 - **T048**：最终一条命令真机验收，按 C25/A28 判定，证据落报告。
 
+## 12. 规格增量（v1.32，2026-12-08）— 新增 worker 节点接入现有集群
+
+> 背景：T048 已在 4 节点（3 master + 1 node）上验证干净部署/幂等/功能面通过。用户新增需求：在**不重建现有集群**的前提下，为当前集群加入一个新的 worker 节点。
+
+### 12.1 新增目标（G）
+
+- **G26 · 新增节点可加入现有集群**：在集群已运行（控制面/既有 worker 正常）的前提下，向 inventory 新增一台 worker，
+  仅对该节点执行一次 add-node，即可将其纳入集群并承载业务 Pod；不重建 CA、不重装/不影响既有节点。
+
+### 12.2 新增约束/不变量（C）
+
+- **C30 · 加节点不破坏既有集群**：add-node 只作用于 `-l <new-node>` 指定目标；不得重建/轮换 CA（复用 C24）；
+  不得重启/变更既有 master/既有 worker 的服务与证书；既有节点 `Ready` 状态与 Pod 运行不受影响。
+- **C31 · 新节点与现网口径一致**：新节点走与现有 node 相同入口（`playbooks/add-node.yml`），复用已验证的数据面/代理/SSH/证书自举口径
+  （C4/C24/C25/C28）；`kubelet_apiserver_url=https://k8s_vip:k8s_apiserver_port`（6443），不切 haproxy 端口。
+
+### 12.3 新增验收（A）
+
+- **A33 · 新 worker 加入现有集群**：在 inventory `[k8s_node]` 新增目标主机并具备 SSH/sudo 前提后，
+  `ansible-playbook -i inventory/hosts.ini playbooks/add-node.yml -l <new-node>` **RC=0**；
+  `kubectl get node <new-node>` 为 `Ready`（非 control-plane 角色）；Cilium agent 在该节点 Ready；CoreDNS 可用；
+  该节点可调度 Pod 且 Pod 可访问 `kubernetes.default.svc.cluster.local` / `https://k8s_vip:k8s_apiserver_port`；
+  二次执行 `changed=0`；既有 4 节点仍 Ready、既有 Pod 无异常重启（验收前后对比）。
+  若无真实新主机，必须显式声明“受限未验”，不得宣称 PASS（C13/C14）。
+
+### 12.4 决策/假设
+
+- **D18 · 新节点前置与命名**：新节点按既有约定提供（可达 IP、主机名、SSH 免密+sudo、时间同步、与集群网络互通）；
+  先完成 SSH 信任（按 T039/T040 口径）再执行 add-node。默认不改现有 inventory 的既有条目，只新增节点条目。
+- **风险 R11（中）**：当前环境仅 4 台真实主机均已入集群；若无第 5 台空闲主机，A33 真机实证受限，只能做静态/沙箱回归+操作手册收口。
+
+### 12.5 任务落点（v1.32）
+
+- **T052**：新增 worker 节点接入现有集群（add-node 真机/沙箱验收 + 文档/证据）。
+
+## 13. 规格增量（v1.33，2026-12-08）— Makefile 运维入口收拢
+
+> 背景：功能已具备（SSH CA 引导/续签、deploy、add-node、K8s 证书续签），但入口分散在多个 ansible-playbook 命令与脚本；
+> 用户要求把 4 类常用功能收拢到 Makefile，并在操作中提醒易混淆的外部主机前置。
+
+### 13.1 目标（G）
+
+- **G27 · Makefile 统一入口**：SSH CA 引导/用户证书续签、集群部署、新节点加入、K8s 证书检查/续签均可通过 `make <target>` 发现与执行（Makefile 为薄封装，不复制 playbook 逻辑）。
+
+### 13.2 约束（C）
+
+- **C32 · 薄封装不改语义**：Makefile 仅拼装已存在的 playbook/脚本命令与必要变量；不得改变 playbook/role 行为、默认值或安全约束（C21/C22/C24/C29/C30 仍成立）。
+- **C33 · 危险/易混淆操作必须提醒**：涉及破坏性/前置/易混淆对象的目标在执行前 `echo` 明确提醒；提醒文本必须与 docs 一致。
+
+### 13.3 验收（A）
+
+- **A34 · 入口完整且可发现**：`make help` 可见至少：`ssh-ca`（SSH CA 信任+sudo 前置）、`ssh-cert-renew`（用户证书续签，封装 `scripts/ssh_user_cert.sh`）、`deploy`（已有）、`add-node`（注册新 worker）、`pki-check`（已有）、`pki-renew`（K8s 证书续签，`site.yml --tags pki`）；各目标支持 `INVENTORY=...`（适用时）。
+- **A35 · add-node 提醒消歧**：`make add-node` 在未提供 `NODE=<name>` 时失败并打印用法；执行前/帮助中明确提醒：
+  - `ip route replace <k8s_vip>/32 dev <k8s_vip_interface>` 与 `admin.conf` 拷贝是 **“长期外部主机使用 kubectl 访问集群（VIP）”** 的手工前置（仓库不自动处理外部主机）；
+  - **不是**注册新 worker 节点前提；`add-node.yml` 会自动处理节点侧 admin.conf 分发与 VIP 路由救急（仅本节点）。
+  - 新节点前置应是：加入 `[k8s_node]`、SSH CA/免密 sudo 可用、网络互通；示例命令给出 `-l <new-node>`。
+- **A36 · 安全提醒**：`ssh-ca` 目标提醒“部署前置、CA 私钥不入库/不上节点”；`ssh-cert-renew` 提醒私钥路径与有效期；`pki-renew` 提醒续签后滚动重启组件、SAN 变化需 `PKI_FORCE_REGEN=true` 维护窗口。`reset` 已有确认门禁（保持）。
+
+### 13.4 决策
+
+- **D19 · Makefile 只做薄封装**：变量通过 `make VAR=...` 传入；不在 Makefile 内写业务逻辑。默认 `INVENTORY` 仍为 `inventory/hosts.example`（不改变）；真实执行时用户显式传 `INVENTORY=inventory/hosts.ini`。
+
+### 13.5 任务落点
+
+- **T053**：Makefile 收拢 4 类运维入口 + 消歧提醒（docs/tests 同步）。
+
