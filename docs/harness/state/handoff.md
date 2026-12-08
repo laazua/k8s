@@ -1,3 +1,11 @@
+## [2026-12-08] Evaluator · T053 r2 FAIL（changes_requested）
+- 结论：FAIL（D1-r2 MAJOR，r1 D1 未闭合）。门禁：t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T053）。行为：help/add-node无NODE(rc=2+提醒)/ssh-cert-renew无参(rc=2+提醒) 均符合。
+- 牙齿：删NODE守卫→raw `make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l`，测试 22/2 红（通过）；删add-node消歧提醒→20/4 红（通过）；**破坏 recipe `--tags pki`→`--tags XXX` 后测试仍 24/0 绿（失败，假绿）**，因 `Makefile:66` echo 行匹配 `^[[:space:]]+.*--tags[[:space:]]+pki`（`tests/t053/test_t053_makefile_entrypoints.sh:42`），recipe 行被破坏未被检测。
+- 下一步：build T053 (fix r2)——收紧 A4 pki-renew 断言仅匹配实际 recipe 命令行（不匹配 echo），自证牙齿>=3 后重跑 t053+lint+syntax+vars-doc-check；不混入 T037 脏文件。报告：`reports/T053-r2.md`。
+
+## [2026-12-08] Generator · T053 r2 修复（ready_for_eval r3）
+- 按 evaluator r2 D1-r2：pki-renew `--tags pki` 断言改为锚定 recipe 命令行（`$(ANSIBLE_PLAYBOOK) ... playbooks/site.yml --tags pki`），不再被 echo 提醒行满足；牙齿验证 recipe-only 破坏可判红。
+
 ## [2026-12-08] Generator · T053 r1 修复（ready_for_eval r2）
 - 按 evaluator D1 修复：`tests/t053` 增加行为牙齿（`make add-node` 无 NODE 必须失败、`ssh-cert-renew` 无参必须失败）并将 ssh-ca/add-node/pki-renew 的命令行锚定到 recipe 行（`--tags pki` 不再仅靠注释/echo 命中）。24/0 PASS。
 
