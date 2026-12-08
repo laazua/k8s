@@ -1,7 +1,16 @@
+## [2026-12-08] Evaluator · T054 r1 FAIL（changes_requested）
+- 结论：FAIL（D1 MAJOR）。门禁：t054 9/0、t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T054）。行为正确：`make ssh-ca ... LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass' ANSIBLE_PLAYBOOK=echo` 实际命令含 `-l k8s-node-02 --ask-pass ansible_user=root playbooks/ssh-ca.yml`；无密码变量。
+- 牙齿：删 LIMIT 透传 => 8/1 红（通过）。**删 EXTRA 透传（仅去 recipe `$(EXTRA)`）=> 仍 9/0 绿（假绿，D1）**，因 `tests/t054/test_t054_sshca_bootstrap_passthrough.sh:12-14` grep 整段 OUT，提醒行含 `--ask-pass/ansible_user=root`。删提醒行 => “首次引导示例”红但“密码不入库”仍绿（D2，断言过松命中其它“不入库”）。恢复后 `git diff -- Makefile` 为空。
+- 下一步：build T054 (fix r1)——把 t054 行为断言锚定到实际命令行（不匹配提醒 echo），自证删 `$(EXTRA)` 判红、删 LIMIT 判红、删提醒判红；恢复干净后重评。报告：`docs/harness/state/reports/T054-r1.md`。
+
 ## [2026-12-08] Evaluator · T053 r2 FAIL（changes_requested）
 - 结论：FAIL（D1-r2 MAJOR，r1 D1 未闭合）。门禁：t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T053）。行为：help/add-node无NODE(rc=2+提醒)/ssh-cert-renew无参(rc=2+提醒) 均符合。
 - 牙齿：删NODE守卫→raw `make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l`，测试 22/2 红（通过）；删add-node消歧提醒→20/4 红（通过）；**破坏 recipe `--tags pki`→`--tags XXX` 后测试仍 24/0 绿（失败，假绿）**，因 `Makefile:66` echo 行匹配 `^[[:space:]]+.*--tags[[:space:]]+pki`（`tests/t053/test_t053_makefile_entrypoints.sh:42`），recipe 行被破坏未被检测。
 - 下一步：build T053 (fix r2)——收紧 A4 pki-renew 断言仅匹配实际 recipe 命令行（不匹配 echo），自证牙齿>=3 后重跑 t053+lint+syntax+vars-doc-check；不混入 T037 脏文件。报告：`reports/T053-r2.md`。
+
+## [2026-12-08] Generator · T054 r1 修复（ready_for_eval r2）
+- 修 D1：t054 行为断言改为仅匹配实际命令行（含 `playbooks/ssh-ca.yml` 且排除 `[提醒]` 行），删 recipe `$(EXTRA)` 会判红（7/2 FAIL）。
+- 修 D2：`密码不入库` 断言收紧为 ssh-ca 场景（`密码不入库|密码仅通过.*不写入|不记录明文密码`）。9/0 PASS；t053 24/0。
 
 ## [2026-12-08] Generator · T054 ssh-ca 首次引导透传（ready_for_eval）
 - `make ssh-ca` 支持 `LIMIT=`（`-l`）与 `EXTRA='...'` 透传；示例：`make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass'`。
