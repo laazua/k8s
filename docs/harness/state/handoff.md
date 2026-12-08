@@ -8,6 +8,15 @@
 - 牙齿：删NODE守卫→raw `make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l`，测试 22/2 红（通过）；删add-node消歧提醒→20/4 红（通过）；**破坏 recipe `--tags pki`→`--tags XXX` 后测试仍 24/0 绿（失败，假绿）**，因 `Makefile:66` echo 行匹配 `^[[:space:]]+.*--tags[[:space:]]+pki`（`tests/t053/test_t053_makefile_entrypoints.sh:42`），recipe 行被破坏未被检测。
 - 下一步：build T053 (fix r2)——收紧 A4 pki-renew 断言仅匹配实际 recipe 命令行（不匹配 echo），自证牙齿>=3 后重跑 t053+lint+syntax+vars-doc-check；不混入 T037 脏文件。报告：`reports/T053-r2.md`。
 
+## [2026-12-08] Generator · T057 README/USAGE 收拢（完成）
+- README 精简为项目简介 + Makefile 常用命令（含 `BOOTSTRAP=root`/`LIMIT` 首次引导示例）+ 文档链接。
+- 架构/集群状态详解移至 `docs/usage.md`；usage 增加 BOOTSTRAP 示例与架构/状态段。
+- 测试：t057 14/0，make lint OK。
+
+## [2026-12-08] Planner · plan v1.36（README/USAGE 文档收拢）
+- 需求：README 简化为项目简介 + Makefile 使用（含 `make ssh-ca ... BOOTSTRAP=root`/LIMIT 示例）；其他细节拆分到 `docs/usage.md`。
+- spec §16 / roadmap T057（todo）。state → BUILDING / T057。
+
 ## [2026-12-08] Generator · T056 BOOTSTRAP=root 一键首次引导（完成）
 - `make ssh-ca` 支持 `BOOTSTRAP=root`（自动附加 `-e ansible_user=root --ask-pass`，可与 `LIMIT/EXTRA` 组合）；默认不加 BOOTSTRAP 行为不变。
 - 修复了本地未提交的误加 `EXTRA ?= '-e ansible_user=root --ask-pass'` 默认值（会导致所有 ssh-ca 默认走 root）；已移除。

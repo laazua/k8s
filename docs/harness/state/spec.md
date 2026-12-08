@@ -678,3 +678,20 @@
 ### 15.3 任务落点
 - **T056**：make ssh-ca BOOTSTRAP 一键首次引导。
 
+## 16. 规格增量（v1.36，2026-12-08）— README/USAGE 文档收拢
+
+> 背景：README 信息偏多；用户希望 README 只保留项目简介与 Makefile 用法，其余细节放到 USAGE.md。
+
+### 16.1 目标/约束
+- **G30**：README 简洁可扫读：项目一句话说明 + Makefile 常用入口（含 ssh-ca BOOTSTRAP 首次引导示例）+ 指向 `docs/usage.md` 的链接。
+- **C35**：不丢失已有关键运维信息；细节迁移/保留到 `docs/usage.md`。不改代码/行为。
+- **C33 仍适用**：add-node 外部主机 kubectl 前置消歧提醒在文档中保持清晰。
+
+### 16.2 验收
+- **A42**：README 包含项目简介、前置/快速开始、Makefile 常用命令表或示例（至少 ssh-ca/deploy/add-node/pki-check/pki-renew/reset），含 `make ssh-ca INVENTORY=inventory/hosts.ini BOOTSTRAP=root`（及单台 LIMIT 示例）。
+- **A43**：README 中非必要细节（架构长说明/完整运维步骤）移至/引用 `docs/usage.md`；USAGE 保留完整细节与消歧说明。
+- **A44**：文档链接有效、lint/syntax 不受影响（docs-only）。
+
+### 16.3 任务落点
+- **T057**：README 精简 + Makefile 用法收拢 + 细节归位 USAGE.md。
+

@@ -7,6 +7,65 @@
 - 全部可配置项（899 个默认变量，自动生成）：[`variables.md`](variables.md)
 - 端到端验收：`make test-e2e-full`（见 [`tests/e2e/README.md`](../tests/e2e/README.md)）
 
+## 架构
+
+```
+默认 hybrid：master 兼作 Node（带 control-plane:NoSchedule 污点，业务不落 master）
+┌────────────────────── 控制面 (k8s_master) ──────────────────┐
+│ etcd ×3 (HA) + keepalived (VRRP VIP) + haproxy (LB)          │
+│ apiserver / controller-manager / scheduler                   │
+│ containerd / kubelet / kube-proxy（hybrid 默认；cpo 可选关闭） │
+└───────────────────────────────────────────────────────────┘
+                               │ 业务 Pod（无 toleration）仅调度至
+┌────────────────────── 数据面 (k8s_node) ──────────────────┐
+│ containerd / kubelet / kube-proxy / cilium (CNI)             │
+└───────────────────────────────────────────────────────────┘
+```
+
+- **HA 组件**：etcd（奇数成员 HA）+ keepalived（VRRP VIP）+ haproxy（负载均衡 VIP:6443 → apiserver）+ apiserver/controller-manager/scheduler。
+- **集群入口**：`make deploy INVENTORY=inventory/hosts.ini` → `playbooks/site.yml` → control-plane（tags `control-plane`）+ node（tags `node`）→ post_tasks 用 `kubectl apply` 下发 RBAC + CoreDNS（`run_once: true`）。
+
+### k8s_master 是否应安装 k8s_node 组件
+
+**默认 `k8s_topology: hybrid`（v1.21）：master 兼作 Node。** `control-plane` play 显式装配 `containerd`/`kubelet`/`kube-proxy`，kubelet 凭据由 PKI 权威机按 node 同一流程签发/分发，master 注册为 Node 且 `Ready`，带 `node-role.kubernetes.io/control-plane:NoSchedule` 污点与角色标签。业务隔离靠 **NoSchedule 污点**（CNI/CoreDNS 已容忍控制面污点），不带 toleration 的 Pod 不会落 master。
+
+**`control-plane-only` 可选模式：master 非 Node。** 不装/不启 `kubelet`/`kube-proxy`/`containerd`，历史残留幂等 stop/disable；`kubectl get nodes` 不含 master。切换回 hybrid 前需注意：control-plane-only 切换后遗留的旧 master Node 对象不会被自动破坏性删除（已知遗留，见 `docs/usage.md`）。
+
+## 查看集群状态
+
+在任一 master 上执行（本项目把 `kubectl` 装在 `/usr/local/bin/kubectl`，kubeconfig 为 `/etc/kubernetes/admin.conf`）：
+
+```bash
+export KUBECONFIG=/etc/kubernetes/admin.conf
+kubectl get nodes -o wide
+kubectl get pods -A
+kubectl -n kube-system get deploy,svc
+kubectl get --raw /healthz           # 期望输出 ok
+```
+
+```bash
+# 项目自带冒烟
+KUBECONFIG=/etc/kubernetes/admin.conf make smoke-e2e
+```
+
+```bash
+# 组件层
+systemctl status etcd kube-apiserver kube-controller-manager kube-scheduler keepalived haproxy
+systemctl is-active kubelet containerd
+ETCDCTL_API=3 /usr/local/bin/etcdctl \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  --endpoints=https://127.0.0.1:2379 endpoint health --cluster
+```
+
+排查异常 Pod（如 CoreDNS）：
+
+```bash
+kubectl -n kube-system describe pod -l k8s-app=kube-dns
+kubectl -n kube-system logs -l k8s-app=kube-dns --previous
+```
+
 ## 前置条件
 
 - 控制面 ≥3 台、etcd 奇数成员、worker ≥1 台；RedHat/Debian 家族（一级支持）。
@@ -460,7 +519,12 @@ sudo，再用普通用户 `ansible_user` + `become` 跑 `playbooks/site.yml` / `
 可用 `ansible-vault`、`-e @<仓库外文件>` 或交互 `--ask-pass`，临时文件用完即删。
 
 ```bash
-# 仓库外凭据文件（chmod 600；不入库；用完删除）。内容：
+# Makefile（推荐，密码交互输入，不入库）
+make ssh-ca INVENTORY=inventory/hosts.ini BOOTSTRAP=root
+# 只引导单台：
+make ssh-ca INVENTORY=inventory/hosts.ini BOOTSTRAP=root LIMIT=k8s-node-02
+
+# 或直接 ansible-playbook（仓库外凭据文件；chmod 600；用完删除）
 #   ansible_user: root
 #   ansible_password: <密码>
 chmod 600 ~/.secrets/k8s-bootstrap.yml

@@ -195,6 +195,12 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T056 | done | make ssh-ca BOOTSTRAP=root 一键首次引导 | `Makefile`, `tests/`（静态断言）, `docs/usage.md`（按需） | `make ssh-ca BOOTSTRAP=root` 自动附加 `-e ansible_user=root --ask-pass`（可与 `LIMIT/EXTRA` 组合）；不记录密码；默认行为不变；提醒含用法 [G29/C34/A40/A41] | T054 | 静态断言 + `make -n`/行为检查 | normal |
 
+### 增量任务（v1.36，2026-12-08）— README/USAGE 文档收拢
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T057 | done | README 精简 + Makefile 用法收拢，细节归位 USAGE.md | `README.md`, `docs/usage.md`（按需） | README 含项目简介+Makefile 常用命令（含 `make ssh-ca ... BOOTSTRAP=root`/LIMIT 示例）+链接到 usage；详细运维细节在 usage；不丢关键消歧；lint/syntax 不回归 [G30/C33/C35/A42/A43/A44] | T056 | 静态检查 + 链接/内容断言 + lint | normal |
+
 ## 依赖与并行
 
 ```
