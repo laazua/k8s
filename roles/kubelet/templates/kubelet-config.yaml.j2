@@ -15,6 +15,12 @@ cgroupDriver: {{ kubelet_cgroup_driver }}
 containerRuntimeEndpoint: {{ kubelet_container_runtime_endpoint }}
 failSwapOn: {{ kubelet_fail_swap_on }}
 clusterDomain: {{ kubelet_cluster_domain }}
+{% if (kubelet_cluster_dns | default([])) | length > 0 %}
+clusterDNS:
+{% for dns in kubelet_cluster_dns %}
+  - {{ dns }}
+{% endfor %}
+{% endif %}
 resolvConf: {{ kubelet_resolv_conf }}
 rotateCertificates: {{ kubelet_rotate_certificates }}
 serverTLSBootstrap: false

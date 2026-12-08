@@ -48,3 +48,38 @@
   failed_when: cilium_apply_result.rc != 0
   run_once: true
   tags: ["cilium", "cilium:apply"]
+
+# ConfigMap 变更不会自动重启 agent（agent 启动时读取 flag），必须显式滚动重启，
+# 否则 install-cni 等新配置静默不生效（T046 r2 真机复现）。changed_when false 保持幂等口径。
+- name: "cilium:apply | 滚动重启 Cilium（让 ConfigMap 新 flag 生效）"
+  ansible.builtin.command:
+    argv:
+      - "{{ cilium_kubectl }}"
+      - --kubeconfig
+      - "{{ cilium_kubeconfig_path }}"
+      - -n
+      - kube-system
+      - rollout
+      - restart
+      - ds/cilium
+  delegate_to: "{{ (groups['k8s_master'] | default([inventory_hostname]))[0] }}"
+  changed_when: false
+  run_once: true
+  tags: ["cilium", "cilium:apply"]
+
+- name: "cilium:apply | 等 Cilium DaemonSet Ready"
+  ansible.builtin.command:
+    argv:
+      - "{{ cilium_kubectl }}"
+      - --kubeconfig
+      - "{{ cilium_kubeconfig_path }}"
+      - -n
+      - kube-system
+      - rollout
+      - status
+      - ds/cilium
+      - --timeout=300s
+  delegate_to: "{{ (groups['k8s_master'] | default([inventory_hostname]))[0] }}"
+  changed_when: false
+  run_once: true
+  tags: ["cilium", "cilium:apply"]

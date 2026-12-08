@@ -77,6 +77,9 @@ data:
   k8s-service-host: "{{ cilium_k8s_api_host }}"
   k8s-service-port: "{{ cilium_k8s_api_port }}"
   routing-mode: "{{ cilium_routing_mode }}"
+  # T049：per-endpoint /32 路由；否则本地 PodCIDR→cilium_host 与 lxc rp_filter(strict)
+  # 反向路径冲突，Pod 出入向流量被内核静默丢弃（RHEL 10.1 / kernel 6.12 实测）。
+  enable-endpoint-routes: "{{ cilium_enable_endpoint_routes | bool | lower }}"
   tunnel-protocol: "{{ cilium_tunnel_protocol }}"
   tunnel-port: "{{ cilium_tunnel_port }}"
   mtu: "{{ cilium_mtu }}"
@@ -91,12 +94,13 @@ data:
   # CNI=Cilium（D4/T037/T046）：Cilium agent 安装 CNI——落盘 cilium-cni 到 host /opt/cni/bin，
   # 写 05-cilium.conflist 到 host /etc/cni/net.d，并排他移除 10-bridge 抢占；
   # Cilium agent ready ≠ CNI 已接管，必须真正安装 CNI（不仅 node.yml 10-bridge 冒充 Cilium）。
-  cni.install: "true"
-  cni.exclusive: "true"
-  cni.chaining-mode: "none"
-  cni.bin-path: /host/opt/cni/bin
-  cni.conf-path: /host/etc/cni/net.d
+  # 键名必须是 agent flag（连字符）；Helm 值名（cni.install 等点号键）会被 agent
+  # 当未知 flag 静默忽略，导致 install-cni 不生效、宿主 /opt/cni/bin 无 cilium-cni。
+  install-cni: "true"
   cni-exclusive: "true"
+  cni-chaining-mode: "none"
+  cni-bin-path: /host/opt/cni/bin
+  cni-conf-path: /host/etc/cni/net.d
   write-cni-conf-when-ready: /host/etc/cni/net.d/05-cilium.conflist
   custom-cni-conf: "false"
 ---
@@ -135,6 +139,20 @@ spec:
       nodeSelector:
 {{ cilium_node_selector | to_nice_yaml(indent=2) | indent(8, true) }}
 {% endif %}
+      # install-cni 只写 CNI 配置，不安装二进制；二进制由本 initContainer 从镜像
+      # (/opt/cni/bin/cilium-cni) 拷到宿主 /opt/cni/bin，否则 Pod 建沙箱时报
+      # failed to find plugin "cilium-cni"。
+      initContainers:
+        - name: install-cni-binaries
+          image: "{{ cilium_image_registry }}/{{ cilium_image_repository }}:v{{ cilium_version }}"
+          imagePullPolicy: {{ cilium_image_pull_policy }}
+          command:
+            - cp
+            - /opt/cni/bin/cilium-cni
+            - /host/opt/cni/bin/cilium-cni
+          volumeMounts:
+            - name: cilium-cni
+              mountPath: /host/opt/cni/bin
       containers:
         - name: cilium-agent
           image: "{{ cilium_image_registry }}/{{ cilium_image_repository }}:v{{ cilium_version }}"

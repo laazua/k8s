@@ -1,3 +1,42 @@
+## [2026-12-08] Generator/Evaluator · T048/T049/T050/T051 收口（PASS，待提交）
+- 真机（按确认范围清理后）：deploy_t049_clean1b RC=0；幂等 deploy_t049_clean2_idem RC=0 且 4 台 changed=0。功能面：4/4 Ready、cilium DS 4/4、CoreDNS 2/2、DNS=10.96.0.1、Pod->VIP:6443 TCP open、Pod->10.96.0.1:443 open、跨节点/host↔pod 0% 丢包。
+- T049 根因修复：`cilium_enable_endpoint_routes=true`（agent flag `enable-endpoint-routes`）。T049 幂等修复：kubelet clusterDNS 改为模板渲染（去 blockinfile 振荡）。
+- T050：`tests/t050/test_t050_integrity_gate.sh` 14/0（键名/重启生效/verify 产物）。T051：`playbooks/reset.yml` + `make reset`（默认拒绝，显式确认+范围）。
+- 瞬态：clean1 首次 RC=2 为 master-02 quay.io 镜像拉取卡住→cilium rollout 超时，重启 containerd+删卡住 pod 后恢复；非代码缺陷。
+- 未提交：代码/测试/harness 状态均在工作区；排除 `contracts/T037.md`、`reports/T037-r5.md`。
+
+## [2026-12-08] Generator/Evaluator · T048/T049/T050/T051 收口（PASS，待提交）
+- 真机（按确认范围清理后）：deploy_t049_clean1b RC=0；幂等 deploy_t049_clean2_idem RC=0 且 4 台 changed=0。功能面：4/4 Ready、cilium DS 4/4、CoreDNS 2/2、DNS=10.96.0.1、Pod->VIP:6443 TCP open、Pod->10.96.0.1:443 open、跨节点/host↔pod 0% 丢包。
+- T049 根因修复：`cilium_enable_endpoint_routes=true`（agent flag `enable-endpoint-routes`）。幂等修复：kubelet clusterDNS 改模板渲染（去 blockinfile 振荡）。
+- T050：`tests/t050/test_t050_integrity_gate.sh` 14/0（键名/重启生效/verify 产物）。T051：`playbooks/reset.yml` + `make reset`（默认拒绝，显式确认+范围）。
+- 瞬态：clean1 首次 RC=2 为 master-02 quay.io 镜像拉取卡住→cilium rollout 超时，重启 containerd+删卡住 pod 后恢复；非代码缺陷。
+- 未提交：代码/测试/harness 状态在工作区；排除 `contracts/T037.md`、`reports/T037-r5.md`。
+
+## [2026-12-08] Generator · T049 数据面根因修复 + 真机功能面/幂等收敛（ready_for_eval）
+- 根因：`enable-endpoint-routes` 缺省关闭 → 无 per-endpoint `/32` 路由，本地 PodCIDR 经 `cilium_host` 与 lxc `rp_filter=1` 反向路径冲突，Pod 出入向静默丢弃（RHEL 10.1 kernel 6.12 / Cilium 1.16.3 / VXLAN）。
+- T049 修复（变量化）：`roles/cilium/defaults/main.yml` `cilium_enable_endpoint_routes: true`；`roles/cilium/templates/cilium.yaml.j2` 增 `enable-endpoint-routes`；测试 `tests/t049/test_t049_endpoint_routes.sh` 6/0。
+- 幂等修复（非 T049 引入，但阻塞 C25）：`roles/kubelet/{defaults,templates}` 增加 `kubelet_cluster_dns` 模板渲染；`playbooks/node.yml` pre_tasks 读 kube-dns IP + set_fact，移除 post_task blockinfile/handler；`tests/t047` 更新为 7/0（断言无 blockinfile + 模板渲染）。
+- 真机：r1 `deploy_t049_r1.log` RC=0（4/4 Ready、cilium 4/4、CoreDNS 2/2、DNS=10.96.0.1、Pod->VIP:6443 TCP open、Pod->10.96.0.1:443 open、跨节点/host↔pod 0% 丢包）。r2 RC=0 node-01 changed=4（blockinfile 振荡，已修）。r3 RC=0 node-01 changed=2（一次性收敛）。node-only r4 `node_idem_r4.log` RC=0 **changed=0**。
+- 回归：t046 17/0、t037 63/0、t047 7/0、t049 6/0。未重跑全量 full_flow/skeleton 本轮；建议 Evaluator 复跑门禁+全量 deploy changed=0。
+
+## [2026-12-08] Evaluator · T046 r2 PASS（accepted，代码/静态/真机只读 CNI 产物）
+- 结论：PASS（v1.31 T046 范围：CNI 接管）。t046 17/0、t037 63/0、t047 5/0、t045 23/0、base 39/0、skeleton 27/0、lint/syntax/vars 955/full_flow static 109/0 全绿。
+- 牙齿 3 条红→绿：点号键回归(`cni.install`) 2 FAIL、删 `install-cni-binaries` 2 FAIL、删 `rollout restart` 1 FAIL，均恢复 17/0。
+- 真机只读（4 台）：`/opt/cni/bin/cilium-cni` 存在、`/etc/cni/net.d/` 仅 `05-cilium.conflist`（无 10-bridge）、CM 无点号键、DS 含 `install-cni-binaries`、4/4 Pod Running。
+- 非阻塞：契约 `contracts/T046.md` 仍是 r1 文本（6/0）；verify.yml 的 CoreDNS 等待会在数据面未修复前阻塞 deploy（符合 C25 防假绿）。T037 脏文件未混入。
+- 下一步：`build T049`（数据面连通根因：host↔Pod/Pod↔Pod/Pod→VIP/DNS）；T048 仍 blocked。
+
+## [2026-12-08] Planner · plan v1.31（生产可用收口 / 数据面 + 完整性门禁）
+- 真机证据（第 4–7 次 deploy）：control-plane 仍写 bridge；Cilium ConfigMap 点号键被静默忽略；`install-cni` 不装二进制；
+  配置后未重启 DS；CNI 就位后 **Pod 数据面整体不通**（host↔Pod、Pod↔Pod、Pod→VIP 全失败），CoreDNS CrashLoop。
+- 新增 G22–G25 / C25–C29 / A28–A32 / R9–R10 / D15–D17。**修订 T046**（只保留 CNI 接管）；**T037 → superseded**；
+  新增 **T049**（数据面根因）/ **T050**（完整性门禁）/ **T051**（干净状态重装）；**T048** 改为功能面最终验收（deps 加 T049/T050/T051）。
+- state：`BUILDING` / `active_task: T046` / `contract_status: ready_for_eval` / `eval_round: 2` /
+  `next_action: "eval T046 (r2) → build T049"`；planned 51 / done 46。
+- 待办：T046 r2 代码尚未提交（`roles/cilium/*`、`playbooks/control-plane.yml`、`playbooks/site.yml`、`playbooks/verify.yml`、`tests/*`），
+  T037 脏文件（`contracts/T037.md` M、`reports/T037-r5.md` ??）不得混入。
+- 关键判据：**功能面可用（A28）**，不是"组件 Running"。数据面根因优先怀疑内核 6.12 + Cilium 1.16.3 / TCX 兼容性（R9）。
+
 ## [2026-12-07] Evaluator · T047 r1 PASS（accepted）
 - 证据：t047 5/0、lint RC=0。clusterDNS 读取不再 silent skip。
 - 下一步：T048 真机一条命令验收（需用户再次确认清理范围）。

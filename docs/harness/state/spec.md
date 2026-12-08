@@ -1,10 +1,17 @@
 # 规格（spec.md）· k8s 二进制 Ansible 部署
 
-> 状态：**已定稿（v1.26，Planner，2026-12-03）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
+> 状态：**已定稿（v1.31，Planner，2026-12-08）**。层级：产品 / 高层架构。**不含实现细节**（目录名、变量名、逐行任务由 Generator 决定）。
 > 上游：根 `README.md`（需求原文现归档于 `docs/init.md`）。下游：`roadmap.md`、`contracts/T00N.md`。
 > 覆盖标记：每条 README 要求后标注其落点任务（`→ T0NN`）。
 >
 > **变更记录**
+> - v1.31（2026-12-08）：真机连续 4 轮验收（第 4–7 次 `make deploy`）暴露同一类系统性问题——**"配置写全了但行为没生效 / 组件缺一块"**：
+>   ①`control-plane` 仍写 bridge conflist；②Cilium ConfigMap 用 Helm 点号键被 agent 当未知 flag 静默忽略；
+>   ③`install-cni` 只写配置、不装二进制（缺 `install-cni-binaries` initContainer）；④配置变更后未重启 DaemonSet；
+>   ⑤CNI 就位后 **Pod 数据面仍整体不通**（host↔Pod、Pod↔Pod、Pod→VIP 全失败，CoreDNS 因此 CrashLoop）。
+>   用户（2026-12-08）新增硬要求：**改完必须真正生产可用，不得每轮部署缺组件/工具而致集群不可用**。
+>   新增 **G22–G25 / C25–C29 / A28–A32 / R9–R10 / D15–D17**，修订 **T046**（只保留 CNI 接管），
+>   新增 **T049（数据面根因）/ T050（完整性门禁）/ T051（干净状态重装）**，并以 **T048** 做最终功能面验收；任务数 51。
 > - v1.26（2026-12-03）：用户实测加节点 `playbooks/add-node.yml -l k8s-node-02` 在新节点无 CA 时 fail-fast
 >   （`缺少集群 CA 证书`），要求人工预分发，违背 README「只对新节点执行」的一条命令承诺。新增 **C24 / A27 / D14 / T034**：
 >   add-node 从 PKI 权威机取得既有 CA 并签发/分发 kubelet 凭据，worker 不落 CA 私钥；任务数 34。
@@ -459,6 +466,10 @@
 | SSH 用户证书签发/续签受控流程（v1.24） | C22 / A25 / D12 / T032 |
 | K8s 集群证书有效期与续签（v1.25） | C23 / A26 / D13 / T033 |
 | 加节点凭据自举（新节点无 CA 一条命令，v1.26） | C24 / A27 / D14 / T034 |
+| 生产可用（功能面：CNI/DNS/API，v1.31） | G22 / C25 / A28 / D15 / T049 / T048 |
+| 部署完整性门禁（组件/配置/工具不缺，v1.31） | G23 / C26 / C27 / A29 / A30 / D17 / T050 |
+| 数据面连通性覆盖（host/Pod/VIP，v1.31） | G24 / C28 / A31 / R9 / T049 |
+| 干净状态可复现重装（v1.31） | G25 / C29 / A32 / T051 |
 
 ## 10. v1.30 生产可用 / 一条命令完整部署（基于 2026-12-07 真机验收）
 
@@ -481,3 +492,90 @@
 - 仍是二进制部署 + containerd + Cilium + keepalived/haproxy；不引入 kubeadm。
 - 破坏性 reset 仅在用户确认范围内执行；不得误伤 `/etc/ssh`、sudoers、CA 私钥。
 - 每个缺口独立任务、TDD、可回滚；不把手工临时补救当作“完成”。
+
+## 11. v1.31 生产可用收口 · 数据面连通 + 完整性门禁（2026-12-08）
+
+### 11.1 背景（真机证据，按发生顺序）
+
+| # | 现象 | 根因（已核实） |
+| --- | --- | --- |
+| 4th deploy | `control-plane.yml` 写 `10-bridge.conflist` 失败（ENOENT / SELinux context） | node.yml 已去 bridge，master 侧漏改 |
+| 5th deploy | `verify.yml` 拦下：4 台无 `/opt/cni/bin/cilium-cni` | ConfigMap 用 Helm 点号键（`cni.install` 等），agent 视为未知 flag **静默忽略** |
+| 6th deploy | 仍无二进制 | `install-cni` 只写 CNI 配置，**不安装二进制**；官方 chart 用 `install-cni-binaries` initContainer 拷贝 |
+| 7th deploy | 二进制/conflist 就位、无 bridge，CoreDNS `0/1` 超时 | 配置写入后 **DaemonSet 未重启**，新 flag 只在进程启动时读取 |
+| 7th 后实测 | CoreDNS `dial tcp 10.0.0.100:6443: i/o timeout`；`host→Pod` 100% 丢包、`Pod→节点 host` 失败、`Pod→cilium_host` 失败、`Pod→VIP` 超时、跨节点 Pod↔Pod 失败 | **数据面整体不通**；`cilium status` 报 Cilium OK、endpoint ready、路由存在、TCX 已 attach、无持续 drop 事件 → 根因未定（目标内核 6.12 / Cilium 1.16.3 的兼容性为重点怀疑） |
+
+**结论**：本项目已不止一次出现"清单看着齐全，但组件缺一块 / 配置被静默忽略 / 配了不生效"。
+因此"组件 Running"不能再作为可用性证据；必须把**功能面连通**与**部署完整性**写成硬门禁。
+
+### 11.2 目标（v1.31 新增）
+
+| # | 目标 | 落点 |
+| --- | --- | --- |
+| G22 | **生产可用 = 功能面可用**：部署完成后无需手工补救即可承载业务 Pod（CNI 数据面、DNS、API 访问均真实可用） | T049 / T048（A28） |
+| G23 | **部署完整性**：受管清单与宿主产物"该有的一样不少"；未知/无效配置必须 fail fast，不得静默忽略 | T050（A29/A30） |
+| G24 | **数据面连通性覆盖**：host↔Pod、Pod↔Pod（同/跨节点）、Pod→Service/VIP 全部有可判定验证 | T049（A31） |
+| G25 | **干净状态可复现**：提供带确认与范围约束的重装入口，清理后一条命令可再次得到可用集群 | T051（A32） |
+
+### 11.3 约束（v1.31 新增）
+
+25. **生产可用判定（C25，T048 起适用）**：`make deploy` 成功只代表"编排完成"，**不代表可用**。宣称生产可用必须同时满足：
+    ①CNI 数据面功能面通过（见 C28/A28）；②CoreDNS Ready 且集群内 DNS 解析正确；③Pod 可访问 `k8s_vip:k8s_apiserver_port`；
+    ④无 `CrashLoopBackOff` 的系统组件；⑤二次执行 `changed=0`；⑥过程中**零手工补救**。
+    任一不满足即判未完成，不得以"组件 Running / 文件存在"替代。
+26. **部署完整性门禁（C26，T050 起适用）**：受管组件必须有**可枚举的完整性清单**（对象：SA/RBAC/CRD/ConfigMap/DS/Deployment；宿主产物：
+    CNI 二进制、conflist、kubectl、容器运行时/节点二进制），并由测试逐项断言；删除任意一项必须判红（牙齿）。
+    部署后验证必须**指名缺失项**并给出修复方向，禁止"超时了但不知道缺什么"。
+27. **配置生效性（C27，T050 起适用）**：一次配置变更必须给出四段证据链——**渲染 → apply → 生效（必要时重启）→ Ready**；
+    仅有"渲染文件里有"或"ConfigMap 写入了"不算生效。任何被上游组件当作未知项忽略的键，必须在校验阶段判红。
+28. **内核/组件兼容基线（C28，T049 起适用）**：Cilium 版本必须落在其官方支持的**内核与发行版矩阵**内；目标节点内核不在矩阵内时，
+    优先升级 Cilium 版本（变量化、sha 校验、文档化）或选择受支持内核，并以配置/文档表达。
+    不得把"手工改内核参数、关闭数据面特性"作为默认修复路径；探测到不兼容基线应 fail fast 且信息可诊断。
+29. **干净状态重装（C29，T051 起适用）**：破坏性清理必须是显式入口，且：①需显式确认变量/参数，缺省拒绝执行；
+    ②范围可选（全部/分组/单机）；③**永不**触碰 `/etc/ssh`、`/etc/sudoers*`、SSH CA 信任与 CA 私钥；
+    ④`--check` 零写入；⑤二次执行 `changed=0`；⑥清理后同一 inventory 一条命令可重新部署成功。
+
+### 11.4 验收（v1.31 新增）
+
+| A# | 验收项 | 判定方式（概要） |
+| --- | --- | --- |
+| A28 | 生产可用（功能面） | 4 节点真机：`host→本机 Pod` 与 `Pod→本节点 host` 双向可达；同节点与跨节点 Pod↔Pod TCP 可达；CoreDNS `Ready=N/N`；Pod 内 `nslookup kubernetes.default.svc.cluster.local` = `10.96.0.1`；Pod→`https://k8s_vip:k8s_apiserver_port` 得到 TLS/HTTP 响应（非超时）；`kubectl get pods -A` 无 `CrashLoopBackOff`；**零手工补救** [C25/G22] |
+| A29 | 部署完整性门禁 | 完整性清单测试逐项通过；人为删除任一组件/产物的牙齿测试判红；`verify` 失败信息含具体缺失项与修复提示 [C26/G23] |
+| A30 | 配置生效性 | 渲染出**真实 flag / 合法键**（无点号键、无未知键）；apply 后滚动重启并等待 Ready；改动 ConfigMap 后重跑，agent 进程已重启且行为随之改变；反例（点号键/未知键/不重启）判红 [C27/D17] |
+| A31 | 数据面兼容性 | 目标内核/发行版与 Cilium 版本落在支持矩阵内（或明确记录例外与理由）；探测到不兼容基线时 fail fast 且有可诊断信息；数据面检查覆盖 host/Pod/VIP 三类 [C28/G24] |
+| A32 | 干净状态重装 | 缺少确认参数 → 拒绝且零变更；指定范围清理只影响该范围；`/etc/ssh`、sudoers、SSH CA 信任与私钥保留；`--check` 零写入；清理后 `make deploy` 一次成功；二次清理 `changed=0` [C29/G25] |
+
+### 11.5 风险（v1.31 新增）
+
+- **R9 目标内核上的 Cilium 数据面（高）**：实测 kernel 6.12 + Cilium 1.16.3 出现"控制面全绿、数据面全断"；
+  典型候选为 TCX attach / host routing / rp_filter 与新版内核的行为差异。若不能在配置层解决，需评估升级 Cilium 或调整节点内核基线。
+  缓解：T049 以真机最小复现 + 二分变量（`attach mode`/`routing mode`/`rp_filter`/版本）定位；修复必须走变量化配置并纳入 A31。
+- **R10 手写清单与上游 chart 漂移（高）**：已连续暴露三处"缺一块"（点号键、缺 initContainer、配置不重启）。
+  缓解：T050 把完整性清单与键名校验固化为测试；新增/升级 Cilium 时以官方 chart 为对照评审。
+
+### 11.6 决策（v1.31 新增）
+
+**D15 · 生产可用判定口径**
+- 决策：以 **C25 + A28** 的功能面证据为准；组件 `Running`、文件存在、`rollout status` 成功都不单独构成可用证据。
+- 假设：验收环境可提供一个已缓存的最小镜像（如 `busybox`）用于 Pod 内探测；无法提供时该项显式 `SKIP`（不计 PASS，C14）。
+- 理由：多轮真机出现"组件都在、网络不通"，口径不收紧会持续误判完成。
+
+**D16 · Cilium 版本与内核基线**
+- 决策：以 Cilium 官方支持矩阵为准选择版本；默认值必须落在目标发行版内核的受支持范围内，版本仍变量化并可覆盖。
+- 假设：允许升级 Cilium minor（保持端口/VIP/CNI 口径不变）；不因此引入 kube-proxy replacement 或改变拓扑。
+- 理由：v1.31 的真实故障优先级高于"保持旧版本"；兼容性应由矩阵保证，而不是靠部署后逐个打补丁。
+
+**D17 · 配置键以 agent 真实 flag 为准**
+- 决策：Cilium ConfigMap/启动参数中的键必须是 agent 实际接受的 flag 名（连字符）；未知键、点号键在渲染校验阶段判红。
+  配置变更后必须重启工作负载并等待 Ready 才算生效。
+- 假设：可通过镜像内 `cilium-agent --help` 或受控的键白名单校验；不引入额外外部依赖。
+- 理由：点号键被静默忽略导致三轮真机排查，属于"沉默失败"，必须在测试层消灭。
+
+### 11.7 任务落点（v1.31）
+
+- **T046（修订）**：只负责"CNI 由 Cilium 接管"（键名/二进制/生效性/去 bridge/verify 存在性检查）；把 CoreDNS Ready、DNS、Pod→VIP 移出。
+- **T049**：数据面连通性根因修复（host↔Pod / Pod↔Pod / Pod→VIP），以 A28/A31 验收。
+- **T050**：完整性清单 + 配置键校验 + `verify` 失败可诊断（A29/A30）。
+- **T051**：干净状态重装入口（A32）。
+- **T048**：最终一条命令真机验收，按 C25/A28 判定，证据落报告。
+

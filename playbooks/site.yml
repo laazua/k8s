@@ -5,3 +5,4 @@
 - import_playbook: control-plane.yml
 - import_playbook: node.yml
 - import_playbook: taints.yml
+- import_playbook: verify.yml

@@ -127,10 +127,12 @@ echo "-- A4b D4 CNI=Cilium 真生效：Cilium CNI 安装（cilium-cni + 05-ciliu
 # Cilium DaemonSet 必须真正安装 CNI：cni.install=true + cni.exclusive=true +
 # host /opt/cni/bin + /etc/cni/net.d 卷；Cilium agent 落盘 cilium-cni + 05-cilium.conflist。
 # Cilium agent ready ≠ Cilium CNI 已接管；不仅用 node.yml 10-bridge 冒充 Cilium。
-check "Cilium 渲染 cni.install=true" bash -c "grep -qE 'cni\.install:[[:space:]]*\"?true' '$CTMPL'"
-check "Cilium 渲染 cni.exclusive=true（05-cilium 排他，移除 10-bridge 抢占）" bash -c "grep -qE 'cni\.exclusive:[[:space:]]*\"?true' '$CTMPL'"
-check "Cilium 渲染 cni.bin-path + cni.conf-path（cilium-cni 二进制 + 05-cilium.conflist 落盘路径）" \
-  bash -c "grep -q 'cni.bin-path' '$CTMPL' && grep -q 'cni.conf-path' '$CTMPL'"
+check "Cilium 渲染 install-cni=true（agent flag 连字符名）" bash -c "grep -qE '^  install-cni:[[:space:]]*\"?true' '$CTMPL'"
+check "Cilium 渲染 cni-exclusive=true（05-cilium 排他，移除 10-bridge 抢占）" bash -c "grep -qE '^  cni-exclusive:[[:space:]]*\"?true' '$CTMPL'"
+check "Cilium 渲染 cni-bin-path + cni-conf-path（cilium-cni 二进制 + 05-cilium.conflist 落盘路径）" \
+  bash -c "grep -qE '^  cni-bin-path:' '$CTMPL' && grep -qE '^  cni-conf-path:' '$CTMPL'"
+check_not "Cilium 不含点号 Helm 值名（会被 agent 静默忽略）" \
+  bash -c "grep -qE '^  cni\.(install|bin-path|conf-path|chaining-mode|exclusive):' '$CTMPL'"
 check "Cilium 挂载 host /opt/cni/bin（cilium-cni 二进制安装）" bash -c "grep -q '/opt/cni/bin' '$CTMPL'"
 check "Cilium 挂载 host /etc/cni/net.d（05-cilium.conflist 落盘）" bash -c "grep -q '/etc/cni/net.d' '$CTMPL'"
 # D5 牙齿（D7）：cilium-cni 不可省略；不 `grep 'cilium-cni' || grep 'cni.install'` fallback。

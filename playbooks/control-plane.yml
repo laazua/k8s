@@ -154,23 +154,12 @@
         - inventory_hostname not in (groups['k8s_node'] | default([]))
       tags: [control-plane, "control-plane:node-prereq"]
 
-    - name: "control-plane | 写入最小 CNI 配置（hybrid：master 也是 Node，保证 NetworkReady）"
-      ansible.builtin.copy:
-        dest: "/etc/cni/net.d/10-bridge.conflist"
-        content: |
-          {
-            "cniVersion": "0.4.0",
-            "name": "bridge",
-            "plugins": [
-              { "type": "bridge", "bridge": "cni0", "isGateway": true, "ipMasq": true,
-                "ipam": { "type": "host-local", "subnet": "{{ k8s_pod_cidr | default('10.244.0.0/16') }}",
-                          "routes": [{ "dst": "0.0.0.0/0" }] } },
-              { "type": "portmap", "capabilities": { "portMappings": true } }
-            ]
-          }
-        mode: "0644"
-        owner: root
-        group: root
+    # CNI 由 Cilium 接管（T046/T037）：master 也不得写 10-bridge.conflist，
+    # 否则与 Cilium cni-exclusive 抢占；清理历史残留，master 由 Cilium agent 置 NetworkReady。
+    - name: "control-plane | 移除历史 bridge CNI 配置（Cilium 接管）"
+      ansible.builtin.file:
+        path: "/etc/cni/net.d/10-bridge.conflist"
+        state: absent
       when:
         - k8s_hybrid_topology | default(false) | bool
         - inventory_hostname not in (groups['k8s_node'] | default([]))
@@ -242,34 +231,3 @@
       run_once: true
       changed_when: false
       tags: [control-plane, "cluster-addons:apply", "cluster-addons:coredns"]
-
-    - name: "control-plane | CoreDNS rollout restart（应用新 Corefile/清单后重启，非仅改 Corefile）"
-      ansible.builtin.command:
-        argv:
-          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
-          - --kubeconfig
-          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
-          - -n
-          - kube-system
-          - rollout
-          - restart
-          - deploy/coredns
-      run_once: true
-      changed_when: false
-      tags: [control-plane, "cluster-addons:apply", "cluster-addons:coredns", "cluster-addons:restart"]
-
-    - name: "control-plane | CoreDNS rollout status（等待 Ready；kube-dns 非空 + nslookup 前提）"
-      ansible.builtin.command:
-        argv:
-          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
-          - --kubeconfig
-          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
-          - -n
-          - kube-system
-          - rollout
-          - status
-          - deploy/coredns
-        timeout: 120
-      run_once: true
-      changed_when: false
-      tags: [control-plane, "cluster-addons:apply", "cluster-addons:coredns", "cluster-addons:status"]

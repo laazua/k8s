@@ -83,15 +83,8 @@
         group: root
       no_log: true
       tags: [node, "node:credentials"]
-  roles:
-    - role: base
-    - role: containerd
-    - role: kubelet
-    - role: kube-proxy
-    - role: cilium
-  # D3/T037：kubelet clusterDNS → kube-dns service，pod resolv.conf 用 kube-dns（不改 roles/kubelet；
-  # 不改 kubelet apiserver url / apiserver port / haproxy port；kube-dns + nslookup 前提）。
-  post_tasks:
+    # D3/T037：kubelet clusterDNS → kube-dns service（模板化渲染，避免 post_task blockinfile
+    # 与 kubelet config 模板振荡导致非幂等；kube-dns service 由 control-plane 已创建）。
     - name: "node | 读取 kube-dns service clusterIP（kube-dns 非空前提）"
       ansible.builtin.command:
         cmd: "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }} --kubeconfig {{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf -n kube-system get svc kube-dns -o jsonpath={.spec.clusterIP}"
@@ -99,25 +92,19 @@
       changed_when: false
       failed_when: node_kube_dns_ip.rc != 0
       delegate_to: "{{ (groups['k8s_master'] | default([inventory_hostname]))[0] }}"
-      run_once: false
+      run_once: true
       tags: [node, "node:dns", "node:kube-dns"]
 
-    - name: "node | kubelet clusterDNS → kube-dns（幂等 blockinfile；不改 roles/kubelet）"
-      ansible.builtin.blockinfile:
-        path: "{{ kubelet_config_path | default(kubelet_root_dir | default('/var/lib/kubelet') + '/config.yaml') }}"
-        marker: "# T037 kubelet clusterDNS kube-dns {mark}"
-        block: |-
-          clusterDNS:
-            - {{ node_kube_dns_ip.stdout | trim }}
+    - name: "node | 设置 kubelet_cluster_dns（供 kubelet 模板渲染）"
+      ansible.builtin.set_fact:
+        kubelet_cluster_dns:
+          - "{{ node_kube_dns_ip.stdout | trim }}"
       when: (node_kube_dns_ip.stdout | default('') | trim | length) > 0
-      failed_when: false
-      notify: "node | restart kubelet for clusterDNS"
       tags: [node, "node:dns", "node:kube-dns"]
 
-  handlers:
-    - name: "node | restart kubelet for clusterDNS"
-      ansible.builtin.systemd:
-        name: kubelet
-        state: restarted
-      failed_when: false
-      tags: [node, "node:dns"]
+  roles:
+    - role: base
+    - role: containerd
+    - role: kubelet
+    - role: kube-proxy
+    - role: cilium

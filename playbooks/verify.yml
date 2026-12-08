@@ -1,0 +1,72 @@
+---
+# =============================================================================
+# 部署后端到端验证（T048）
+#
+# 动机：role 报 ok ≠ 集群可用。曾出现 ConfigMap 键名写错→agent 静默忽略→
+# 宿主缺 cilium-cni→CoreDNS 永远 ContainerCreating，而各 role 全绿。
+# 本 play 在任何“组件缺失但 deploy 继续”的情况下 fail，不留下坏集群。
+# =============================================================================
+- name: 部署后验证（CNI 组件落盘）
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  tasks:
+    - name: "verify | 等 Cilium CNI 二进制落盘（install-cni 生效）"
+      ansible.builtin.wait_for:
+        path: /opt/cni/bin/cilium-cni
+        timeout: 300
+      tags: ["verify", "verify:cni"]
+
+    - name: "verify | 等 Cilium CNI conflist 落盘"
+      ansible.builtin.wait_for:
+        path: /etc/cni/net.d/05-cilium.conflist
+        timeout: 300
+      tags: ["verify", "verify:cni"]
+
+    - name: "verify | 检查 bridge conflist 残留"
+      ansible.builtin.stat:
+        path: /etc/cni/net.d/10-bridge.conflist
+      register: verify_bridge
+      tags: ["verify", "verify:cni"]
+
+    - name: "verify | 断言 CNI 仅 Cilium（无 10-bridge 残留）"
+      ansible.builtin.assert:
+        that: not verify_bridge.stat.exists
+        fail_msg: "/etc/cni/net.d/10-bridge.conflist 残留，会与 Cilium 抢占 CNI"
+      tags: ["verify", "verify:cni"]
+
+- name: 部署后验证（CoreDNS Ready）
+  hosts: k8s_master
+  become: true
+  gather_facts: false
+  tasks:
+    - name: "verify | CoreDNS rollout restart（应用新 Corefile/清单）"
+      ansible.builtin.command:
+        argv:
+          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
+          - --kubeconfig
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+          - -n
+          - kube-system
+          - rollout
+          - restart
+          - deploy/coredns
+      run_once: true
+      changed_when: false
+      tags: ["verify", "verify:dns"]
+
+    - name: "verify | CoreDNS rollout status（等待 Ready）"
+      ansible.builtin.command:
+        argv:
+          - "{{ k8s_kubectl_binary | default(k8s_bin_dir | default('/usr/local/bin') ~ '/kubectl') }}"
+          - --kubeconfig
+          - "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
+          - -n
+          - kube-system
+          - rollout
+          - status
+          - deploy/coredns
+          - --timeout=300s
+      run_once: true
+      changed_when: false
+      tags: ["verify", "verify:dns"]

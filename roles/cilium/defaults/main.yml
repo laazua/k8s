@@ -54,6 +54,11 @@ cilium_enable_ipv4: true
 cilium_enable_ipv6: false
 cilium_identity_allocation_mode: crd
 
+# Per-endpoint routes：给每个 Pod 安装 /32 主机路由（lxc->pod），避免本地 PodCIDR
+# 被路由到 cilium_host 后与 lxc 的 rp_filter(strict) 发生反向路径不匹配，
+# 导致 Pod 出入向流量被内核静默丢弃（RHEL 10.1 / kernel 6.12 实测根因，T049）。
+cilium_enable_endpoint_routes: true
+
 # --- 与 kube-proxy 的关系 ----------------------------------------------------
 # 默认保留 kube-proxy（项目默认决策 D2）。
 cilium_kube_proxy_replacement: false

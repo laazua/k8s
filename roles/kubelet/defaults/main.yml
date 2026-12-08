@@ -64,6 +64,7 @@ kubelet_node_ip: "{{ ansible_host | default(inventory_hostname) }}"
 kubelet_apiserver_url: >-
   https://{{ k8s_vip | default(kubelet_node_ip) }}:{{ k8s_apiserver_port | default(6443) }}
 kubelet_cluster_domain: "{{ k8s_dns_domain | default('cluster.local') }}"
+kubelet_cluster_dns: []
 
 # --- 运行时 / cgroup ---------------------------------------------------------
 kubelet_container_runtime_endpoint: "unix:///run/containerd/containerd.sock"

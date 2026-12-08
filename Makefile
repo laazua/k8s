@@ -39,6 +39,10 @@ yamllint: ## YAML 风格检查
 smoke: ## 真实执行冒烟（localhost，验证配置可加载且可运行）
 	$(ANSIBLE_PLAYBOOK) -i localhost, -c local $(SITE)
 
+reset: ## 破坏性清理 K8s 组件（需 RESET_CONFIRM=yes；保留 SSH/sudo/CA）
+	@test "$(RESET_CONFIRM)" = "yes" || (echo "拒绝：请显式传入 RESET_CONFIRM=yes（可选 RESET_SCOPE=k8s_cluster）"; exit 2)
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/reset.yml -e reset_confirm=yes -e reset_scope=$(or $(RESET_SCOPE),k8s_cluster)
+
 deploy: ## 一条命令部署整个集群（控制面 + 工作节点）
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/site.yml
 
