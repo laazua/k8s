@@ -645,3 +645,21 @@
 
 - **T053**：Makefile 收拢 4 类运维入口 + 消歧提醒（docs/tests 同步）。
 
+## 14. 规格增量（v1.34，2026-12-08）— ssh-ca 首次引导密码透传
+
+> 背景：`make ssh-ca` 当前固定执行 `ansible-playbook -i $(INVENTORY) playbooks/ssh-ca.yml`，无 `LIMIT/EXTRA` 透传；
+> 首次引导（目标机尚未配好 zhangsan 免密/sudo）需要 root 密码/ask-pass，用户被迫绕过 Makefile。
+
+### 14.1 目标/约束
+- **G28**：`make ssh-ca` 支持首次引导场景（限定节点 + 交互式密码询问或受控 extra-vars 透传），无需绕过 Makefile。
+- **C34**：Makefile 不接收/不记录明文密码值；密码仅通过 Ansible 交互参数（`--ask-pass`/`-K`）或用户自行在命令外提供的方式传入；不得写入仓库/日志目标。
+- **C32 仍适用**：薄封装。
+
+### 14.2 验收
+- **A37**：`make ssh-ca` 支持 `LIMIT=<host-or-group>`（映射 `-l`）与 `EXTRA='...'`（透传 ansible-playbook 参数）；示例：`make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass'`。
+- **A38**：`make help`/目标提醒说明首次引导用法与“密码不入库、不写入 Makefile 变量值”。
+- **A39**：静态测试/牙齿覆盖 LIMIT/EXTRA 透传与提醒。
+
+### 14.3 任务落点
+- **T054**：ssh-ca Makefile 首次引导透传（LIMIT/EXTRA + 提醒 + 测试）。
+

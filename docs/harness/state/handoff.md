@@ -3,6 +3,16 @@
 - 牙齿：删NODE守卫→raw `make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l`，测试 22/2 红（通过）；删add-node消歧提醒→20/4 红（通过）；**破坏 recipe `--tags pki`→`--tags XXX` 后测试仍 24/0 绿（失败，假绿）**，因 `Makefile:66` echo 行匹配 `^[[:space:]]+.*--tags[[:space:]]+pki`（`tests/t053/test_t053_makefile_entrypoints.sh:42`），recipe 行被破坏未被检测。
 - 下一步：build T053 (fix r2)——收紧 A4 pki-renew 断言仅匹配实际 recipe 命令行（不匹配 echo），自证牙齿>=3 后重跑 t053+lint+syntax+vars-doc-check；不混入 T037 脏文件。报告：`reports/T053-r2.md`。
 
+## [2026-12-08] Generator · T054 ssh-ca 首次引导透传（ready_for_eval）
+- `make ssh-ca` 支持 `LIMIT=`（`-l`）与 `EXTRA='...'` 透传；示例：`make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass'`。
+- Makefile 仅透传参数，不定义/记录密码变量；提醒含“不入库/不写入 Makefile”。
+- 测试：`tests/t054/test_t054_sshca_bootstrap_passthrough.sh` 9/0 PASS；回归 `tests/t053` 24/0；`make lint` OK。
+
+## [2026-12-08] Planner · plan v1.34（ssh-ca 首次引导透传）
+- 缺口：`make ssh-ca` 无 LIMIT/EXTRA，首次引导（目标机未配 zhangsan 免密/sudo）需 root 密码/`--ask-pass` 时只能绕过 Makefile。
+- spec §14 / roadmap T054（todo）：`make ssh-ca` 支持 `LIMIT=`（`-l`）与 `EXTRA='...'` 透传（示例 `make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass'`）；Makefile 不接收/记录明文密码值（C34）。
+- state → BUILDING / T054，next_action=build T054。
+
 ## [2026-12-08] Generator · T053 r2 修复（ready_for_eval r3）
 - 按 evaluator r2 D1-r2：pki-renew `--tags pki` 断言改为锚定 recipe 命令行（`$(ANSIBLE_PLAYBOOK) ... playbooks/site.yml --tags pki`），不再被 echo 提醒行满足；牙齿验证 recipe-only 破坏可判红。
 

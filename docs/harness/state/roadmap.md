@@ -183,6 +183,12 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T053 | done | Makefile 收拢 SSH CA/部署/加节点/证书续签入口 + 消歧提醒 | `Makefile`, `README.md`（按需）, `docs/usage.md`（按需）, `tests/`（静态断言） | `make help` 暴露 `ssh-ca`/`ssh-cert-renew`/`deploy`/`add-node`/`pki-check`/`pki-renew`；`add-node` 无 `NODE` 时失败并打印提醒：`ip route replace <k8s_vip>/32 dev <k8s_vip_interface>`+`admin.conf` 拷贝是“长期外部主机 kubectl 访问 VIP”手工前置，**不是**新 worker 注册前提，add-node 自动处理节点侧 admin.conf/VIP 路由；`ssh-ca`/`pki-renew` 含安全提醒；Makefile 仅薄封装不改 playbook 语义；lint/syntax/静态测试通过 [G27/C32/C33/A34/A35/A36/D19] | T052 | 静态断言 + `make -n`/help 检查 + lint/syntax | normal |
 
+### 增量任务（v1.34，2026-12-08）— ssh-ca 首次引导透传
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T054 | done | make ssh-ca 支持首次引导（LIMIT/EXTRA 透传 + 提醒） | `Makefile`, `tests/t053` 或 `tests/t054`（静态断言）, `docs/usage.md`（按需） | `make ssh-ca` 支持 `LIMIT=`（`-l`）与 `EXTRA='...'` 透传（可用于 `-e ansible_user=root --ask-pass`）；不接收明文密码变量；help/提醒含首次引导示例与“不入库”说明；不改 playbook 语义；静态测试/牙齿通过 [G28/C32/C34/A37/A38/A39] | T053 | 静态断言 + `make -n`/行为检查 + lint/syntax | normal |
+
 ## 依赖与并行
 
 ```
