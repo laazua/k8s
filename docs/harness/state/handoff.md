@@ -488,3 +488,9 @@ TDD 先红后绿：先在 `tests/t037/test_t037.sh` 加/收紧断言（确认 `P
 - 结论：PASS（D1-r2 关闭）。门禁：t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T053）。行为：help/add-node无NODE(rc=2+消歧提醒)/ssh-cert-renew无参(rc=2+提醒) 符合。
 - 牙齿3项真实判红恢复：删NODE守卫→`make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l` 且测试22/2红；仅改recipe `--tags pki`→`--tags XXX`（echo/注释保留）测试23/1红；删add-node消歧提醒测试20/4红。恢复后 `git diff -- Makefile` 为空。
 - 非阻塞：docs/variables.md 预存漂移；T037 脏文件（contracts/T037.md M、reports/T037-r5.md ??）未触碰。报告：`reports/T053-r3.md`。
+
+## [2026-12-08] Evaluator · T054 r2 PASS（accepted）
+- 结论：PASS。门禁：t054 9/0、t053 24/0、lint rc=0、syntax rc=0（指定 PYTHONPATH/ANSIBLE_PLAYBOOK）、vars-doc --check rc=1（预存漂移，非T054）。
+- 牙齿 3 项真实判红后恢复：删 recipe `$(EXTRA)`（保留提醒）=> 命令行无 `--ask-pass/ansible_user=root` 且 7/2 FAIL；删 LIMIT 透传 => 8/1 FAIL；删首次引导提醒(行44) => 8/1 FAIL；删 44+45 => “密码不入库”也 FAIL（D2 关闭）。`git diff -- Makefile` 为空。
+- 行为：`make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass' ANSIBLE_PLAYBOOK=echo` 实际命令含 `-l k8s-node-02 --ask-pass ansible_user=root playbooks/ssh-ca.yml`；无密码变量；未真实执行 ssh-ca。
+- 关闭：r1 D1（EXTRA 假绿）/D2（密码不入库断言过松）均确认关闭。报告：`docs/harness/state/reports/T054-r2.md`。状态：DELIVERING/accepted/active_task null。
