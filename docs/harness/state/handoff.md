@@ -464,3 +464,8 @@ TDD 先红后绿：先在 `tests/t037/test_t037.sh` 加/收紧断言（确认 `P
 - 证据：t053 20/0 rc=0；`make lint` rc=0；`PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make syntax INVENTORY=inventory/hosts.ini` rc=0；`python3 scripts/gen_vars_doc.py --check` rc=1（预存 docs/variables.md 漂移，非 T053 引入）。牙齿 3 条静态断言红->绿+恢复干净；第4条行为牙齿：删 NODE 守卫后静态测试仍 20/0 但 `make add-node` 无 NODE rc=0 且展开空 `-l`（危险）——测试漏检。
 - 缺陷：D1[MAJOR] `tests/t053/test_t053_makefile_entrypoints.sh` 对 NODE 守卫/`--tags pki` 仅做松散全文件 grep（注释可满足，守卫删除不判红）。D2[MINOR] vars-doc-check 基线漂移（单独处理）。
 - 下一步：修 D1（行为断言/命令行精确锚定）→ 重跑门禁+牙齿 → 再评估 r2。
+
+## [2026-12-08] Evaluator · T053 r3 PASS（accepted）
+- 结论：PASS（D1-r2 关闭）。门禁：t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T053）。行为：help/add-node无NODE(rc=2+消歧提醒)/ssh-cert-renew无参(rc=2+提醒) 符合。
+- 牙齿3项真实判红恢复：删NODE守卫→`make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l` 且测试22/2红；仅改recipe `--tags pki`→`--tags XXX`（echo/注释保留）测试23/1红；删add-node消歧提醒测试20/4红。恢复后 `git diff -- Makefile` 为空。
+- 非阻塞：docs/variables.md 预存漂移；T037 脏文件（contracts/T037.md M、reports/T037-r5.md ??）未触碰。报告：`reports/T053-r3.md`。
