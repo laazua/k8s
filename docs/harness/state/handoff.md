@@ -1,3 +1,6 @@
+## [2026-12-08] Generator · T053 r1 修复（ready_for_eval r2）
+- 按 evaluator D1 修复：`tests/t053` 增加行为牙齿（`make add-node` 无 NODE 必须失败、`ssh-cert-renew` 无参必须失败）并将 ssh-ca/add-node/pki-renew 的命令行锚定到 recipe 行（`--tags pki` 不再仅靠注释/echo 命中）。24/0 PASS。
+
 ## [2026-12-08] Generator · T053 Makefile 入口收拢（ready_for_eval）
 - Makefile 新增薄封装目标：`ssh-ca`、`ssh-cert-renew`、`add-node`、`pki-renew`（保留 `deploy`/`pki-check`/`reset`）。
 - `add-node` 无 `NODE` 失败并打印消歧提醒：`ip route replace <k8s_vip>/32 dev <k8s_vip_interface>` + `admin.conf` 拷贝是“长期外部主机 kubectl 访问 VIP”手工前置，**不是**注册新 worker 节点前提；add-node 自动处理节点侧 admin.conf 分发与 VIP 路由救急（仅本节点）。
@@ -447,3 +450,9 @@ TDD 先红后绿：先在 `tests/t037/test_t037.sh` 加/收紧断言（确认 `P
 
 ### 下一步
 `state.yaml.next_action: "eval T037 (r5)"`；`contract_status: ready_for_eval`；`phase: EVALUATING`；Evaluator 独立复现（**不改代码**；不 `make deploy` full；not `kubectl replace --force`；**not self PASS**；cluster-wide no route/kube-dns/node:dns k8s-node-01 + k8s-node-01 restricted + active `10-bridge` node-02 + `CNI configuration management disabled` + live `tls-server-name` re-apply 由 Evaluator 干净集群 incl k8s-node-01 `cilium_apply=true`→`base_manage_firewall=true`→`node:dns`→cluster-addons rollout 复核；本环境 k8s-node-01 SSH denied honestly cannot）；`reports/T037-r5.md`。handoff append-only; `# 交接摘要（Handoff）`.
+
+## [2026-12-08] Evaluator · T053 r1 FAIL（changes_requested）
+- 结论：FAIL（测试质量 3 < 4）。功能/提醒文本本身符合 A34-A36/C32/C33/D19：`make help` 暴露 6 入口；`make add-node` 无 NODE rc=2 且打印外部主机VIP+admin.conf 前置 vs add-node 节点侧自动处理的消歧提醒；`make ssh-cert-renew` 无参 rc=2 打印用法/私钥提醒；ssh-ca/pki-renew 含安全提醒；Makefile 薄封装。
+- 证据：t053 20/0 rc=0；`make lint` rc=0；`PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make syntax INVENTORY=inventory/hosts.ini` rc=0；`python3 scripts/gen_vars_doc.py --check` rc=1（预存 docs/variables.md 漂移，非 T053 引入）。牙齿 3 条静态断言红->绿+恢复干净；第4条行为牙齿：删 NODE 守卫后静态测试仍 20/0 但 `make add-node` 无 NODE rc=0 且展开空 `-l`（危险）——测试漏检。
+- 缺陷：D1[MAJOR] `tests/t053/test_t053_makefile_entrypoints.sh` 对 NODE 守卫/`--tags pki` 仅做松散全文件 grep（注释可满足，守卫删除不判红）。D2[MINOR] vars-doc-check 基线漂移（单独处理）。
+- 下一步：修 D1（行为断言/命令行精确锚定）→ 重跑门禁+牙齿 → 再评估 r2。

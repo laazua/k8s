@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING     # T053 Makefile 入口已完成，待评估/提交
+phase: BUILDING       # T053 r1 评估 FAIL（测试牙齿过松），待修复
 active_task: T053
-contract_status: ready_for_eval
+contract_status: changes_requested
 eval_round: 1
-next_action: "eval/提交 T053（排除 T037 脏文件）；如无异议可直接提交"
+next_action: "build T053 (fix r1)：补强 tests/t053 行为/精确断言（无NODE实失败、pki-renew命令行tags），重跑 t053+lint+syntax+vars-doc-check；排除 T037 脏文件"
 
 # 计划摘要（planner 写）
 planned_tasks: 51
