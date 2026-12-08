@@ -43,7 +43,11 @@ ssh-ca: ## 部署前置：SSH CA 信任 + 普通用户 sudo（CA 私钥不入库
 	@echo "[提醒] ssh-ca 是部署前置（先于 deploy）；仅分发 CA 公钥，CA 私钥不入库/不上节点。"
 	@echo "[提醒] 首次引导示例（密码不入库）：make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass'"
 	@echo "[提醒] 日常已配免密 sudo 时无需密码；密码仅通过 --ask-pass/-K 等交互方式传入，不写入 Makefile/仓库。"
-	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) $(if $(LIMIT),-l $(LIMIT),) playbooks/ssh-ca.yml $(EXTRA)
+	@$(if $(SSH_CA_KEYGEN),,$(if $(SSH_CA_PUBKEY_FILE),,$(if $(wildcard $(CURDIR)/ssh_user_ca.pub),,$(if $(wildcard $(CURDIR)/ssh_user_ca),,echo "[提醒] 未检测到本地 ssh_user_ca.pub；可传 SSH_CA_PUBKEY_FILE=/path/to/ca.pub 或 SSH_CA_KEYGEN=true（首次生成）"))))
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) $(if $(LIMIT),-l $(LIMIT),) playbooks/ssh-ca.yml \
+		$(if $(SSH_CA_KEYGEN),-e ssh_ca_keygen=true,) \
+		$(if $(SSH_CA_PUBKEY_FILE),-e ssh_ca_pubkey_file=$(SSH_CA_PUBKEY_FILE),$(if $(SSH_CA_KEYGEN),,$(if $(wildcard $(CURDIR)/ssh_user_ca.pub),-e ssh_ca_pubkey_file=$(CURDIR)/ssh_user_ca.pub,))) \
+		$(EXTRA)
 
 ssh-cert-renew: ## 续签 SSH 用户证书（封装 scripts/ssh_user_cert.sh）
 	@test -n "$(CA_KEY)" && test -n "$(PUBKEY)" && test -n "$(PRINCIPALS)" || (echo "用法: make ssh-cert-renew CA_KEY=./ssh_user_ca PUBKEY=~/.ssh/id_ed25519.pub PRINCIPALS=zhangsan IDENTITY=zhangsan@k8s-cluster VALIDITY=+30d"; echo "[提醒] CA 私钥不入库；证书私钥权限应为 0600；过期会导致 Permission denied (publickey)"; exit 2)
