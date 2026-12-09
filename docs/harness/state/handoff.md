@@ -629,3 +629,39 @@ kube-apiserver 默认开启审计（`kube_apiserver_audit_enabled: true`，可�
 - **T059 r1 = PASS**（`reports/T059-r1.md`）。独立复现：t059 22/0、t058 21/0、t053 24/0、lint rc=0、syntax rc=0、vars-doc 977 一致。牙齿 4 项真实判红恢复（policy-file/maxbackup/渲染门控/facts 关闭门控）。沙箱实跑 enabled changed=6→0、disabled changed=1→0；权限 0750/0600/0644；policy 内容与 5 audit flag 正确；关闭不删文件。非阻塞：check.py config 可更严；契约命名 render_check.py vs 实际 check.py。
 - **T060 r1 = PASS**（`reports/T060-r1.md`）。独立复现：t060 16/0、t058 21/0、t059 22/0、lint rc=0、syntax 10/10、vars-doc 977 一致。牙齿 4 项真实判红恢复（默认 mode/source、PKI kube-proxy cert 条目、node scope 分发、RBAC 绑定）。沙箱模板渲染 0600 含 system:kube-proxy。语义：CN/O 与 RBAC system:node-proxier 匹配；master/node 分发与重启逻辑覆盖；node.yml DNS lookup 仍走 master admin.conf、默认不分发 admin.conf。非阻塞：`playbooks/add-node.yml:30-57` 仍无条件分发 admin.conf（与 node.yml 口径不一致，建议对齐 source-mode 门控）。
 - 下一步：`build T061`（P1 CoreDNS 去 admin 凭据，in-cluster SA）。
+
+## [2026-12-09] Generator · T061 ready_for_eval（P1 CoreDNS 去 admin 凭据 / in-cluster SA）
+
+### 做了什么
+CoreDNS 默认改为 in-cluster ServiceAccount + ClusterRole 访问 apiserver（不挂载 admin kubeconfig、不向 ConfigMap 嵌入 admin 客户端证书）：
+- `roles/cluster-addons/defaults/main.yml`：`cluster_addons_coredns_kubernetes_endpoint` 默认 `""`（原默认 `{{ cluster_addons_server }}`）。注释明确：空=默认 in-cluster SA；显式设 endpoint=排障回退（默认关）。
+- `roles/cluster-addons/templates/coredns.yaml.j2`：`kubeconfig` ConfigMap key（含 kubernetes-ca + admin cert/key）与 volume item `kubeconfig` 均用 `cluster_addons_coredns_kubernetes_endpoint | length > 0` 门控；默认不渲染/不挂载。
+- `roles/cluster-addons/templates/Corefile.j2`：无需逻辑改动（已按 endpoint 条件渲染 endpoint/kubeconfig）；默认渲染无 endpoint/kubeconfig 行。
+- `docs/usage.md`：新增“CoreDNS 凭据（默认 in-cluster SA）”小节，说明默认、回退开关、风险边界。
+- `docs/variables.md`：`python3 scripts/gen_vars_doc.py` 重新生成（977 变量，一致）。
+
+### TDD 红/绿
+- 红：`bash tests/t061/test_t061_coredns_incluster_sa.sh` → **11 PASS / 8 FAIL**（A1 默认非空、A2/A3/A4 admin 凭据未门控、A8 docs 缺失；A5/A6 Corefile 默认/回退渲染与 A7 RBAC 已通过）。
+- 绿：**19 PASS / 0 FAIL**。
+
+### 牙齿（3 项，破坏→判红→恢复）
+1. 默认 endpoint 改回 `{{ cluster_addons_server }}` → 17/2 FAIL（A1）；恢复 19/0。
+2. 去掉 coredns.yaml.j2 ConfigMap kubeconfig 块门控 → 17/2 FAIL（A2/A4）；恢复 19/0。
+3. 去掉 coredns.yaml.j2 volume kubeconfig item 门控 → 18/1 FAIL（A3）；恢复 19/0。
+
+### 门禁/回归
+- `tests/t061` 19/0；回归 `t058 21/0`、`t059 22/0`、`t060 16/0`、`t053 24/0`。
+- `make lint` rc=0；`make syntax INVENTORY=inventory/hosts.ini` rc=0（10/10 playbooks OK）。
+- `python3 scripts/gen_vars_doc.py --check` rc=0（977 变量一致）。
+
+### 改动文件
+`roles/cluster-addons/defaults/main.yml`、`roles/cluster-addons/templates/coredns.yaml.j2`、`docs/usage.md`、`docs/variables.md`、`tests/t061/test_t061_coredns_incluster_sa.sh`、`docs/harness/state/contracts/T061.md`、`docs/harness/state/state.yaml`、`docs/harness/state/roadmap.md`、本 handoff。
+
+### 风险/遗留
+- 未真实集群验证；默认依赖 in-cluster SA+现有 ClusterRole/ClusterRoleBinding（rbac.yaml.j2 已有）。
+- facts.yml 仍为 admin.conf 读取 admin 证书（与 CoreDNS 无关，未改）。
+- 回退模式开启时会渲染 admin 凭据到 CoreDNS ConfigMap（与旧行为一致，仅排障显式开启）。
+- 工作区无 T037 脏文件；未触碰 spec。
+
+### 下一步
+Evaluator：`eval T061 (r1)`（按 contracts/T061.md + acceptance-criteria.md 独立复现）。

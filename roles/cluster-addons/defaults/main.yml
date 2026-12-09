@@ -83,9 +83,11 @@ cluster_addons_coredns_listen_port: 53
 cluster_addons_coredns_upstream: /etc/resolv.conf
 cluster_addons_coredns_cache_ttl: 30
 cluster_addons_coredns_cache_seconds: 30
-# remote endpoint（默认 cluster_addons_server=https://k8s_vip + apiserver port；
-# 渲染 kubeconfig 供 CoreDNS TLS+admin；显式置空 "" → 使用集群内 ServiceAccount in-cluster kubernetes service）。
-cluster_addons_coredns_kubernetes_endpoint: "{{ cluster_addons_server }}"
+# CoreDNS 访问 apiserver 方式：
+#   ""（默认，推荐）→ in-cluster ServiceAccount + ClusterRole，无 admin kubeconfig 挂载
+#   "<https://host:port>"（排障回退，仅显式开启）→ 远端 endpoint + admin kubeconfig（kubernetes-ca）
+# 例（排障回退）：cluster_addons_coredns_kubernetes_endpoint: "{{ cluster_addons_server }}"
+cluster_addons_coredns_kubernetes_endpoint: ""
 cluster_addons_coredns_tls_cert: ""
 cluster_addons_coredns_tls_key: ""
 cluster_addons_coredns_tls_ca: ""

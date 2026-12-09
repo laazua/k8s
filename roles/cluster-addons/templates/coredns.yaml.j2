@@ -16,7 +16,8 @@ metadata:
 data:
   Corefile: |
 {{ lookup('template', 'Corefile.j2') | indent(4, true) }}
-  # remote endpoint + kubeconfig 渲染（不手改 Corefile；kubernetes-ca + admin；server=k8s_vip + apiserver port）。
+{% if cluster_addons_coredns_kubernetes_endpoint | length > 0 %}
+  # 排障回退（显式开启 endpoint）才渲染 kubeconfig；默认走 in-cluster SA，不挂载 admin kubeconfig。
   kubeconfig: |
     apiVersion: v1
     kind: Config
@@ -39,6 +40,7 @@ data:
           user: {{ cluster_addons_admin_user }}
     current-context: {{ cluster_addons_admin_user }}@{{ cluster_addons_cluster_name }}
     preferences: {}
+{% endif %}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -109,8 +111,10 @@ spec:
             items:
               - key: Corefile
                 path: Corefile
+{% if cluster_addons_coredns_kubernetes_endpoint | length > 0 %}
               - key: kubeconfig
                 path: kubeconfig
+{% endif %}
 ---
 apiVersion: v1
 kind: Service

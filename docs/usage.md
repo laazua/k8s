@@ -749,6 +749,10 @@ sudo systemctl restart kubelet kube-proxy
 
 默认 `kube_proxy_kubeconfig_source_mode=embedded`：由 PKI 签发专用客户端证书（`CN=system:kube-proxy`，`O=system:node-proxier`）并渲染 kube-proxy kubeconfig（0600），不再默认使用 `admin.conf`。RBAC 由 `cluster-addons` 渲染 `ClusterRoleBinding/kube-proxy` 绑定内置 `system:node-proxier` ClusterRole。排障回退可显式设 `kube_proxy_kubeconfig_source_mode=source`（不建议生产）。
 
+## CoreDNS 凭据（默认 in-cluster SA）
+
+默认 `cluster_addons_coredns_kubernetes_endpoint=""`：CoreDNS 走 in-cluster ServiceAccount + ClusterRole（`roles/cluster-addons/templates/rbac.yaml.j2`），**不挂载 admin kubeconfig**，也不向 CoreDNS ConfigMap 渲染 admin 客户端证书。排障回退（默认关闭）可显式设置 `cluster_addons_coredns_kubernetes_endpoint: "https://<apiserver>:6443"`（如 `{{ cluster_addons_server }}`），此时才渲染并挂载受控 kubeconfig（kubernetes-ca + admin 凭据）用于远端 endpoint 访问；仅用于排障，不建议生产长期开启。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，
