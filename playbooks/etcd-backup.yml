@@ -192,17 +192,17 @@
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 移除已有输出（仅显式 etcd_backup_overwrite；checksum 成功后替换）"
+    - name: "etcd-backup | 清理临时文件（不动最终 .db/.sha256）"
       ansible.builtin.file:
-        path: "{{ etcd_backup_snapshot_path }}"
+        path: "{{ etcd_backup_snapshot_path }}{{ item }}"
         state: absent
-      when:
-        - etcd_backup_overwrite | bool
-        - etcd_backup_existing.stat.exists | bool
+      loop:
+        - ".tmp"
+        - ".tmp.sha256"
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | etcdctl snapshot save（成员本地一致性快照）"
+    - name: "etcd-backup | snapshot + checksum 临时生成（原 .db/.sha256 不动）"
       ansible.builtin.command:
         argv: >-
           {{ [etcd_backup_etcdctl,
@@ -212,16 +212,16 @@
                  '--cert=' ~ etcd_backup_cert_file,
                  '--key=' ~ etcd_backup_key_file]
                 if etcd_backup_tls_enabled | bool else [])
-             + ['snapshot', 'save', etcd_backup_snapshot_path] }}
+             + ['snapshot', 'save', etcd_backup_snapshot_path ~ '.tmp'] }}
       environment:
         ETCDCTL_API: "3"
       register: etcd_backup_snapshot
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 收紧快照文件权限（0600 root）"
+    - name: "etcd-backup | 收紧临时快照文件权限（0600 root）"
       ansible.builtin.file:
-        path: "{{ etcd_backup_snapshot_path }}"
+        path: "{{ etcd_backup_snapshot_path }}.tmp"
         state: file
         mode: "0600"
         owner: root
@@ -229,31 +229,31 @@
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查快照文件"
+    - name: "etcd-backup | 检查临时快照文件"
       ansible.builtin.stat:
-        path: "{{ etcd_backup_snapshot_path }}"
+        path: "{{ etcd_backup_snapshot_path }}.tmp"
       register: etcd_backup_snapshot_stat
       check_mode: false
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 断言快照非空"
+    - name: "etcd-backup | 断言临时快照非空"
       ansible.builtin.assert:
         that:
           - etcd_backup_snapshot_stat.stat.exists
           - etcd_backup_snapshot_stat.stat.size | int > 0
-        fail_msg: "etcd 快照缺失或为空（{{ etcd_backup_snapshot_stat.stat.size | default(0) }} 字节）：备份失败"
+        fail_msg: "etcd 临时快照缺失或为空（{{ etcd_backup_snapshot_stat.stat.size | default(0) }} 字节）：备份失败，原 .db/.sha256 未动"
         quiet: true
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | etcdctl snapshot status（格式 + hash 验证）"
+    - name: "etcd-backup | etcdctl snapshot status（临时格式 + hash 验证）"
       ansible.builtin.command:
         argv:
           - "{{ etcd_backup_etcdctl }}"
           - "snapshot"
           - "status"
-          - "{{ etcd_backup_snapshot_path }}"
+          - "{{ etcd_backup_snapshot_path }}.tmp"
           - "-w"
           - "table"
       environment:
@@ -263,30 +263,91 @@
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | sha256 checksum（.sha256，完整性校验非加密）"
-      ansible.builtin.command:
-        argv: ["sha256sum", "{{ etcd_backup_snapshot_path | basename }}"]
-        chdir: "{{ etcd_backup_snapshot_path | dirname }}"
-      register: etcd_backup_sha256
-      changed_when: false
+    - name: "etcd-backup | sha256 checksum 临时生成（校验名指向最终 .db）"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        digest=$(sha256sum "${SNAPSHOT}.tmp" | cut -d' ' -f1)
+        printf '%s  %s\n' "$digest" "${SNAPSHOT##*/}" > "${SNAPSHOT}.tmp.sha256"
+      environment:
+        SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
+      changed_when: true
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 写入 .sha256"
-      ansible.builtin.copy:
-        content: "{{ etcd_backup_sha256.stdout }}\n"
-        dest: "{{ etcd_backup_snapshot_path }}.sha256"
+    - name: "etcd-backup | 收紧临时 checksum 权限（0600 root）"
+      ansible.builtin.file:
+        path: "{{ etcd_backup_snapshot_path }}.tmp.sha256"
+        state: file
         mode: "0600"
         owner: root
         group: root
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 校验 .sha256（sha256sum -c）"
-      ansible.builtin.command:
-        argv: ["sha256sum", "-c", "{{ etcd_backup_snapshot_path | basename }}.sha256", "--quiet"]
-        chdir: "{{ etcd_backup_snapshot_path | dirname }}"
+    - name: "etcd-backup | 校验临时 snapshot digest + checksum 格式/路径"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        tmp="${SNAPSHOT}.tmp"
+        tmp_sha="${SNAPSHOT}.tmp.sha256"
+        digest=$(sha256sum "$tmp" | cut -d' ' -f1)
+        checksum_digest=$(cut -d' ' -f1 "$tmp_sha")
+        checksum_name=$(awk '{print $2}' "$tmp_sha")
+        [ "$digest" = "$checksum_digest" ]
+        [ "$checksum_name" = "${SNAPSHOT##*/}" ]
+      environment:
+        SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
       changed_when: false
+      check_mode: false
+      run_once: true
+      tags: ["etcd-backup"]
+
+    - name: "etcd-backup | checks 全通过 → 原子收尾：替换 .db + .sha256；失败恢复原件"
+      ansible.builtin.shell: |
+        set -euo pipefail
+        final="${SNAPSHOT}"
+        tmp="${SNAPSHOT}.tmp"
+        sha="${SNAPSHOT}.sha256"
+        tmp_sha="${SNAPSHOT}.tmp.sha256"
+        old_db=""
+        old_sha=""
+        new_db=0
+        new_sha=0
+
+        cleanup() {
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            [ -z "$old_db" ] || rm -f "$old_db" || true
+            [ -z "$old_sha" ] || rm -f "$old_sha" || true
+          else
+            if [ -n "$old_db" ]; then rm -f "$final" || true; mv "$old_db" "$final" || true
+            elif [ "$new_db" -eq 1 ]; then rm -f "$final" || true; fi
+            if [ -n "$old_sha" ]; then rm -f "$sha" || true; mv "$old_sha" "$sha" || true
+            elif [ "$new_sha" -eq 1 ]; then rm -f "$sha" || true; fi
+          fi
+          rm -f "$tmp" "$tmp_sha" || true
+          exit "$rc"
+        }
+        trap cleanup EXIT
+
+        if [ -e "$final" ]; then
+          old_db="${final}.backup-$$"
+          mv "$final" "$old_db"
+        fi
+        if [ -e "$sha" ]; then
+          old_sha="${sha}.backup-$$"
+          mv "$sha" "$old_sha"
+        fi
+
+        mv "$tmp" "$final"
+        new_db=1
+        mv "$tmp_sha" "$sha"
+        new_sha=1
+
+        ( cd "$(dirname "$final")" && sha256sum -c "${final##*/}.sha256" )
+      environment:
+        SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
+      changed_when: true
+      check_mode: false
       run_once: true
       tags: ["etcd-backup"]
 

@@ -167,6 +167,7 @@ try:
     checksum3.write_bytes(b"OLD-SHA256-CONTENT\n")
     result, stdout = run_backup(tmp, "failed-save-overwrite", output3, overwrite=True, env_extra={"FAIL_SAVE": "1"})
     check("failed snapshot + explicit overwrite → FAIL", result.returncode != 0, stdout)
+    check("failed snapshot does not clobber old `.db`", output3.read_bytes() == b"OLD-DB", output3.read_bytes().decode(errors="replace"))
     check("failed snapshot does not clobber old `.sha256`", checksum3.read_bytes() == b"OLD-SHA256-CONTENT\n", checksum3.read_bytes().decode(errors="replace"))
 
     # Failed snapshot on fresh output does not create checksum

@@ -1,3 +1,20 @@
+## [2026-12-09] Generator · T066 r2 修复（B3 snapshot+checksum transactional replacement）
+
+- `etcd-backup` 改为 snapshot→checksum **临时生成** + 所有 checks 成功后 **success-only replace**；原 `.db` + `.sha256` 在 `snapshot save` / `snapshot status` / checksum / 写入失败时保留；显式覆盖下原 `.db` 不再先删。
+- 替换阶段保留 `.db`/`.sha256` backup-aside + rename + `sha256sum -c` + rollback；临时 `.tmp` / `.tmp.sha256`；原输出仅在全部验证通过后被新快照+checksum 替换。
+- 测试：T066 `134+77+112+20` 全绿；新增“failed snapshot explicit overwrite keeps old `.db`”；lint/syntax/vars-doc 通过。
+- 下一步：eval T066 (r3)。
+
+## [2026-12-09] Evaluator · T066 r2 FAIL（changes_requested）
+
+- 结论：FAIL（报告 `docs/harness/state/reports/T066-r2.md`）。被测 `c504a7a`（含 `fd9fd0a` + r1 fix）；不改代码/测试/契约；不提交；未真实集群/etcd/systemd/kubectl；真实验收 `UNVERIFIED`。
+- 门禁全绿：t066 **134/0 + 77/0 + 112/0 + 19/0 = 342/0**；t058 **21/0**；t059 **22/0**；lint rc=0；syntax rc=0 **13/13**；vars-doc **1050**；`git diff --check`；恢复后 `git diff --` 空。Teeth B1（play shadow）/B2（shared checksum）/B3（`.sha256` no-overwrite）/B4（`any_errors_fatal`）RED→byte-identical restore→GREEN。
+- **r1 BLOCKER-1/2/4 CLOSED**；B3 no-overwrite `.db` + `.sha256`, orphan `.sha256`, `.sha256` no-overwrite, explicit overwrite success, `0600/0700`, `.sha256` verify PASS。
+- **Blocking r2 / B3**：`playbooks/etcd-backup.yml:195-223` 显式 `etcd_backup_overwrite=true` 下 `snapshot save` 前已 `state=absent` 删除旧 `.db`; `snapshot save`（或 `snapshot status` 等）失败时 old `.db` 丢失，old `.sha256` 残留 orphan；契约要求 `.db` + `.sha256` replace/remove **only on success**. `.sha256` 只在后续 checksum 成功时写入；失败不 silent。复现 `RC=2 db_exists=no sha_exists=yes sha_content=OLD-CHECKSUM`.
+- 经验：no-overwrite `.sha256` 与 explicit-overwrite failed-save 原子性不同；后者必须 stage temp `.db` + temp checksum + verify + success-only replace + restore/preserve originals on failure；仅断言 old checksum 不 clobber 不足以证明 `.db` + `.sha256` 成功才替换。
+- Non-blocking：`etcd_restore_data_dir` non-empty mismatch pending contract equality; `.sha256` `copy` before `sha256sum -c` ordering; `.restore` / `.pre-restore`; co-located; no auto rollback; docs `UNVERIFIED`.
+- 下一步：`build T066 (fix r2)`；state BUILDING/T066/changes_requested；contract `etcd_backup_overwrite` no-overwrite + explicit only-on-success tests；重跑 t066 + t058 + t059 + lint + syntax + vars-doc + teeth；done_tasks 63；不混入 T037；不改已关闭 B1/B2/B4。
+
 ## [2026-12-09] Generator · T066 r1 FAIL fix → ready_for_eval
 
 - **做了什么（BLOCKER-1~4 + 非阻塞收敛）**：(1) `playbooks/etcd-restore.yml` **play `vars` 不遮蔽 per-host `etcd_restore_*`**；`member_name` / `initial_advertise_peer_urls` / `initial_cluster` / `cluster_token` / `snapshot` / `data_dir` / member fields 走 inventory per-host + extra-vars + `| default(...)`；(2) single/multi **fail-before-stop** + `any_errors_fatal`；每个 etcd member + first-etcd cluster-wide checks；original `etcd_member_name` / `etcd_advertise_peer_urls` / `etcd_initial_cluster` / `etcd_cluster_token` / `etcd_member_data_dir` / `etcd_data_owner` / `etcd_data_group`；member/peer/initial-cluster/inventory mapping + count + duplicate + conflicts + cluster-token + shared snapshot checksum + `.sha256` + `etcd_cluster_token` + per-member snapshot + null/empty/whitespace/0/false/non-string；(3) backup `.db` + `.sha256` no-overwrite + explicit `etcd_backup_overwrite` + failed-save no checksum clobber + `.db`/`.sha256` mode + output parent only-create + null/type output checks；(4) **stop-all → restore-all → start-all** + `any_errors_fatal`；partial restore/mv/db/perm/.sha256 no `state=started`；mv postconditions + `.pre-restore-*` / `.restore-*` retained + collision rejects; no `rm -rf`.
