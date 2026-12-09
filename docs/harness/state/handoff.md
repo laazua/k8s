@@ -665,3 +665,9 @@ CoreDNS 默认改为 in-cluster ServiceAccount + ClusterRole 访问 apiserver（
 
 ### 下一步
 Evaluator：`eval T061 (r1)`（按 contracts/T061.md + acceptance-criteria.md 独立复现）。
+
+## [2026-12-09] Evaluator · T061 r1 PASS（accepted / done）
+- 结论：PASS（报告 `docs/harness/state/reports/T061-r1.md`）。CoreDNS 默认 `cluster_addons_coredns_kubernetes_endpoint=""` 走 in-cluster SA+ClusterRole，默认完整 manifest 无 admin/kubeconfig/client-cert；回退（显式 endpoint）才渲染 kubeconfig+admin 凭据与 volume 挂载；RBAC/SA/endpointslices 保留。
+- 门禁：t061 19/0、t058 21/0、t059 22/0、t060 16/0、t053 24/0、lint rc=0、syntax rc=0(10/10)、vars-doc 977 一致。牙齿 3（默认改回 server / 去 configmap kubeconfig 门控 / 去 volume 门控）判红 17/2、17/2、18/1，恢复后 diff 干净。
+- 非阻塞：t061 未断言完整 coredns.yaml.j2 默认渲染（仅 Corefile）；facts.yml 仍无条件 slurp admin key 供 admin.conf（契约已声明）；未实机滚动。
+- 下一步：`build T062`（P1 apiserver 显式 kubelet CA 校验）。
