@@ -1,3 +1,14 @@
+## [2026-12-09] Generator · T065 日志轮转 + systemd 资源护栏（ready_for_eval）— 恢复被中断子代理的半成品
+
+- 中断恢复：前次 `harness-generator`（T065）在 protocol error 中断，留下未提交半成品；本轮接续验证/修复/交接。
+- 系统护栏：etcd/kube-apiserver/kube-controller-manager/kube-scheduler/kubelet/kube-proxy/containerd（+haproxy/keepalived drop-in）增加可选 `*_systemd_memory_max` / `*_systemd_cpu_quota` / `*_systemd_tasks_max`（默认空不渲染，默认保守）。
+- 关键纠正：containerd `TasksMax` 原 `TasksMax=infinity` 不可被“空=不渲染”吞掉——改为 `TasksMax={{ value if value != '' else 'infinity' }}`；默认 `containerd_systemd_tasks_max="infinity"`；实渲染验证 空/既有 infinity→infinity，显式值→覆盖。
+- `roles/logging`（默认关）：journald drop-in + logrotate 模板（保守默认）；新增 `playbooks/logging.yml` 可选入口（`hosts=k8s_cluster`, tag logging）；docs 启用示例不再用 `<your-play>.yml`。
+- `tests/t065/test_t065_logging_guard.sh` + `check.py`：6/0。红记录在 contract；牙齿待 evaluator。
+- 门禁：`make lint` rc=0（仅既有 warning）；`make syntax INVENTORY=inventory/hosts.ini` rc=0（含新 logging.yml）；`gen_vars_doc.py` 重新生成 + `--check`（1040 变量一致）。回归 t058/t059。
+- 清理：移除 kubelet/kube-proxy 文件末尾多余空行（yamllint empty-lines）。
+- 下一步：eval T065 (r1)。
+
 ## [2026-12-09] Evaluator · T062 r1 PASS（accepted / done）
 - 结论：PASS（报告 `docs/harness/state/reports/T062-r1.md`）。apiserver 新增 `--kubelet-certificate-authority={{ kube_apiserver_client_ca_file }}`（默认启用、可置空禁用）+ validate 自定义路径 fail-fast。
 - 门禁：t062 9/0、t058 21/0、t059 22/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。牙齿 3（默认置空/删 facts flag/删 validate 校验）均判红，恢复后 diff 干净。

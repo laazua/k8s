@@ -1,0 +1,45 @@
+---
+# =============================================================================
+# roles/logging — journald/logrotate 等价轮转配置（T065，P2）
+#
+# 默认保守：两个开关默认 false，不改变现有服务行为；显式开启后才落盘配置。
+# =============================================================================
+
+# --- 总开关（默认关闭，不破坏现有）-------------------------------------------
+logging_journald_enabled: false
+logging_logrotate_enabled: false
+
+# --- journald drop-in（等价轮转；受 logging_journald_enabled 门控）-----------
+logging_journald_dropin_dir: "/etc/systemd/journald.conf.d"
+logging_journald_dropin_name: "99-k8s-logging.conf"
+logging_journald_dropin_mode: "0644"
+# 保守默认值（仅在启用时生效）
+logging_journald_system_max_use: "1G"
+logging_journald_system_keep_free: "500M"
+logging_journald_runtime_max_use: "200M"
+logging_journald_max_retention_sec: "7day"
+logging_journald_rate_limit_interval_sec: "30s"
+logging_journald_rate_limit_burst: 10000
+
+# --- logrotate（受 logging_logrotate_enabled 门控）---------------------------
+logging_logrotate_dir: "/etc/logrotate.d"
+logging_logrotate_name: "k8s-components"
+logging_logrotate_mode: "0644"
+# 保守默认：轮转常见文件日志（apiserver 审计日志已自带 maxage/maxsize/maxbackup）
+logging_logrotate_paths:
+  - "/var/log/kubernetes/*.log"
+logging_logrotate_frequency: "daily"
+logging_logrotate_rotate: 7
+logging_logrotate_maxsize: "100M"
+logging_logrotate_create_mode: "0640"
+logging_logrotate_create_owner: "root"
+logging_logrotate_create_group: "root"
+logging_logrotate_options:
+  - "missingok"
+  - "notifempty"
+  - "compress"
+  - "delaycompress"
+  - "copytruncate"
+
+# --- journald 重载（仅启用 journald 且明确允许时）---------------------------
+logging_journald_restart_service: false

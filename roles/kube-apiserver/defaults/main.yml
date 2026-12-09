@@ -166,6 +166,11 @@ kube_apiserver_user: root
 kube_apiserver_group: root
 kube_apiserver_restart_sec: 5
 kube_apiserver_limit_nofile: 65536
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+kube_apiserver_systemd_memory_max: ""
+kube_apiserver_systemd_cpu_quota: ""
+kube_apiserver_systemd_tasks_max: ""
+
 kube_apiserver_check_port_conflict: true
 
 # --- 控制面客户端证书（T004 README：控制面组件客户端证书由 T007 负责）--------

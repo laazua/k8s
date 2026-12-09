@@ -78,6 +78,11 @@ kube_controller_manager_user: root
 kube_controller_manager_group: root
 kube_controller_manager_restart_sec: 5
 kube_controller_manager_limit_nofile: 65536
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+kube_controller_manager_systemd_memory_max: ""
+kube_controller_manager_systemd_cpu_quota: ""
+kube_controller_manager_systemd_tasks_max: ""
+
 kube_controller_manager_check_port_conflict: true
 
 # --- 必需文件清单（validate 用）--------------------------------------------

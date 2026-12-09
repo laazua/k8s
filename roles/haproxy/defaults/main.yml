@@ -62,3 +62,8 @@ haproxy_binary: /usr/sbin/haproxy
 haproxy_manage_service: true
 haproxy_service_name: haproxy
 haproxy_service_enabled: true
+
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+haproxy_systemd_memory_max: ""
+haproxy_systemd_cpu_quota: ""
+haproxy_systemd_tasks_max: ""

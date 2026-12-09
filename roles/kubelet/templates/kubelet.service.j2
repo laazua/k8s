@@ -12,6 +12,15 @@ ExecStart={{ kubelet_binary }} {{ kubelet_args | join(' ') }}
 Restart=always
 RestartSec={{ kubelet_restart_sec }}
 LimitNOFILE={{ kubelet_limit_nofile }}
+{% if kubelet_systemd_memory_max | string | length > 0 %}
+MemoryMax={{ kubelet_systemd_memory_max }}
+{% endif %}
+{% if kubelet_systemd_cpu_quota | string | length > 0 %}
+CPUQuota={{ kubelet_systemd_cpu_quota }}
+{% endif %}
+{% if kubelet_systemd_tasks_max | string | length > 0 %}
+TasksMax={{ kubelet_systemd_tasks_max }}
+{% endif %}
 KillMode=process
 TimeoutStartSec=0
 

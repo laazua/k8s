@@ -89,3 +89,8 @@ keepalived_binary: /usr/sbin/keepalived
 keepalived_manage_service: true
 keepalived_service_name: keepalived
 keepalived_service_enabled: true
+
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+keepalived_systemd_memory_max: ""
+keepalived_systemd_cpu_quota: ""
+keepalived_systemd_tasks_max: ""

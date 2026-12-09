@@ -12,6 +12,15 @@ ExecStart={{ kube_scheduler_binary }} {{ kube_scheduler_args | join(' ') }}
 Restart=always
 RestartSec={{ kube_scheduler_restart_sec }}
 LimitNOFILE={{ kube_scheduler_limit_nofile }}
+{% if kube_scheduler_systemd_memory_max | string | length > 0 %}
+MemoryMax={{ kube_scheduler_systemd_memory_max }}
+{% endif %}
+{% if kube_scheduler_systemd_cpu_quota | string | length > 0 %}
+CPUQuota={{ kube_scheduler_systemd_cpu_quota }}
+{% endif %}
+{% if kube_scheduler_systemd_tasks_max | string | length > 0 %}
+TasksMax={{ kube_scheduler_systemd_tasks_max }}
+{% endif %}
 TimeoutStartSec=0
 
 [Install]

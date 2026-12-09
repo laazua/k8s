@@ -132,6 +132,11 @@ containerd_user: root
 containerd_group: root
 containerd_restart_sec: 5
 containerd_limit_nofile: 1048576
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+containerd_systemd_memory_max: ""
+containerd_systemd_cpu_quota: ""
+containerd_systemd_tasks_max: "infinity"
+
 containerd_oom_score_adjust: -999
 containerd_exec_args_extra: []
 

@@ -12,6 +12,15 @@ ExecStart={{ kube_controller_manager_binary }} {{ kube_controller_manager_args |
 Restart=always
 RestartSec={{ kube_controller_manager_restart_sec }}
 LimitNOFILE={{ kube_controller_manager_limit_nofile }}
+{% if kube_controller_manager_systemd_memory_max | string | length > 0 %}
+MemoryMax={{ kube_controller_manager_systemd_memory_max }}
+{% endif %}
+{% if kube_controller_manager_systemd_cpu_quota | string | length > 0 %}
+CPUQuota={{ kube_controller_manager_systemd_cpu_quota }}
+{% endif %}
+{% if kube_controller_manager_systemd_tasks_max | string | length > 0 %}
+TasksMax={{ kube_controller_manager_systemd_tasks_max }}
+{% endif %}
 TimeoutStartSec=0
 
 [Install]

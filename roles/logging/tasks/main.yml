@@ -1,0 +1,31 @@
+---
+# roles/logging — journald/logrotate 等价轮转（默认关闭，不破坏现有）
+
+- name: T065 | 创建 journald drop-in 目录
+  ansible.builtin.file:
+    path: "{{ logging_journald_dropin_dir }}"
+    state: directory
+    mode: "0755"
+  when: logging_journald_enabled | bool
+
+- name: T065 | 渲染 journald drop-in 配置（可选轮转/限速）
+  ansible.builtin.template:
+    src: journald-k8s.conf.j2
+    dest: "{{ logging_journald_dropin_dir }}/{{ logging_journald_dropin_name }}"
+    mode: "{{ logging_journald_dropin_mode }}"
+  when: logging_journald_enabled | bool
+  notify: Restart systemd-journald
+
+- name: T065 | 创建 logrotate 配置目录
+  ansible.builtin.file:
+    path: "{{ logging_logrotate_dir }}"
+    state: directory
+    mode: "0755"
+  when: logging_logrotate_enabled | bool
+
+- name: T065 | 渲染 logrotate 配置（可选）
+  ansible.builtin.template:
+    src: logrotate-k8s.conf.j2
+    dest: "{{ logging_logrotate_dir }}/{{ logging_logrotate_name }}"
+    mode: "{{ logging_logrotate_mode }}"
+  when: logging_logrotate_enabled | bool

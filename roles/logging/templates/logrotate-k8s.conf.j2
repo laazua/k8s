@@ -1,0 +1,14 @@
+# Managed by Ansible (roles/logging) — T065
+# 仅在 logging_logrotate_enabled=true 时部署。
+{% for path in logging_logrotate_paths %}
+{{ path }}
+{% endfor %}
+{
+    {{ logging_logrotate_frequency }}
+    rotate {{ logging_logrotate_rotate }}
+    maxsize {{ logging_logrotate_maxsize }}
+{% for opt in logging_logrotate_options %}
+    {{ opt }}
+{% endfor %}
+    create {{ logging_logrotate_create_mode }} {{ logging_logrotate_create_owner }} {{ logging_logrotate_create_group }}
+}

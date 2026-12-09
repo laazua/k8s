@@ -16,6 +16,15 @@ ExecStart={{ etcd_bin_dir }}/etcd {{ etcd_exec_args | join(' ') }}
 Restart=always
 RestartSec={{ etcd_restart_sec }}
 LimitNOFILE={{ etcd_limit_nofile }}
+{% if etcd_systemd_memory_max | string | length > 0 %}
+MemoryMax={{ etcd_systemd_memory_max }}
+{% endif %}
+{% if etcd_systemd_cpu_quota | string | length > 0 %}
+CPUQuota={{ etcd_systemd_cpu_quota }}
+{% endif %}
+{% if etcd_systemd_tasks_max | string | length > 0 %}
+TasksMax={{ etcd_systemd_tasks_max }}
+{% endif %}
 TimeoutStartSec={{ etcd_start_timeout_sec }}
 
 [Install]

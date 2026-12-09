@@ -269,6 +269,9 @@
 | `containerd_group` | `root` | - |
 | `containerd_restart_sec` | `5` | - |
 | `containerd_limit_nofile` | `1048576` | - |
+| `containerd_systemd_memory_max` | `""` | - |
+| `containerd_systemd_cpu_quota` | `""` | - |
+| `containerd_systemd_tasks_max` | `"infinity"` | - |
 | `containerd_oom_score_adjust` | `-999` | - |
 | `containerd_exec_args_extra` | `[]` | - |
 | `containerd_verify_endpoint` | `"{{ containerd_manage_service }}"` | - |
@@ -336,6 +339,9 @@
 | `etcd_service_type` | `notify` | - |
 | `etcd_restart_sec` | `5` | - |
 | `etcd_limit_nofile` | `65536` | - |
+| `etcd_systemd_memory_max` | `""` | - |
+| `etcd_systemd_cpu_quota` | `""` | - |
+| `etcd_systemd_tasks_max` | `""` | - |
 | `etcd_start_timeout_sec` | `90` | C19/A21/D8：Type=notify 的启动上界（秒，0=无限，禁止）。systemd 超时后明确失败，不再无限等 READY。 |
 | `etcd_startup_health_retries` | `30` | 首次启动后的有界 quorum 闸门：最多 retries × delay 秒；未达成则 fail fast 并输出诊断。 |
 | `etcd_startup_health_delay` | `2` | - |
@@ -401,6 +407,9 @@
 | `haproxy_manage_service` | `true` | - |
 | `haproxy_service_name` | `haproxy` | - |
 | `haproxy_service_enabled` | `true` | - |
+| `haproxy_systemd_memory_max` | `""` | - |
+| `haproxy_systemd_cpu_quota` | `""` | - |
+| `haproxy_systemd_tasks_max` | `""` | - |
 | **role: keepalived** | | |
 | `keepalived_root_prefix` | `"{{ base_root_prefix \| default('') }}"` | 支持统一前缀 `base_root_prefix`（测试沙箱），或单独覆盖 keepalived_root_prefix。 |
 | `keepalived_base_prefix` | `"{{ keepalived_root_prefix \| regex_replace('/+$', '') }}"` | - |
@@ -451,6 +460,9 @@
 | `keepalived_manage_service` | `true` | - |
 | `keepalived_service_name` | `keepalived` | - |
 | `keepalived_service_enabled` | `true` | - |
+| `keepalived_systemd_memory_max` | `""` | - |
+| `keepalived_systemd_cpu_quota` | `""` | - |
+| `keepalived_systemd_tasks_max` | `""` | - |
 | **role: kube-apiserver** | | |
 | `kube_apiserver_root_prefix` | `""` | - |
 | `kube_apiserver_version` | `"{{ k8s_version \| default('1.31.0') }}"` | - |
@@ -562,6 +574,9 @@
 | `kube_apiserver_group` | `root` | - |
 | `kube_apiserver_restart_sec` | `5` | - |
 | `kube_apiserver_limit_nofile` | `65536` | - |
+| `kube_apiserver_systemd_memory_max` | `""` | - |
+| `kube_apiserver_systemd_cpu_quota` | `""` | - |
+| `kube_apiserver_systemd_tasks_max` | `""` | - |
 | `kube_apiserver_check_port_conflict` | `true` | - |
 | `kube_apiserver_manage_kubeconfigs` | `true` | - |
 | `kube_apiserver_client_cert_build_dir` | `"{{ kube_apiserver_root_prefix }}/var/cache/kubernetes-kubeconfig"` | - |
@@ -638,6 +653,9 @@
 | `kube_controller_manager_group` | `root` | - |
 | `kube_controller_manager_restart_sec` | `5` | - |
 | `kube_controller_manager_limit_nofile` | `65536` | - |
+| `kube_controller_manager_systemd_memory_max` | `""` | - |
+| `kube_controller_manager_systemd_cpu_quota` | `""` | - |
+| `kube_controller_manager_systemd_tasks_max` | `""` | - |
 | `kube_controller_manager_check_port_conflict` | `true` | - |
 | `kube_controller_manager_required_files` | `（映射/列表，见 defaults）` | - |
 | **role: kube-proxy** | | |
@@ -718,6 +736,9 @@
 | `kube_proxy_group` | `root` | - |
 | `kube_proxy_restart_sec` | `10` | - |
 | `kube_proxy_limit_nofile` | `1048576` | - |
+| `kube_proxy_systemd_memory_max` | `""` | - |
+| `kube_proxy_systemd_cpu_quota` | `""` | - |
+| `kube_proxy_systemd_tasks_max` | `""` | - |
 | **role: kube-scheduler** | | |
 | `kube_scheduler_root_prefix` | `""` | - |
 | `kube_scheduler_version` | `"{{ k8s_version \| default('1.31.0') }}"` | - |
@@ -764,6 +785,9 @@
 | `kube_scheduler_group` | `root` | - |
 | `kube_scheduler_restart_sec` | `5` | - |
 | `kube_scheduler_limit_nofile` | `65536` | - |
+| `kube_scheduler_systemd_memory_max` | `""` | - |
+| `kube_scheduler_systemd_cpu_quota` | `""` | - |
+| `kube_scheduler_systemd_tasks_max` | `""` | - |
 | `kube_scheduler_check_port_conflict` | `true` | - |
 | `kube_scheduler_required_files` | `（映射/列表，见 defaults）` | - |
 | **role: kubectl** | | |
@@ -853,6 +877,33 @@
 | `kubelet_group` | `root` | - |
 | `kubelet_restart_sec` | `10` | - |
 | `kubelet_limit_nofile` | `1048576` | - |
+| `kubelet_systemd_memory_max` | `""` | - |
+| `kubelet_systemd_cpu_quota` | `""` | - |
+| `kubelet_systemd_tasks_max` | `""` | - |
+| **role: logging** | | |
+| `logging_journald_enabled` | `false` | - |
+| `logging_logrotate_enabled` | `false` | - |
+| `logging_journald_dropin_dir` | `"/etc/systemd/journald.conf.d"` | - |
+| `logging_journald_dropin_name` | `"99-k8s-logging.conf"` | - |
+| `logging_journald_dropin_mode` | `"0644"` | - |
+| `logging_journald_system_max_use` | `"1G"` | 保守默认值（仅在启用时生效） |
+| `logging_journald_system_keep_free` | `"500M"` | - |
+| `logging_journald_runtime_max_use` | `"200M"` | - |
+| `logging_journald_max_retention_sec` | `"7day"` | - |
+| `logging_journald_rate_limit_interval_sec` | `"30s"` | - |
+| `logging_journald_rate_limit_burst` | `10000` | - |
+| `logging_logrotate_dir` | `"/etc/logrotate.d"` | - |
+| `logging_logrotate_name` | `"k8s-components"` | - |
+| `logging_logrotate_mode` | `"0644"` | - |
+| `logging_logrotate_paths` | `（映射/列表，见 defaults）` | 保守默认：轮转常见文件日志（apiserver 审计日志已自带 maxage/maxsize/maxbackup） |
+| `logging_logrotate_frequency` | `"daily"` | - |
+| `logging_logrotate_rotate` | `7` | - |
+| `logging_logrotate_maxsize` | `"100M"` | - |
+| `logging_logrotate_create_mode` | `"0640"` | - |
+| `logging_logrotate_create_owner` | `"root"` | - |
+| `logging_logrotate_create_group` | `"root"` | - |
+| `logging_logrotate_options` | `（映射/列表，见 defaults）` | - |
+| `logging_journald_restart_service` | `false` | - |
 | **role: pki** | | |
 | `pki_root_prefix` | `""` | - |
 | `pki_config_dir` | `"{{ k8s_config_dir \| default('/etc/kubernetes') }}"` | - |
@@ -1016,4 +1067,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **990** 个默认变量。
+共 **1040** 个默认变量。

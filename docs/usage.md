@@ -769,6 +769,36 @@ kubectl get --raw='/readyz?verbose'   # 控制面可达时
 - **关闭/调整**：`kube_apiserver_admission_config_enabled: false` 收敛后不再追加 `--admission-control-config-file`（已生成文件保留）；若要完全关闭 PodSecurity，请同步从 `kube_apiserver_enable_admission_plugins` 移除 `PodSecurity`。不建议移除 `NodeRestriction`。
 - **生效**：配置变化由 handler 触发 `kube-apiserver` 重启；变更 enforce 级别可能阻断不合规 workload，建议先以 audit/warn 观察再收紧 enforce。
 
+## 日志轮转与 systemd 资源护栏（可选，T065）
+
+默认**保守、不改变现有服务行为**：资源护栏默认空（不渲染），journald/logrotate 默认关闭。
+
+### systemd 资源护栏（各组件可配）
+每个 systemd 管理组件（etcd/kube-apiserver/kube-controller-manager/kube-scheduler/kubelet/kube-proxy/containerd，以及 haproxy/keepalived drop-in）支持可选变量（默认空=不渲染）：
+- `<prefix>_systemd_memory_max`（如 `"2G"`）
+- `<prefix>_systemd_cpu_quota`（如 `"200%"`）
+- `<prefix>_systemd_tasks_max`（如 `"4096"`；containerd 默认保持 `infinity` 以兼容现有行为）
+
+示例（仅在需要时显式设置）：
+```yaml
+kube_apiserver_systemd_memory_max: "4G"
+etcd_systemd_cpu_quota: "200%"
+```
+注意：值过严可能导致 OOM/CPU throttling；建议先观测再收紧。
+
+### journald / logrotate（等价轮转，默认关闭）
+role：`roles/logging`（**默认不接入 site.yml**，按需单独调用）。
+
+- `logging_journald_enabled`（默认 `false`）：部署 journald drop-in 到 `{{ logging_journald_dropin_dir }}/{{ logging_journald_dropin_name }}`（默认 `/etc/systemd/journald.conf.d/99-k8s-logging.conf`）。保守默认值（启用时生效）：`SystemMaxUse=1G`、`SystemKeepFree=500M`、`RuntimeMaxUse=200M`、`MaxRetentionSec=7day`、`RateLimitIntervalSec=30s`、`RateLimitBurst=10000`。`logging_journald_restart_service` 默认 `false`（需显式开启才重启 systemd-journald）。
+- `logging_logrotate_enabled`（默认 `false`）：部署 logrotate 配置到 `{{ logging_logrotate_dir }}/{{ logging_logrotate_name }}`（默认 `/etc/logrotate.d/k8s-components`）。保守默认：`daily`、`rotate 7`、`maxsize 100M`、`copytruncate`，默认路径 `/var/log/kubernetes/*.log`（`logging_logrotate_paths` 可配）。
+
+启用示例（按需）：
+```bash
+ansible-playbook -i inventory/hosts.ini -e logging_journald_enabled=true playbooks/logging.yml
+# 或将 role 加入你的 play；已部署集群也可单独跑上述入口。
+```
+> 说明：apiserver 审计日志已由 apiserver 自带 `--audit-log-maxage/maxsize/maxbackup` 轮转（见上文）；logrotate 适用于文件日志路径补充。
+
 ## kube-proxy 凭据（最小权限）
 
 默认 `kube_proxy_kubeconfig_source_mode=embedded`：由 PKI 签发专用客户端证书（`CN=system:kube-proxy`，`O=system:node-proxier`）并渲染 kube-proxy kubeconfig（0600），不再默认使用 `admin.conf`。RBAC 由 `cluster-addons` 渲染 `ClusterRoleBinding/kube-proxy` 绑定内置 `system:node-proxier` ClusterRole。排障回退可显式设 `kube_proxy_kubeconfig_source_mode=source`（不建议生产）。

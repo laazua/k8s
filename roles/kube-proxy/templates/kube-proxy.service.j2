@@ -12,6 +12,15 @@ ExecStart={{ kube_proxy_binary }} {{ kube_proxy_args | join(' ') }}
 Restart=always
 RestartSec={{ kube_proxy_restart_sec }}
 LimitNOFILE={{ kube_proxy_limit_nofile }}
+{% if kube_proxy_systemd_memory_max | string | length > 0 %}
+MemoryMax={{ kube_proxy_systemd_memory_max }}
+{% endif %}
+{% if kube_proxy_systemd_cpu_quota | string | length > 0 %}
+CPUQuota={{ kube_proxy_systemd_cpu_quota }}
+{% endif %}
+{% if kube_proxy_systemd_tasks_max | string | length > 0 %}
+TasksMax={{ kube_proxy_systemd_tasks_max }}
+{% endif %}
 KillMode=process
 
 [Install]

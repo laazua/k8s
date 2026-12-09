@@ -85,6 +85,11 @@ etcd_service_state: started
 etcd_service_type: notify
 etcd_restart_sec: 5
 etcd_limit_nofile: 65536
+
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+etcd_systemd_memory_max: ""
+etcd_systemd_cpu_quota: ""
+etcd_systemd_tasks_max: ""
 # C19/A21/D8：Type=notify 的启动上界（秒，0=无限，禁止）。systemd 超时后明确失败，不再无限等 READY。
 etcd_start_timeout_sec: 90
 # 首次启动后的有界 quorum 闸门：最多 retries × delay 秒；未达成则 fail fast 并输出诊断。

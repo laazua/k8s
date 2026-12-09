@@ -97,3 +97,7 @@ kubelet_user: root
 kubelet_group: root
 kubelet_restart_sec: 10
 kubelet_limit_nofile: 1048576
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+kubelet_systemd_memory_max: ""
+kubelet_systemd_cpu_quota: ""
+kubelet_systemd_tasks_max: ""

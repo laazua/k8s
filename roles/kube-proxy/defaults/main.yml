@@ -120,3 +120,7 @@ kube_proxy_user: root
 kube_proxy_group: root
 kube_proxy_restart_sec: 10
 kube_proxy_limit_nofile: 1048576
+# --- systemd 资源护栏（可选；默认空=不渲染，不破坏现有）---------------------
+kube_proxy_systemd_memory_max: ""
+kube_proxy_systemd_cpu_quota: ""
+kube_proxy_systemd_tasks_max: ""

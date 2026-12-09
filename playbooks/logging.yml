@@ -1,0 +1,10 @@
+---
+# T065：可选日志轮转 + systemd 资源护栏相关的 logging 落盘
+# 用法: ansible-playbook -i inventory/hosts.ini playbooks/logging.yml -e logging_journald_enabled=true
+- name: Optional logging rotation (journald/logrotate)
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  roles:
+    - role: logging
+      tags: ["logging"]

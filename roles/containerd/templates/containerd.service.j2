@@ -12,11 +12,17 @@ ExecStart={{ containerd_binary }} {{ containerd_exec_args | join(' ') }}
 Restart=always
 RestartSec={{ containerd_restart_sec }}
 LimitNOFILE={{ containerd_limit_nofile }}
+{% if containerd_systemd_memory_max | string | length > 0 %}
+MemoryMax={{ containerd_systemd_memory_max }}
+{% endif %}
+{% if containerd_systemd_cpu_quota | string | length > 0 %}
+CPUQuota={{ containerd_systemd_cpu_quota }}
+{% endif %}
 OOMScoreAdjust={{ containerd_oom_score_adjust }}
 Delegate=yes
 KillMode=mixed
 TimeoutStartSec=0
-TasksMax=infinity
+TasksMax={{ containerd_systemd_tasks_max if (containerd_systemd_tasks_max | string | length > 0) else 'infinity' }}
 
 [Install]
 WantedBy=multi-user.target
