@@ -110,6 +110,17 @@ kube_apiserver_log_level: 2
 kube_apiserver_audit_log_path: ""
 kube_apiserver_extra_args: []
 
+# --- secrets at-rest 加密（T058 / v1.37；密钥本地生成/持久化，不入库） --------
+kube_apiserver_encryption_enabled: true
+kube_apiserver_encryption_config_path: "{{ kube_apiserver_config_dir }}/encryption-config.yaml"
+kube_apiserver_encryption_key_file: "{{ kube_apiserver_config_dir }}/encryption-config.key"
+kube_apiserver_encryption_provider: "aescbc"
+kube_apiserver_encryption_identity_fallback: true
+# 可选：显式注入 base64 32-byte key（留空则在目标主机首次生成并持久化到 key_file；不入库）
+kube_apiserver_encryption_key: ""
+kube_apiserver_encryption_key_mode: "0600"
+kube_apiserver_encryption_config_mode: "0600"
+
 # --- 服务管理（生产 true；共享开发机测试必须 false）-------------------------
 kube_apiserver_manage_service: true
 kube_apiserver_service_enabled: true

@@ -13,6 +13,91 @@
     group: "{{ kube_apiserver_root_group }}"
   tags: ["kube-apiserver", "kube-apiserver:config"]
 
+- name: "kube-apiserver:config | 检查 encryption key 文件"
+  ansible.builtin.stat:
+    path: "{{ kube_apiserver_encryption_key_file }}"
+  register: kube_apiserver_encryption_key_stat
+  when: kube_apiserver_encryption_enabled | bool
+  check_mode: false
+  no_log: true
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | check_mode 下缺 key 文件则 fail fast（避免生成不持久化密钥）"
+  ansible.builtin.assert:
+    that:
+      - (kube_apiserver_encryption_key | string | length > 0)
+        or (kube_apiserver_encryption_key_stat.stat.exists | default(false))
+    fail_msg: >-
+      encryption 启用但 key 文件不存在（{{ kube_apiserver_encryption_key_file }}），且当前为 --check；
+      首次生成需在非 check 模式执行一次（或显式提供 kube_apiserver_encryption_key）。
+    quiet: true
+  when:
+    - kube_apiserver_encryption_enabled | bool
+    - ansible_check_mode
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 生成 encryption key（首次，本地持久化）"
+  ansible.builtin.command:
+    cmd: openssl rand -base64 32
+  register: kube_apiserver_encryption_key_gen
+  changed_when: false
+  no_log: true
+  when:
+    - kube_apiserver_encryption_enabled | bool
+    - kube_apiserver_encryption_key | string | length == 0
+    - not (kube_apiserver_encryption_key_stat.stat.exists | default(false))
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 写入 encryption key 文件（0600，不入库）"
+  ansible.builtin.copy:
+    content: "{{ kube_apiserver_encryption_key_gen.stdout | trim }}\n"
+    dest: "{{ kube_apiserver_encryption_key_file }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+    mode: "{{ kube_apiserver_encryption_key_mode }}"
+  no_log: true
+  when:
+    - kube_apiserver_encryption_enabled | bool
+    - kube_apiserver_encryption_key | string | length == 0
+    - not (kube_apiserver_encryption_key_stat.stat.exists | default(false))
+  notify: "kube-apiserver:restart"
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 读取已存在的 encryption key"
+  ansible.builtin.slurp:
+    src: "{{ kube_apiserver_encryption_key_file }}"
+  register: kube_apiserver_encryption_key_slurp
+  no_log: true
+  when:
+    - kube_apiserver_encryption_enabled | bool
+    - kube_apiserver_encryption_key | string | length == 0
+    - kube_apiserver_encryption_key_stat.stat.exists | default(false)
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 确定 encryption key（显式注入优先）"
+  ansible.builtin.set_fact:
+    kube_apiserver_encryption_key_effective: >-
+      {{ (kube_apiserver_encryption_key | string | trim)
+         if (kube_apiserver_encryption_key | string | length > 0)
+         else ((kube_apiserver_encryption_key_slurp.content | default('') | b64decode | trim)
+               if (kube_apiserver_encryption_key_stat.stat.exists | default(false))
+               else (kube_apiserver_encryption_key_gen.stdout | default('') | trim)) }}
+  no_log: true
+  when: kube_apiserver_encryption_enabled | bool
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 渲染 encryption-config.yaml"
+  ansible.builtin.template:
+    src: encryption-config.yaml.j2
+    dest: "{{ kube_apiserver_encryption_config_path }}"
+    mode: "{{ kube_apiserver_encryption_config_mode }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+  no_log: true
+  when: kube_apiserver_encryption_enabled | bool
+  notify: "kube-apiserver:restart"
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
 - name: "kube-apiserver:config | 渲染 {{ kube_apiserver_unit_name }}"
   ansible.builtin.template:
     src: kube-apiserver.service.j2

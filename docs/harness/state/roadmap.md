@@ -1,11 +1,8 @@
 # 任务清单（Roadmap）· k8s 二进制 Ansible 部署
 
-> 状态：**已复核定稿（v1.31，Planner，2026-12-08）**，取代 v1.30。上游：`spec.md`（G1–G25 / A1–A32 / C1–C29 / D1–D17 / R1–R10）。
-> v1.31 变更：真机连续 4 轮验收暴露"配置写全但行为不生效 / 缺组件"（点号键被忽略、缺 `install-cni-binaries`、配置后不重启），
-> 且 CNI 就位后 **Pod 数据面整体不通**（CoreDNS CrashLoop）。用户硬要求：改完必须真正生产可用。
-> 修订 **T046**（只保留 CNI 接管）；新增 **T049 数据面根因 / T050 完整性门禁 / T051 干净状态重装**；**T048** 改为功能面最终验收。
-> G22–G25 / C25–C29 / A28–A32 / D15–D17；任务数 **51**；state `BUILDING` / `T046` / `contract_status: ready_for_eval` /
-> `next_action: "eval T046 (r2) → build T049"`。
+> 状态：**已复核定稿（v1.37，Planner，2026-12-08）**，在 v1.36 基线之上追加生产硬化。上游：`spec.md`（G1–G34 / A1–A53 / C1–C39 / D1–D23）。
+> v1.37 来源：代码级对照官网二进制/HA 安装审计（结论：受控内网有条件生产）。补齐 P0（secrets at-rest 加密、审计）/P1（kube-proxy/CoreDNS 去 admin 凭据、kubelet CA 显式校验、证书续签闭环、PodSecurity）/P2（日志轮转+资源护栏、drain/cordon+etcd 备份恢复入口+真实验收清单）。
+> 新增 **T058-T066**；任务数 **64**（done 55 / todo 9 / T037 superseded）。state `BUILDING` / `T058` / `next_action: build T058`。
  > v1.25 变更：补充需求——明确 **K8s 集群证书有效期与续签支持**。现状：CA/leaf 默认 3650 天，续期窗口 30 天（`pki_renew_before_seconds`），converge 可重签、`pki_force_regen=true` 强制重签；缺显式检查/续签入口与运维流程。
 > 新增 **T033 K8s 证书有效期与续签收口**；C23/A26/D13；任务数 **33**；state `BUILDING` / `T033` / `next_action: "build T033"`。
  > v1.24 变更：补充需求——定义 **SSH 用户证书签发/续签受控流程**（T031 节点侧信任已完成；补齐用户证书 `-V` 有效期、签发/续签入口、轮换约定）。
@@ -201,6 +198,20 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T057 | done | README 精简 + Makefile 用法收拢，细节归位 USAGE.md | `README.md`, `docs/usage.md`（按需） | README 含项目简介+Makefile 常用命令（含 `make ssh-ca ... BOOTSTRAP=root`/LIMIT 示例）+链接到 usage；详细运维细节在 usage；不丢关键消歧；lint/syntax 不回归 [G30/C33/C35/A42/A43/A44] | T056 | 静态检查 + 链接/内容断言 + lint | normal |
 
+### 增量任务（v1.37，2026-12-08）— 生产硬化优化（代码级审计 P0-P2）
+
+| ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T058 | in-progress | P0 apiserver secrets at-rest 加密 | `roles/kube-apiserver/`（defaults/tasks/templates）、`docs/usage.md`、`tests/`（静态） | apiserver 启用 `--encryption-provider-config`（可配，默认开启）；权威机渲染 encryption config（0600，含 aescbc+identity 兜底）；密钥不入库；静态测试断言参数/模板/权限/默认值；lint/syntax 通过 [G31/C36/C37/D20/A45] | T057 | 静态断言 + lint/syntax | normal |
+| T059 | todo | P0 apiserver 审计日志与策略 | `roles/kube-apiserver/`、`docs/usage.md`、`tests/` | 默认开启 audit policy+log（`--audit-policy-file`、`--audit-log-path`、maxage/maxsize/maxbackup 可配）；policy 模板与日志目录权限受管；静态测试断言；lint/syntax 通过 [G31/C36/D21/A46] | T058 | 静态断言 + lint/syntax | normal |
+| T060 | todo | P1 kube-proxy 最小权限 kubeconfig | `roles/kube-proxy/`、`roles/pki/` 或 kubeconfig 生成位置（按现有结构）、`docs/usage.md`、`tests/` | kube-proxy 默认不再使用 admin.conf；使用专用 `system:kube-proxy` 客户端证书/kubeconfig（0600）+ 最小 RBAC；静态测试断言默认 source/渲染/RBAC；lint/syntax 通过 [G32/C36/D22/A47] | T059 | 静态断言 + lint/syntax | normal |
+| T061 | todo | P1 CoreDNS 去 admin 凭据（in-cluster SA） | `roles/cluster-addons/`（templates/tasks/defaults）、`docs/usage.md`、`tests/` | 默认 CoreDNS 不挂载 admin kubeconfig，走 in-cluster ServiceAccount+ClusterRole；保留受控排障回退开关（默认关）；静态测试断言默认模板无 admin.conf 引用；lint/syntax 通过 [G32/C36/D22/A48] | T060 | 静态断言 + lint/syntax | normal |
+| T062 | todo | P1 apiserver 显式 kubelet CA 校验 | `roles/kube-apiserver/`、`tests/` | apiserver 配置含 `--kubelet-certificate-authority` 指向集群 CA（可配但默认启用）；静态测试断言；lint/syntax 通过 [G32/C36/A49] | T059 | 静态断言 + lint/syntax | normal |
+| T063 | todo | P1 证书续签闭环（检查->续签->分发->重启） | `roles/pki/`、`playbooks/`、`Makefile`、`docs/usage.md`、`tests/` | `make pki-renew`/playbook 覆盖受影响组件重启/分发清单（apiserver/etcd/kubelet/kube-proxy 等按实际影响）；幂等；静态测试断言目标/步骤存在；docs 给出可执行流程 [G33/C36/A50] | T058 | 静态断言 + lint/syntax | normal |
+| T064 | todo | P1 PodSecurity/Admission 基线可配置 | `roles/kube-apiserver/`（admission 配置/模板）、`docs/usage.md`、`tests/` | Admission plugins 可配并含安全默认（至少 `NodeRestriction` 保留；PodSecurity 可配/默认策略明确）；policy/配置模板受管；静态测试断言；lint/syntax 通过 [G33/C36/A51] | T059 | 静态断言 + lint/syntax | normal |
+| T065 | todo | P2 日志轮转与 systemd 资源护栏（可配置） | `roles/*`（相关 systemd/journald/logrotate）、`docs/usage.md`、`tests/` | 提供可选 journald/logrotate 或等价轮转配置与 systemd 资源护栏变量（默认保守、不破坏现有）；静态测试断言关键配置/默认值；docs 说明 [G34/C36/A52] | T059 | 静态断言 + lint/syntax | normal |
+| T066 | todo | P2 升级 drain/cordon + etcd 备份/恢复入口 + 验收清单 | `roles/upgrade/`、`playbooks/`、`Makefile`、`docs/usage.md`、`tests/` | 升级支持可选 drain/cordon/uncordon（默认关，超时/参数可配）；提供独立 etcd 备份/恢复入口（playbook/make）；`docs/` 提供真实多机生产验收清单与留痕模板（不声称未实测通过）；静态测试断言 [G34/C36/C39/D23/A52/A53] | T063 | 静态断言 + lint/syntax | normal |
+
 ## 依赖与并行
 
 ```
@@ -234,8 +245,8 @@ T001 ─┬─ T002 ─┐
 > 混合拓扑闭环（v1.21）：**T027（拓扑开关+运行时）→ T028（污点/调度隔离）→ T029（双拓扑回归 + 端到端验收）**；
 > 以默认 `hybrid` 与 `control-plane-only` 两种模式各自真机 `make deploy` rc=0 + 幂等 `changed=0` 收尾。
 >
-> 生产可用闭环（v1.31）：**T046（CNI 接管，r2 PASS/报告 T046-r2.md）→ T049（数据面连通）→ T050（完整性门禁）→ T048（真机功能面验收）**；
-> T051（干净状态重装）可与 T049/T050 并行，但必须在 T048 前可用。**关键判据是功能面（A28），不是组件 Running。**
+> 生产硬化闭环（v1.37，基于代码审计）：**T058（P0 加密）→ T059（P0 审计）→（T060/T062/T064/T065 可并行，依赖T059）→ T061（依赖T060）→ T063（依赖T058）→ T066（依赖T063）**。
+> 先关 P0，再去超权凭据/显式校验，再补生命周期/准入/运维基线。**不改 CNI 已收敛口径与 VIP/端口口径。**
 
 ## 里程碑
 

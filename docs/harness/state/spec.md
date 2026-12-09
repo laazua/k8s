@@ -692,6 +692,42 @@
 - **A43**：README 中非必要细节（架构长说明/完整运维步骤）移至/引用 `docs/usage.md`；USAGE 保留完整细节与消歧说明。
 - **A44**：文档链接有效、lint/syntax 不受影响（docs-only）。
 
+
 ### 16.3 任务落点
 - **T057**：README 精简 + Makefile 用法收拢 + 细节归位 USAGE.md。
+
+## 17. 规格增量（v1.37，2026-12-08）— 生产硬化优化（基于代码级审计）
+
+> 来源：代码级对照官网二进制/HA 安装要求审计（只读）。结论：**有条件生产（受控内网）**；
+> 主链路已具备，但存在安全/可观测/凭据最小权限/生命周期闭环缺口。
+
+### 17.1 目标
+- **G31**：补齐 P0 安全基线：apiserver secrets at-rest 加密、审计日志/策略。
+- **G32**：补齐 P1 凭据最小权限与显式校验：kube-proxy/CoreDNS 不再使用 admin.conf；apiserver 显式配置 `--kubelet-certificate-authority`。
+- **G33**：补齐 P1 生命周期/准入：证书“检查->续签->分发->重启受影响组件”闭环可一键执行；PodSecurity/Admission 基线可配置（安全默认）。
+- **G34**：补齐 P2 运维基线：日志轮转/资源护栏（可配置、默认保守）、升级 drain/cordon（可选）、独立 etcd 备份/恢复入口、真实环境验收清单。
+
+### 17.2 约束 / 默认决策
+- **C36**：所有硬化项保持“可配置、幂等、可回滚/可关闭”（兼容已有集群）；默认值偏安全但不得破坏现有已验收主路径（VIP 6443/haproxy 16443/10.96.0.1:443→6443 不变）。
+- **C37**：密钥/加密密钥/审计日志中的敏感信息不入库；加密 provider 配置与密钥在权威节点本地生成（0600），不提交仓库。
+- **C38**：不改 CNI 数据面已收敛口径（T046/T049/T048 证据链）与 add-node 外部主机消歧（C33）。
+- **C39**：kubelet 仍默认预签发证书模式（C24）；本轮只做“生命周期闭环自动化”，TLS bootstrap/自动轮转作为后续可选（不在本轮默认切换）。
+- **D20（加密默认）**：apiserver 启用 `--encryption-provider-config`（默认开启），provider 配置由 role 在控制面权威机渲染；首个 provider 使用 `aescbc`（密钥本地生成/可注入），末尾保留 `identity` 以兼容读取旧明文；轮换按“新增 key->重启 apiserver->重写 secrets”流程文档化。
+- **D21（审计默认）**：默认开启审计策略（最小可用 policy 模板）+ 日志路径/轮转参数（maxage/maxsize/maxbackup 可配）；日志目录权限受限。
+- **D22（凭据）**：kube-proxy 使用专用 `system:kube-proxy` 客户端证书+kubeconfig（最小 RBAC）；CoreDNS 默认使用 in-cluster ServiceAccount+ClusterRole（去 admin kubeconfig 挂载）；保留受控回退开关仅用于排障（默认关闭）。
+- **D23（升级）**：drain/cordon/uncordon 为可选（默认关闭，避免无 PDB 环境阻塞），开启时支持超时/跳过 daemonset 等参数。
+
+### 17.3 验收（可判定）
+- **A45**：apiserver systemd/args 含 `--encryption-provider-config` 指向受管文件；配置文件存在且权限 0600；静态测试断言参数/模板/默认值；docs 含启用/轮换/回滚说明。
+- **A46**：apiserver 启用 `--audit-policy-file`、`--audit-log-path`、`--audit-log-maxage/maxsize/maxbackup`（可配）；policy 模板存在；静态测试断言；docs 含路径与轮转说明。
+- **A47**：kube-proxy 不再默认引用 `admin.conf`；生成/分发专用 kubeconfig（权限 0600）与最小 RBAC；静态测试断言无默认 admin.conf 绑定且 role/模板一致。
+- **A48**：CoreDNS 默认不挂载 admin kubeconfig（使用 in-cluster SA）；静态测试断言模板不含 admin.conf volume/引用（默认路径）；docs 说明。
+- **A49**：apiserver 含 `--kubelet-certificate-authority`（指向集群 CA）；静态测试断言。
+- **A50**：证书续签闭环可执行：`make pki-renew`/playbook 能完成检查->续签->分发->重启受影响组件（按组件清单），幂等；静态测试+文档步骤。
+- **A51**：PodSecurity admission 可配置且有安全默认（至少 baseline/enforce 可配）；静态测试断言 apiserver admission/配置。
+- **A52**：提供可选 systemd/journald 日志轮转与资源护栏变量（默认保守、不破坏现有）；升级支持可选 drain/cordon/uncordon；有独立 etcd 备份/恢复入口（playbook/make 目标）；docs 更新。
+- **A53**：提供真实多机生产验收清单（deploy/add-node/upgrade/rollback/pki-renew/CNI 数据面/DNS）与留痕模板；不声称未实测项通过。
+
+### 17.4 任务落点
+- T058 P0 secrets at-rest 加密；T059 P0 审计日志；T060 P1 kube-proxy 最小权限 kubeconfig；T061 P1 CoreDNS 去 admin 凭据；T062 P1 apiserver kubelet CA 显式校验；T063 P1 证书续签闭环；T064 P1 PodSecurity/Admission 基线；T065 P2 日志轮转+资源护栏；T066 P2 升级 drain/cordon + etcd 备份/恢复入口 + 真实验收清单。
 

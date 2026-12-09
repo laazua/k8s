@@ -88,5 +88,7 @@
          + (['--enable-bootstrap-token-auth=true'] if kube_apiserver_enable_bootstrap_token_auth | bool else [])
          + (['--audit-log-path=' ~ kube_apiserver_audit_log_path]
             if (kube_apiserver_audit_log_path | string | length > 0) else [])
+         + (['--encryption-provider-config=' ~ kube_apiserver_encryption_config_path]
+            if (kube_apiserver_encryption_enabled | bool) else [])
          + kube_apiserver_extra_args }}
   tags: ["kube-apiserver", "kube-apiserver:facts"]

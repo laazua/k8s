@@ -717,6 +717,17 @@ sudo systemctl restart kubelet kube-proxy
 
 `admin.conf` / `kubelet.conf` / `kube-proxy.conf` 等 kubeconfig 内嵌的客户端证书由同一 PKI 文件渲染；续签后同样需要重启使用它们的组件。重启后执行 `scripts/pki_cert_check.sh` 与 `kubectl get nodes` 验证。
 
+## Secrets at-rest 加密（apiserver）
+
+默认启用（`kube_apiserver_encryption_enabled: true`），apiserver 参数 `--encryption-provider-config` 指向 `kube_apiserver_encryption_config_path`（默认 `{{ kube_apiserver_config_dir }}/encryption-config.yaml`，即 `/etc/kubernetes/encryption-config.yaml`）。
+
+- **密钥不入库**：首次非 `--check` 执行时在目标主机生成 32-byte base64 key 并持久化到 `kube_apiserver_encryption_key_file`（0600）；也可通过 `kube_apiserver_encryption_key` 显式注入（不要写入仓库）。
+- **provider**：默认 `aescbc` + `identity` 兜底（兼容读取历史明文 Secret）。
+- **启用/生效**：部署/收敛后 apiserver 会加载配置；对既有 Secret 执行重写才会落盘加密：`kubectl get secrets --all-namespaces -o json | kubectl replace -f -`（按维护窗口执行）。
+- **轮换**：新增新 key（置于 providers 首位）→ 滚动重启 apiserver → 重写 secrets → 确认后移除旧 key。
+- **回滚**：将目标 provider 调整为 `identity`（保留旧 key 可读）→ 重启 apiserver → 重写 secrets → 再关闭 `kube_apiserver_encryption_enabled`。
+- **check mode**：若 key 文件尚不存在且未显式提供 key，`--check` 会 fail fast（避免生成不持久化密钥）。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，

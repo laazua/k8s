@@ -1,3 +1,9 @@
+## [2026-12-09] Generator · T058 r1 修复（ready_for_eval r2）
+- D1：`python3 scripts/gen_vars_doc.py` 同步 `docs/variables.md`（新增 8 个 `kube_apiserver_encryption_*`）；`--check` rc=0。
+- D2：`tests/t058` A4 由松散 grep 改为 YAML 解析 `tasks/config.yml`，要求所有名称含 `encryption` 的任务都有 `no_log: true`；牙齿：仅删“渲染 encryption-config.yaml”任务的 no_log → 11/1 FAIL，恢复后 12/0（`diff` 确认无残留）。
+- 复跑：t058 12/0；lint OK（syntax 10/10）；vars-doc --check rc=0。
+- 下一步：eval T058 (r2)。
+
 ## [2026-12-08] Evaluator · T054 r1 FAIL（changes_requested）
 - 结论：FAIL（D1 MAJOR）。门禁：t054 9/0、t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T054）。行为正确：`make ssh-ca ... LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass' ANSIBLE_PLAYBOOK=echo` 实际命令含 `-l k8s-node-02 --ask-pass ansible_user=root playbooks/ssh-ca.yml`；无密码变量。
 - 牙齿：删 LIMIT 透传 => 8/1 红（通过）。**删 EXTRA 透传（仅去 recipe `$(EXTRA)`）=> 仍 9/0 绿（假绿，D1）**，因 `tests/t054/test_t054_sshca_bootstrap_passthrough.sh:12-14` grep 整段 OUT，提醒行含 `--ask-pass/ansible_user=root`。删提醒行 => “首次引导示例”红但“密码不入库”仍绿（D2，断言过松命中其它“不入库”）。恢复后 `git diff -- Makefile` 为空。
@@ -7,6 +13,30 @@
 - 结论：FAIL（D1-r2 MAJOR，r1 D1 未闭合）。门禁：t053 24/0、lint rc=0、syntax rc=0、vars-doc --check rc=1（预存漂移，非T053）。行为：help/add-node无NODE(rc=2+提醒)/ssh-cert-renew无参(rc=2+提醒) 均符合。
 - 牙齿：删NODE守卫→raw `make add-node INVENTORY=inventory/hosts.ini ANSIBLE_PLAYBOOK=echo` rc=0 空`-l`，测试 22/2 红（通过）；删add-node消歧提醒→20/4 红（通过）；**破坏 recipe `--tags pki`→`--tags XXX` 后测试仍 24/0 绿（失败，假绿）**，因 `Makefile:66` echo 行匹配 `^[[:space:]]+.*--tags[[:space:]]+pki`（`tests/t053/test_t053_makefile_entrypoints.sh:42`），recipe 行被破坏未被检测。
 - 下一步：build T053 (fix r2)——收紧 A4 pki-renew 断言仅匹配实际 recipe 命令行（不匹配 echo），自证牙齿>=3 后重跑 t053+lint+syntax+vars-doc-check；不混入 T037 脏文件。报告：`reports/T053-r2.md`。
+
+## [2026-12-08] Generator · T058 P0 apiserver secrets at-rest 加密（ready_for_eval）
+
+- 目标：apiserver 启用可配置 secrets at-rest 加密（默认开），密钥本地生成/持久化（0600），不入库。
+- 变更：
+  - `roles/kube-apiserver/defaults/main.yml`：新增 `kube_apiserver_encryption_*`（enabled 默认 true、config/key 路径、provider=aescbc、identity fallback、可选注入 key）。
+  - `roles/kube-apiserver/tasks/facts.yml`：启用时追加 `--encryption-provider-config`。
+  - `roles/kube-apiserver/tasks/config.yml`：stat/生成/写入 key 文件（no_log，首次生成；已有不覆盖；check_mode+无key fail fast）+ 渲染 `encryption-config.yaml`（0600，no_log，notify restart）。
+  - `roles/kube-apiserver/templates/encryption-config.yaml.j2`：EncryptionConfiguration（aescbc key1 + identity 兜底）。
+  - `docs/usage.md`：新增“Secrets at-rest 加密（apiserver）”说明（启用/轮换/回滚/check_mode）。
+  - `tests/t058/test_t058_apiserver_encryption.sh`：12 条静态断言。
+- TDD 红：首次运行 12 FAIL（缺 defaults/facts/template/config/docs）。绿：12 PASS。
+- 门禁：`PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make lint` 通过（syntax 10/10 OK；yamllint 仅既有 `roles/containerd/defaults/main.yml:129` 长行 warning）。
+- 未做：真实集群滚动验证/secret 重写验证（需维护窗口）；未加 openssl 存在性显式探测。
+- 风险：已有集群启用后需按 docs 重启 apiserver 并执行 secret 重写；check_mode 首次无 key 会 fail fast（设计如此）。
+- 下一步：eval T058。
+
+## [2026-12-08] Planner · plan v1.37（生产硬化优化，基于代码审计）
+
+- 来源：子代理代码级审计（对照官网二进制/HA 安装）结论=受控内网有条件生产；差距 P0-P2。
+- spec §17（G31-G34/C36-C39/D20-D23/A45-A53）+ roadmap T058-T066（9 任务，planned 64/done 55）。
+- 顺序：T058 P0 secrets 加密 → T059 P0 审计 → T060/T062/T064/T065（并行）→ T061 → T063 → T066。
+- 默认决策：加密/审计默认开启但可配（密钥本地生成不入库）；kube-proxy 专用 kubeconfig、CoreDNS in-cluster SA；kubelet 仍预签发（本轮做生命周期闭环）；drain/cordon 默认关。**不改 CNI/VIP/端口口径。**
+- state → BUILDING / T058 / next_action=build T058。
 
 ## [2026-12-08] Generator · T057 README/USAGE 收拢（完成）
 - README 精简为项目简介 + Makefile 常用命令（含 `BOOTSTRAP=root`/`LIMIT` 首次引导示例）+ 文档链接。
@@ -512,3 +542,9 @@ TDD 先红后绿：先在 `tests/t037/test_t037.sh` 加/收紧断言（确认 `P
 - 牙齿 3 项真实判红后恢复：删 recipe `$(EXTRA)`（保留提醒）=> 命令行无 `--ask-pass/ansible_user=root` 且 7/2 FAIL；删 LIMIT 透传 => 8/1 FAIL；删首次引导提醒(行44) => 8/1 FAIL；删 44+45 => “密码不入库”也 FAIL（D2 关闭）。`git diff -- Makefile` 为空。
 - 行为：`make ssh-ca INVENTORY=inventory/hosts.ini LIMIT=k8s-node-02 EXTRA='-e ansible_user=root --ask-pass' ANSIBLE_PLAYBOOK=echo` 实际命令含 `-l k8s-node-02 --ask-pass ansible_user=root playbooks/ssh-ca.yml`；无密码变量；未真实执行 ssh-ca。
 - 关闭：r1 D1（EXTRA 假绿）/D2（密码不入库断言过松）均确认关闭。报告：`docs/harness/state/reports/T054-r2.md`。状态：DELIVERING/accepted/active_task null。
+
+## [2026-12-08] Evaluator · T058 r1 FAIL（changes_requested）
+- 结论：FAIL（D1 MAJOR）。门禁：t058 12/0 PASS、lint rc=0、syntax rc=0、**vars-doc --check rc=1（由 T058 新增 8 个 `kube_apiserver_encryption_*` defaults 未同步 `docs/variables.md` 引起，非预存）**。
+- 牙齿：T1 删 facts `--encryption-provider-config` => 11/1 红；T2 `encryption_enabled` 改 false => 11/1 红；T3 删模板 identity 兜底 => 11/1 红；均恢复后与变异前一致。T4（附加）：仅删 config.yml “渲染 encryption-config.yaml” 的 `no_log: true` 仍 12/0 绿（D2，A4 断言过松）。
+- 代码审查：key 默认空不入库；stat/command/copy/slurp/set_fact/template 全 no_log；check_mode 首次无 key+无注入 fail fast 合理；开关门控 args+tasks；0600；无 CNI/VIP/端口改动。
+- 下一步：build T058 (fix r1)——同步 `docs/variables.md`（gen_vars_doc.py）使 --check rc=0；收紧 A4 no_log 断言（至少渲染 encryption-config / 写 key / slurp / set_fact 缺 no_log 可判红）；重跑 t058+lint+syntax+vars-doc-check。报告：`reports/T058-r1.md`。

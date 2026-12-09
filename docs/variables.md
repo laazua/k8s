@@ -100,6 +100,7 @@
 | `cilium_enable_ipv4` | `true` | - |
 | `cilium_enable_ipv6` | `false` | - |
 | `cilium_identity_allocation_mode` | `crd` | - |
+| `cilium_enable_endpoint_routes` | `true` | Per-endpoint routes：给每个 Pod 安装 /32 主机路由（lxc->pod），避免本地 PodCIDR 被路由到 cilium_host 后与 lxc 的 rp_filter(strict) 发生反向路径不匹配， 导致 Pod 出入向流量被内核静默丢弃（RHEL 10.1 / kernel 6.12 实测根因，T049）。 |
 | `cilium_kube_proxy_replacement` | `false` | 默认保留 kube-proxy（项目默认决策 D2）。 |
 | `cilium_kube_proxy_enabled` | `true` | - |
 | `cilium_apply` | `true` | `cilium_apply=true`：render+verify 后由本 role 显式执行 `kubectl apply`（幂等；run_once； 不伪称 render 即 applied）。kubectl + kubeconfig 变量化；不泄露/不提交 kubeconfig。 置 false 仅渲染不 apply（需操作者显式 kubectl apply）。 |
@@ -520,6 +521,14 @@
 | `kube_apiserver_log_level` | `2` | - |
 | `kube_apiserver_audit_log_path` | `""` | - |
 | `kube_apiserver_extra_args` | `[]` | - |
+| `kube_apiserver_encryption_enabled` | `true` | - |
+| `kube_apiserver_encryption_config_path` | `"{{ kube_apiserver_config_dir }}/encryption-config.yaml"` | - |
+| `kube_apiserver_encryption_key_file` | `"{{ kube_apiserver_config_dir }}/encryption-config.key"` | - |
+| `kube_apiserver_encryption_provider` | `"aescbc"` | - |
+| `kube_apiserver_encryption_identity_fallback` | `true` | - |
+| `kube_apiserver_encryption_key` | `""` | 可选：显式注入 base64 32-byte key（留空则在目标主机首次生成并持久化到 key_file；不入库） |
+| `kube_apiserver_encryption_key_mode` | `"0600"` | - |
+| `kube_apiserver_encryption_config_mode` | `"0600"` | - |
 | `kube_apiserver_manage_service` | `true` | - |
 | `kube_apiserver_service_enabled` | `true` | - |
 | `kube_apiserver_service_state` | `started` | - |
@@ -794,6 +803,7 @@
 | `kubelet_node_ip` | `"{{ ansible_host \| default(inventory_hostname) }}"` | - |
 | `kubelet_apiserver_url` | `（多行，见 defaults）` | - |
 | `kubelet_cluster_domain` | `"{{ k8s_dns_domain \| default('cluster.local') }}"` | - |
+| `kubelet_cluster_dns` | `[]` | - |
 | `kubelet_container_runtime_endpoint` | `"unix:///run/containerd/containerd.sock"` | - |
 | `kubelet_cgroup_driver` | `"{{ container_runtime_cgroup_driver \| default('systemd') }}"` | - |
 | `kubelet_require_systemd_cgroup` | `true` | - |
@@ -981,4 +991,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **955** 个默认变量。
+共 **965** 个默认变量。

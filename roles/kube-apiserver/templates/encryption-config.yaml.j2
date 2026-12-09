@@ -1,0 +1,15 @@
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+  - resources:
+      - secrets
+    providers:
+{% if kube_apiserver_encryption_provider == 'aescbc' %}
+      - aescbc:
+          keys:
+            - name: key1
+              secret: {{ kube_apiserver_encryption_key_effective }}
+{% endif %}
+{% if kube_apiserver_encryption_identity_fallback | bool %}
+      - identity: {}
+{% endif %}
