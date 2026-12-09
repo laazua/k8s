@@ -17,19 +17,22 @@
 #       -e etcd_restore_initial_cluster='etcd1=https://10.0.0.11:2380,etcd2=https://10.0.0.12:2380,etcd3=https://10.0.0.13:2380' \
 #       -e etcd_restore_cluster_token=k8s-etcd-cluster
 #     （每个成员 inventory var etcd_restore_member_name=etcdN；
-#       etcd_restore_initial_advertise_peer_urls=https://10.0.0.N:2380）
+#       etcd_restore_initial_advertise_peer_urls=https://10.0.0.N:2380；
+#       多成员 per-host inventory vars / extra-vars 不会被 play vars 遮蔽）
 #
 #   make etcd-restore RESTORE_CONFIRM=yes ETCD_RESTORE_SNAPSHOT=... ETCD_RESTORE_MODE=single-member \
-#       ETCD_RESTORE_CONFIRM_MAINTENANCE=yes
+#       ETCD_RESTORE_MAINTENANCE_WINDOW=yes
 #
 #   安全约束：
 #   - 显式确认 etcd_restore_confirm=yes + 维护窗口 etcd_restore_maintenance_window=yes；
 #   - mode: single-member | multi-member；
+#   - any_errors_fatal：任一 member restore/mv/db/perm/`.sha256` 失败，**不启动**任何服务；
 #   - 停 kube-apiserver / kube-controller-manager / kube-scheduler（k8s_master）+ etcd（etcd 成员）；
-#   - 先停**全部**成员，再 restore；旧数据目录改名 `<data_dir>.pre-restore-<ts>`（**不删除**）；
-#     restore 到 `<data_dir>.restore-<ts>`；校验 member/snap/db；mv 换入；恢复属主/权限；
+#   - 全部成员先全部停止，再全员 restore；旧数据目录改名 `<data_dir>.pre-restore-<ts>`（**不删除**）；
+#     restore 到 `<data_dir>.restore-<ts>`；校验 member/snap/db；mv 换入；恢复属主/权限；全部成功后全部启动；
+#   - `.restore-*` / `.pre-restore-*` 碰撞拒绝，不覆盖；旧数据目录不删除；
 #   - 单成员：initial-cluster 只含一个 member；multi-member：initial-cluster 完整列表 + cluster-token +
-#     per-member name/peer-url + **每个成员**都要 restore 同一快照；
+#     per-member name/peer-url + **每个成员** restore 同一份快照；
 #   - 恢复到快照时刻；快照之后的写入会丢失；只恢复同一集群的一致性快照；
 #   - 失败不吞掉；原数据目录保留在 `.pre-restore-*`；恢复失败不 mv 换入。
 # =============================================================================
@@ -38,150 +41,303 @@
   hosts: k8s_master:etcd
   become: true
   gather_facts: false
+  any_errors_fatal: true       # multi-member：stop-all → restore-all → start-all；任一失败不 start；失败不吞
   tags: ["etcd-restore"]
 
   vars:
-    # --- 显式确认 / 维护窗口 -------------------------------------------------
-    etcd_restore_confirm: false
-    etcd_restore_maintenance_window: false
+    # NOTE：**不**在 play vars 定义 per-host / cluster 输入，避免遮蔽 inventory per-host / extra vars；
+    # 只提供 `| default(...)`。确认 + 维护窗口 + mode + etcdctl + data-dir + snapshot + member/peer/
+    # initial-cluster + cluster-token + per-member `etcd_restore_*` 全部由 inventory / extra-vars / CLI 提供。
+    #   etcd_restore_confirm / etcd_restore_maintenance_window
+    #   etcd_restore_mode=single-member|multi-member
+    #   etcd_restore_snapshot（每个成员同一份快照副本；多成员同内容，同路径或分发到各成员同路径）
+    #   etcd_restore_member_name / etcd_restore_initial_advertise_peer_urls
+    #   etcd_restore_initial_cluster / etcd_restore_cluster_token
+    #   etcd_restore_data_dir / etcd_restore_etcdctl / etcd_restore_etcd_service_name
+    #   etcd_restore_root_prefix（沙箱；生产空）/ etcd_restore_data_mode=0700
 
-    # --- 模式 / 快照 ----------------------------------------------------------
-    etcd_restore_mode: single-member       # single-member | multi-member
-    etcd_restore_snapshot: ""              # snapshot db 路径；每个 etcd 成员同一路径的同一份快照副本
-    etcd_restore_etcdctl: "/usr/local/bin/etcdctl"
-
-    # --- 数据目录 ------------------------------------------------------------
-    etcd_restore_root_prefix: ""           # 沙箱；生产空串
-    etcd_restore_data_dir: "{{ etcd_data_dir | default('/var/lib/etcd') }}"
-    etcd_restore_data_dir_resolved: "{{ etcd_restore_root_prefix }}{{ etcd_restore_data_dir }}"
-    etcd_restore_data_owner: "{{ etcd_user | default('etcd') }}"
-    etcd_restore_data_group: "{{ etcd_user_group | default('etcd') }}"
-    etcd_restore_data_mode: "0700"
-
-    # --- member / cluster（须与当前 etcd unit + 原集群一致）-------------------
-    etcd_restore_member_name: "{{ etcd_member_name | default(inventory_hostname) }}"
-    etcd_restore_peer_scheme: https
-    etcd_restore_peer_port: 2380
-    etcd_restore_initial_advertise_peer_urls: >-
-      {{ etcd_restore_peer_scheme }}://{{ ansible_host | default(inventory_hostname) }}:{{ etcd_restore_peer_port }}
-    etcd_restore_initial_cluster: ""       # required for multi-member；单成员空→member=peer_url
-    etcd_restore_cluster_token: "{{ etcd_cluster_token | default('k8s-etcd-cluster') }}"
-
-    etcd_restore_initial_cluster_resolved: >-
-      {{ etcd_restore_initial_cluster
-         if (etcd_restore_initial_cluster | string | trim | length > 0)
-         else (etcd_restore_member_name ~ '=' ~ etcd_restore_initial_advertise_peer_urls) }}
     etcd_restore_member_count: "{{ (groups['etcd'] | default([])) | length }}"
-
-    # --- services --------------------------------------------------------------
-    etcd_restore_kube_service_names:
-      - kube-apiserver
-      - kube-controller-manager
-      - kube-scheduler
-    etcd_restore_etcd_service_name: etcd
+    etcd_restore_first_etcd: "{{ ((groups['etcd'] | default([])) | first) | default(inventory_hostname, true) }}"
 
   tasks:
+    # ------------------------- resolve per-member vars（不遮蔽 inventory）-------------------------
+    - name: "etcd-restore | 解析 per-member / per-host 变量（defaults 不遮蔽 inventory）"
+      ansible.builtin.set_fact:
+        etcd_restore_member_name_resolved: >-
+          {{ etcd_restore_member_name
+             | default(etcd_member_name | default(inventory_hostname)) }}
+        etcd_restore_initial_advertise_peer_urls_resolved: >-
+          {{ etcd_restore_initial_advertise_peer_urls
+             | default(etcd_advertise_peer_urls)
+             | default(
+                 (etcd_restore_peer_scheme | default(etcd_peer_scheme | default('https' if (etcd_tls_enabled | default(true) | bool) else 'http')))
+                 ~ '://' ~ (ansible_host | default(inventory_hostname))
+                 ~ ':' ~ (etcd_restore_peer_port | default(etcd_port_peer | default(2380)))
+               ) }}
+        etcd_restore_initial_cluster_resolved: >-
+          {%- set _restore_member_name = etcd_restore_member_name
+                  | default(etcd_member_name | default(inventory_hostname)) -%}
+          {%- set _restore_peer_urls = etcd_restore_initial_advertise_peer_urls
+                  | default(etcd_advertise_peer_urls)
+                  | default(
+                      (etcd_restore_peer_scheme | default(etcd_peer_scheme | default('https' if (etcd_tls_enabled | default(true) | bool) else 'http')))
+                      ~ '://' ~ (ansible_host | default(inventory_hostname))
+                      ~ ':' ~ (etcd_restore_peer_port | default(etcd_port_peer | default(2380)))
+                    ) -%}
+          {%- if etcd_restore_initial_cluster is defined and etcd_restore_initial_cluster is not none
+                 and etcd_restore_initial_cluster | string | trim | length > 0 -%}
+            {{ etcd_restore_initial_cluster }}
+          {%- elif (etcd_restore_mode | default('single-member')) == 'multi-member' -%}
+            {{ '' }}
+          {%- else -%}
+            {{ _restore_member_name ~ '=' ~ _restore_peer_urls }}
+          {%- endif -%}
+        etcd_restore_cluster_token_resolved: >-
+          {{ etcd_restore_cluster_token
+             | default(etcd_cluster_token | default('k8s-etcd-cluster')) }}
+        etcd_restore_data_dir_base_resolved: >-
+          {{ etcd_restore_data_dir
+             | default(etcd_member_data_dir
+                | default(etcd_root_prefix | default('') ~ etcd_data_dir | default('/var/lib/etcd'))) }}
+        etcd_restore_data_dir_resolved: >-
+          {{ (etcd_restore_root_prefix | default(''))
+             ~ (etcd_restore_data_dir
+                | default(etcd_member_data_dir
+                   | default(etcd_root_prefix | default('') ~ etcd_data_dir | default('/var/lib/etcd')))) }}
+        etcd_restore_etcd_service_name: >-
+          {{ etcd_restore_etcd_service_name
+             | default(etcd_unit_name | default('etcd')) }}
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore", "etcd-restore:validate"]
+
     # ------------------------- validation（零副作用）-------------------------
     - name: "etcd-restore | 拒绝未确认的破坏性恢复"
       ansible.builtin.assert:
         that:
-          - etcd_restore_confirm | string | lower in ['yes', 'true', '1']
+          - (etcd_restore_confirm | default(false) | string | lower) in ['yes', 'true', '1']
         fail_msg: >-
           拒绝执行：**破坏性** etcd 恢复会覆盖当前集群数据（先备份；停 kube-apiserver + etcd；恢复到快照时刻，
           快照之后的写入会丢失）。必须显式 -e etcd_restore_confirm=yes（或 make RESTORE_CONFIRM=yes）。
         quiet: true
-      run_once: true
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - inventory_hostname == etcd_restore_first_etcd
       tags: ["etcd-restore", "etcd-restore:confirm"]
 
     - name: "etcd-restore | 维护窗口确认"
       ansible.builtin.assert:
         that:
-          - etcd_restore_maintenance_window | string | lower in ['yes', 'true', '1']
+          - (etcd_restore_maintenance_window | default(false) | string | lower) in ['yes', 'true', '1']
         fail_msg: >-
           恢复仅在**维护窗口**内受控执行；请显式 -e etcd_restore_maintenance_window=yes，
           并确认已停止流量 / 通知业务 / 准备回滚。
         quiet: true
-      run_once: true
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - inventory_hostname == etcd_restore_first_etcd
       tags: ["etcd-restore", "etcd-restore:confirm"]
 
     - name: "etcd-restore | 模式校验（single-member | multi-member）"
       ansible.builtin.assert:
         that:
-          - etcd_restore_mode in ['single-member', 'multi-member']
-        fail_msg: "etcd_restore_mode='{{ etcd_restore_mode }}' 非法：只支持 single-member | multi-member"
+          - etcd_restore_mode | default('single-member') in ['single-member', 'multi-member']
+          - etcd_restore_mode | default('single-member') is not none
+          - (etcd_restore_mode | default('single-member')) | string | trim | length > 0
+        fail_msg: "etcd_restore_mode='{{ etcd_restore_mode | default('single-member') }}' 非法：只支持 single-member | multi-member"
         quiet: true
-      run_once: true
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - inventory_hostname == etcd_restore_first_etcd
       tags: ["etcd-restore", "etcd-restore:validate"]
 
-    - name: "etcd-restore | 快照路径必填"
+    - name: "etcd-restore | per-member 必填 + 原始 etcd unit/cluster 匹配（每个 etcd 成员）"
       ansible.builtin.assert:
         that:
+          # --- snapshot：defined + not none + trim + length；multi/single 都必填 ---
+          - etcd_restore_snapshot is defined
+          - etcd_restore_snapshot is not none
           - etcd_restore_snapshot | string | trim | length > 0
-        fail_msg: "必须显式 -e etcd_restore_snapshot=<snapshot.db>；multi-member 时每个成员同一路径放同一份快照副本"
-        quiet: true
-      run_once: true
-      tags: ["etcd-restore", "etcd-restore:validate"]
-
-    - name: "etcd-restore | cluster token 非空"
-      ansible.builtin.assert:
-        that:
-          - etcd_restore_cluster_token | string | trim | length > 0
-        fail_msg: "etcd_restore_cluster_token 不能为空；须与原集群 etcd_cluster_token / unit --initial-cluster-token 一致"
-        quiet: true
-      run_once: true
-      tags: ["etcd-restore", "etcd-restore:validate"]
-
-    - name: "etcd-restore | member name + peer url 非空"
-      ansible.builtin.assert:
-        that:
-          - etcd_restore_member_name | string | trim | length > 0
-          - etcd_restore_initial_advertise_peer_urls | string | trim | length > 0
+          - etcd_restore_snapshot is string
+          # --- member name：unset→原始 member；explicitly `""`/null/whitespace 拒绝 ---
+          - etcd_restore_member_name is not defined or etcd_restore_member_name is string
+          - etcd_restore_member_name is not defined or
+              (etcd_restore_member_name is not none and etcd_restore_member_name | string | trim | length > 0)
+          - etcd_restore_member_name_resolved is defined
+          - etcd_restore_member_name_resolved is not none
+          - etcd_restore_member_name_resolved is string
+          - etcd_restore_member_name_resolved | string | trim | length > 0
+          - etcd_restore_member_name_resolved | string | trim == (etcd_member_name | default(inventory_hostname) | string | trim)
+          # --- peer url：unset→原始 peer；explicitly `""`/null/whitespace 拒绝 ---
+          - etcd_restore_initial_advertise_peer_urls is not defined or etcd_restore_initial_advertise_peer_urls is string
+          - etcd_restore_initial_advertise_peer_urls is not defined or
+              (etcd_restore_initial_advertise_peer_urls is not none and etcd_restore_initial_advertise_peer_urls | string | trim | length > 0)
+          - etcd_restore_initial_advertise_peer_urls_resolved is defined
+          - etcd_restore_initial_advertise_peer_urls_resolved is not none
+          - etcd_restore_initial_advertise_peer_urls_resolved is string
+          - etcd_restore_initial_advertise_peer_urls_resolved | string | trim | length > 0
+          - etcd_restore_initial_advertise_peer_urls_resolved | string | trim ==
+              (etcd_advertise_peer_urls
+                 | default(etcd_restore_initial_advertise_peer_urls_resolved)
+                 | string | trim)
+          # --- explicitly-null `etcd_restore_initial_cluster` rejected（multi checks non-empty too）---
+          - etcd_restore_initial_cluster is not defined or etcd_restore_initial_cluster is string
+          - etcd_restore_initial_cluster is not defined or
+              (etcd_restore_initial_cluster is not none and etcd_restore_initial_cluster | string | trim | length > 0)
+          - etcd_restore_initial_cluster_resolved ==
+              (etcd_initial_cluster
+                 | default(etcd_restore_member_name_resolved ~ '=' ~ etcd_restore_initial_advertise_peer_urls_resolved))
+          # --- cluster token：unset→etcd_cluster_token；explicitly `""`/null/whitespace 拒绝 ---
+          - etcd_restore_cluster_token is not defined or etcd_restore_cluster_token is string
+          - etcd_restore_cluster_token is not defined or
+              (etcd_restore_cluster_token is not none and etcd_restore_cluster_token | string | trim | length > 0)
+          - etcd_restore_cluster_token_resolved is defined
+          - etcd_restore_cluster_token_resolved is not none
+          - etcd_restore_cluster_token_resolved is string
+          - etcd_restore_cluster_token_resolved | string | trim | length > 0
+          - etcd_restore_cluster_token_resolved | string | trim ==
+              (etcd_cluster_token | default('k8s-etcd-cluster') | string | trim)
+          # --- original cluster sanity（if repo etcd facts present, match rendered unit）---
+          - etcd_member_name is not defined or etcd_member_name is not none
+          - etcd_advertise_peer_urls is not defined or etcd_advertise_peer_urls is not none
+          - etcd_initial_cluster is not defined or etcd_initial_cluster is not none
+          - etcd_cluster_token is not defined or etcd_cluster_token is not none
         fail_msg: >-
-          etcd_restore_member_name + etcd_restore_initial_advertise_peer_urls（每成员）必填；
-          须与 etcd unit --name + --initial-advertise-peer-urls 一致
+          per-member 校验失败：etcd_restore_snapshot + member_name + initial_advertise_peer_urls +
+          initial_cluster（显式空 `""`/null/whitespace 拒绝；unset member/peer/cluster-token/initial-cluster 可回落原始
+          etcd_member_name / etcd_advertise_peer_urls / etcd_initial_cluster / etcd_cluster_token）+
+          cluster_token 必填且须与 etcd_cluster_token / unit --initial-cluster-token 一致；
+          member_name 须与 etcd unit --name；peer 须与 --initial-advertise-peer-urls；
+          initial-cluster 须与 --initial-cluster；inventory per-host vars / extra-vars 不得被 play vars 遮蔽。
+          member={{ etcd_restore_member_name_resolved | default('') }}
         quiet: true
-      run_once: true
+      when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore", "etcd-restore:validate"]
 
-    - name: "etcd-restore | single-member：initial-cluster 只含一个成员"
+    - name: "etcd-restore | 检查 original cluster / member-data-dir（每个 etcd 成员）"
       ansible.builtin.assert:
         that:
-          - etcd_restore_initial_cluster_resolved.split(',') | length == 1
-          - etcd_restore_member_count | int <= 1 or etcd_restore_initial_cluster | trim | length > 0
+          - etcd_member_data_dir is not defined or etcd_member_data_dir is not none
+          - etcd_restore_data_dir is not defined or etcd_restore_data_dir is string
+          - etcd_restore_data_dir is not defined or
+              (etcd_restore_data_dir is not none and etcd_restore_data_dir | string | trim | length > 0)
+          - (etcd_member_data_dir | default(etcd_restore_data_dir_resolved)) | string | trim | length > 0
+          - etcd_restore_data_dir_resolved is defined
+          - etcd_restore_data_dir_resolved is not none
+          - etcd_restore_data_dir_resolved | string | trim | length > 0
+        fail_msg: >-
+          member-data-dir / data-dir 不能为空；etcd_restore_data_dir 默认 etcd_member_data_dir / etcd_data_dir；
+          member/peer/initial-cluster match etcd_member_name + etcd_advertise_peer_urls + etcd_initial_cluster；
+          cluster-token match etcd_cluster_token
+        quiet: true
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore", "etcd-restore:validate"]
+
+    - name: "etcd-restore | parse initial-cluster（每个 etcd 成员）"
+      ansible.builtin.set_fact:
+        etcd_restore_initial_cluster_entries: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- set cluster_raw = etcd_restore_initial_cluster_resolved if etcd_restore_initial_cluster_resolved is not none else '' -%}
+          {%- for raw_item in cluster_raw | string | trim | split(',') -%}
+            {%- set raw_trim = raw_item | trim -%}
+            {%- if raw_trim -%}
+              {%- set parts = raw_trim.split('=', 1) -%}
+              {%- if parts | length == 2 and parts[0] | trim and parts[1] | trim -%}
+                {%- set _ = ns.entries.append({
+                    'name': parts[0] | trim,
+                    'peer_urls': parts[1] | trim,
+                    'raw': raw_trim,
+                    'malformed': false
+                }) -%}
+              {%- else -%}
+                {%- set _ = ns.entries.append({'name': '', 'peer_urls': '', 'raw': raw_trim, 'malformed': true}) -%}
+              {%- endif -%}
+            {%- else -%}
+              {%- set _ = ns.entries.append({'name': '', 'peer_urls': '', 'raw': '', 'malformed': true}) -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore", "etcd-restore:validate"]
+
+    - name: "etcd-restore | single-member：initial-cluster 只含一个 member=peer + original cluster match"
+      ansible.builtin.assert:
+        that:
+          - etcd_restore_initial_cluster_resolved is defined
+          - etcd_restore_initial_cluster_resolved is not none
+          - etcd_restore_initial_cluster_resolved | string | trim | length > 0
+          # one member
+          - etcd_restore_initial_cluster_entries | length == 1
+          # name=peer-url shape + match member + peer
+          - etcd_restore_initial_cluster_resolved ==
+              etcd_restore_member_name_resolved ~ '=' ~ etcd_restore_initial_advertise_peer_urls_resolved
+          # original cluster match (if repo rendered etcd_initial_cluster exists, exact check below in cluster phase)
+          - etcd_restore_initial_cluster_resolved ==
+              (etcd_initial_cluster
+                 | default(etcd_restore_member_name_resolved ~ '=' ~ etcd_restore_initial_advertise_peer_urls_resolved))
+          - etcd_restore_cluster_token_resolved == (etcd_cluster_token | default('k8s-etcd-cluster'))
         fail_msg: >-
           single-member 模式 initial-cluster 只含一个 member=peer_url；
-          当前 inventory etcd 成员数={{ etcd_restore_member_count }}；
+          member_name + initial_advertise_peer_urls match current etcd unit；
+          cluster-token match original etcd_cluster_token；original cluster match etcd_initial_cluster；
+          inventory etcd 成员数={{ etcd_restore_member_count }}；
           如实际为多成员请用 etcd_restore_mode=multi-member
         quiet: true
-      when: etcd_restore_mode == 'single-member'
-      run_once: true
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - (etcd_restore_mode | default('single-member')) == 'single-member'
       tags: ["etcd-restore", "etcd-restore:validate"]
 
     - name: "etcd-restore | multi-member：完整 initial-cluster + cluster-token + per-member + shared snapshot 约束"
       ansible.builtin.assert:
         that:
+          # explicitly non-empty required
+          - etcd_restore_initial_cluster is defined
+          - etcd_restore_initial_cluster is not none
           - etcd_restore_initial_cluster | string | trim | length > 0
-          - etcd_restore_initial_cluster.split(',') | length == (etcd_restore_member_count | int)
-          - etcd_restore_initial_cluster.split(',') | length >= 3
-          - (etcd_restore_initial_cluster.split(',') | length) % 2 == 1
-          - etcd_restore_cluster_token | string | trim | length > 0
-          - etcd_restore_member_name | string | trim | length > 0
-          - etcd_restore_initial_advertise_peer_urls | string | trim | length > 0
+          - etcd_restore_initial_cluster_resolved is defined
+          - etcd_restore_initial_cluster_resolved is not none
+          - etcd_restore_initial_cluster_resolved | string | trim | length > 0
+          # complete name=peer-url,... shape, no malformed, no duplicates
+          - etcd_restore_initial_cluster_entries | length == (etcd_restore_member_count | int)
+          - (etcd_restore_initial_cluster_entries | rejectattr('malformed', 'equalto', true) | list | length) ==
+              (etcd_restore_initial_cluster_entries | length)
+          - (etcd_restore_initial_cluster_entries | map(attribute='name') | list | unique | length) ==
+              (etcd_restore_initial_cluster_entries | map(attribute='name') | list | length)
+          - etcd_restore_initial_cluster_entries | length >= 3
+          - (etcd_restore_initial_cluster_entries | length) % 2 == 1
+          # cluster token explicitly non-empty + equal + match original
+          - etcd_restore_cluster_token_resolved is defined
+          - etcd_restore_cluster_token_resolved is not none
+          - etcd_restore_cluster_token_resolved | string | trim | length > 0
+          - etcd_restore_cluster_token_resolved == (etcd_cluster_token | default('k8s-etcd-cluster'))
+          # per-member name/peer + snapshot + cluster fields required non-empty
+          - etcd_restore_member_name_resolved is not none
+          - etcd_restore_member_name_resolved | string | trim | length > 0
+          - etcd_restore_initial_advertise_peer_urls_resolved is not none
+          - etcd_restore_initial_advertise_peer_urls_resolved | string | trim | length > 0
+          - etcd_restore_snapshot is defined
+          - etcd_restore_snapshot is not none
+          - etcd_restore_snapshot | string | trim | length > 0
         fail_msg: >-
           multi-member 恢复要求：etcd_restore_initial_cluster（完整 name=peer-url,...；成员数 == inventory[etcd] 数 ==
-          {{ etcd_restore_member_count }}；奇数 ≥3）+ etcd_restore_cluster_token（全成员一致）+
+          {{ etcd_restore_member_count }}；奇数 ≥3；无 malformed；无 duplicate member；无 conflicting peer/name）+
+          etcd_restore_cluster_token（全成员一致 + match etcd_cluster_token；显式非空）+
           每成员 etcd_restore_member_name + etcd_restore_initial_advertise_peer_urls +
-          每个成员提供同一份快照副本 + **全部成员先全部停止，再逐台 restore 同一快照，然后全部启动**；
-          不得只恢复单个成员。收到 initial_cluster='{{ etcd_restore_initial_cluster }}'
+          每个成员提供同一份快照副本 + **全部成员先全部停止，再逐台 restore 同一快照 + 同一 initial-cluster +
+          同一 cluster-token + 各自 member/peer + data-dir，然后全部启动**；不得只恢复单个成员。
+          收到 initial_cluster='{{ etcd_restore_initial_cluster | default('') }}'
         quiet: true
-      when: etcd_restore_mode == 'multi-member'
-      run_once: true
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - inventory_hostname == etcd_restore_first_etcd
+        - (etcd_restore_mode | default('single-member')) == 'multi-member'
       tags: ["etcd-restore", "etcd-restore:validate"]
 
     # ------------------------- snapshot checks -------------------------
-    - name: "etcd-restore | 检查快照文件（每个 etcd 成员）"
+    - name: "etcd-restore | 检查快照文件（每个 etcd 成员；含 sha256 checksum）"
       ansible.builtin.stat:
         path: "{{ etcd_restore_snapshot }}"
+        checksum_algorithm: sha256
       register: etcd_restore_snapshot_stat
       check_mode: false
       when: inventory_hostname in (groups['etcd'] | default([]))
@@ -193,8 +349,8 @@
           - etcd_restore_snapshot_stat.stat.exists
           - etcd_restore_snapshot_stat.stat.size | int > 0
         fail_msg: >-
-          快照缺失或为空：{{ etcd_restore_snapshot }}（{{ etcd_restore_snapshot_stat.stat.size | default(0) }} 字节）；
-          multi-member 时每个成员需同一路径放同一份快照副本
+          快照缺失或为空：{{ etcd_restore_snapshot | default('') }}（{{ etcd_restore_snapshot_stat.stat.size | default(0) }} 字节）；
+          multi-member 时每个成员需同一路径放同一份快照副本 / 同一 checksum
         quiet: true
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
@@ -219,7 +375,7 @@
 
     - name: "etcd-restore | 检查 etcdctl"
       ansible.builtin.stat:
-        path: "{{ etcd_restore_etcdctl }}"
+        path: "{{ etcd_restore_etcdctl | default('/usr/local/bin/etcdctl') }}"
       register: etcd_restore_etcdctl_stat
       check_mode: false
       when: inventory_hostname in (groups['etcd'] | default([]))
@@ -229,10 +385,135 @@
       ansible.builtin.assert:
         that:
           - etcd_restore_etcdctl_stat.stat.exists
-        fail_msg: "etcdctl 不可用：{{ etcd_restore_etcdctl }}"
+        fail_msg: "etcdctl 不可用：{{ etcd_restore_etcdctl | default('/usr/local/bin/etcdctl') }}"
         quiet: true
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
+
+    # ------------------------- cluster-wide barriers（fail-before-stop）-------------------------
+    - name: "etcd-restore | build cluster-wide member + snapshot maps（first etcd member reads hostvars）"
+      ansible.builtin.set_fact:
+        _restore_member_strings: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- for h in groups['etcd'] | default([]) -%}
+            {%- set n = hostvars[h].etcd_restore_member_name_resolved
+                    | default(hostvars[h].etcd_restore_member_name
+                       | default(hostvars[h].etcd_member_name | default(h))) -%}
+            {%- set p = hostvars[h].etcd_restore_initial_advertise_peer_urls_resolved
+                    | default(hostvars[h].etcd_restore_initial_advertise_peer_urls
+                       | default(hostvars[h].etcd_advertise_peer_urls)) -%}
+            {%- set _ = ns.entries.append((n | string | trim) ~ '=' ~ (p | string | trim)) -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+        _original_member_strings: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- for h in groups['etcd'] | default([]) -%}
+            {%- set scheme = hostvars[h].etcd_restore_peer_scheme
+                    | default(hostvars[h].etcd_peer_scheme | default(etcd_peer_scheme | default('https'))) -%}
+            {%- set address = hostvars[h].ansible_host | default(h) -%}
+            {%- set port = hostvars[h].etcd_restore_peer_port
+                    | default(hostvars[h].etcd_peer_port
+                       | default(etcd_restore_peer_port | default(etcd_port_peer | default(2380)))) -%}
+            {%- set reconstructed_peer = scheme ~ '://' ~ address ~ ':' ~ port -%}
+            {%- set n = hostvars[h].etcd_member_name | default(h) -%}
+            {%- set p = hostvars[h].etcd_advertise_peer_urls | default(reconstructed_peer) -%}
+            {%- set _ = ns.entries.append((n | string | trim) ~ '=' ~ (p | string | trim)) -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+        _cluster_member_strings: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- set cluster_raw = etcd_restore_initial_cluster_resolved if etcd_restore_initial_cluster_resolved is not none else '' -%}
+          {%- for raw_item in cluster_raw | string | trim | split(',') -%}
+            {%- set raw_trim = raw_item | trim -%}
+            {%- if raw_trim -%}
+              {%- set parts = raw_trim.split('=', 1) -%}
+              {%- if parts | length == 2 and parts[0] | trim and parts[1] | trim -%}
+                {%- set _ = ns.entries.append((parts[0] | trim) ~ '=' ~ (parts[1] | trim)) -%}
+              {%- endif -%}
+            {%- endif -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+        _cluster_strings: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- for h in groups['etcd'] | default([]) -%}
+            {%- set v = hostvars[h].etcd_restore_initial_cluster_resolved
+                    | default(hostvars[h].etcd_restore_initial_cluster | default('')) -%}
+            {%- set _ = ns.entries.append(v if v is not none else '') -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+        _snapshot_checksums: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- for h in groups['etcd'] | default([]) -%}
+            {%- set checksum = hostvars[h].etcd_restore_snapshot_stat.stat.checksum | default('') -%}
+            {%- set _ = ns.entries.append(checksum) -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+        _snapshot_paths: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- for h in groups['etcd'] | default([]) -%}
+            {%- set _ = ns.entries.append(hostvars[h].etcd_restore_snapshot | default('')) -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+        _cluster_tokens: >-
+          {%- set ns = namespace(entries=[]) -%}
+          {%- for h in groups['etcd'] | default([]) -%}
+            {%- set _ = ns.entries.append(hostvars[h].etcd_restore_cluster_token_resolved | default('')) -%}
+          {%- endfor -%}
+          {{ ns.entries }}
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - inventory_hostname == etcd_restore_first_etcd
+      tags: ["etcd-restore", "etcd-restore:validate"]
+
+    - name: "etcd-restore | multi-member cluster-wide consistency + inventory mapping + shared snapshot + original cluster"
+      ansible.builtin.assert:
+        that:
+          # every member participates; no partial restore
+          - (groups['etcd'] | default([])) | length == (etcd_restore_member_count | int)
+          - (_restore_member_strings | length) == (etcd_restore_member_count | int)
+          - (_original_member_strings | length) == (etcd_restore_member_count | int)
+          # member/peer/initial-cluster + inventory mapping + original cluster
+          - _cluster_member_strings | difference(_restore_member_strings) | length == 0
+          - _restore_member_strings | difference(_cluster_member_strings) | length == 0
+          - _cluster_member_strings | difference(_original_member_strings) | length == 0
+          - _original_member_strings | difference(_cluster_member_strings) | length == 0
+          - _restore_member_strings | unique | length == (_restore_member_strings | length)
+          - _original_member_strings | unique | length == (_original_member_strings | length)
+          - (etcd_restore_initial_cluster_entries | map(attribute='name') | list | unique | length) ==
+              (etcd_restore_initial_cluster_entries | map(attribute='name') | list | length)
+          # exact rendered unit `etcd_initial_cluster` match when repo etcd facts are loaded
+          - etcd_initial_cluster is not defined or etcd_initial_cluster is none or
+              etcd_initial_cluster | string | trim == etcd_restore_initial_cluster_resolved | string | trim
+          - etcd_restore_initial_cluster_resolved ==
+              (etcd_initial_cluster | default((_original_member_strings | sort | join(','))))
+              or _cluster_member_strings | difference(_original_member_strings) | length == 0
+          # all members consistent cluster token + initial cluster; token match original
+          - _cluster_tokens | unique | length == 1
+          - _cluster_tokens[0] == (etcd_cluster_token | default('k8s-etcd-cluster'))
+          - (_cluster_strings | unique | length) == 1
+          - _cluster_strings[0] | string | trim == etcd_restore_initial_cluster_resolved | string | trim
+          - etcd_restore_cluster_token_resolved == (etcd_cluster_token | default('k8s-etcd-cluster'))
+          # every member same shared snapshot copy: actual snapshot checksum equality + required fields
+          - _snapshot_paths | length == (etcd_restore_member_count | int)
+          - _snapshot_checksums | length == (etcd_restore_member_count | int)
+          - _snapshot_checksums | reject('equalto', '') | list | length == (etcd_restore_member_count | int)
+          - _snapshot_checksums | unique | length == 1
+          # all per-member rendered identity fields non-empty
+          - _restore_member_strings | reject('equalto', '') | list | length == (etcd_restore_member_count | int)
+        fail_msg: >-
+          multi-member cluster-wide validation failed：全员一致性 / original cluster match etcd_initial_cluster /
+          cluster-token match etcd_cluster_token / member+peer+initial-cluster match rendered etcd unit /
+          inventory[etcd] mapping / per-member etcd_restore_* / shared snapshot checksum /
+          `.sha256` / null+empty+whitespace；must restore all members with same initial-cluster + cluster-token +
+          snapshot + complete member/peer list；no partial restore.
+          restore={{ _restore_member_strings | default([]) }} original={{ _original_member_strings | default([]) }}
+          cluster={{ _cluster_member_strings | default([]) }} checksums={{ _snapshot_checksums | default([]) }}
+        quiet: true
+      when:
+        - inventory_hostname in (groups['etcd'] | default([]))
+        - inventory_hostname == etcd_restore_first_etcd
+        - (etcd_restore_mode | default('single-member')) == 'multi-member'
+      tags: ["etcd-restore", "etcd-restore:validate"]
 
     # ------------------------- stop services（全员先停）-------------------------
     - name: "etcd-restore | 停止 kube-apiserver"
@@ -258,7 +539,7 @@
 
     - name: "etcd-restore | 停止 etcd"
       ansible.builtin.systemd_service:
-        name: "{{ etcd_restore_etcd_service_name }}"
+        name: "{{ etcd_restore_etcd_service_name | default(etcd_unit_name | default('etcd')) }}"
         state: stopped
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
@@ -272,23 +553,55 @@
       check_mode: false
       tags: ["etcd-restore"]
 
-    - name: "etcd-restore | 计算恢复目录与 pre-restore 后缀"
+    - name: "etcd-restore | 计算恢复目录与 pre-restore 后缀 + 碰撞检查路径"
       ansible.builtin.set_fact:
         etcd_restore_stamp: "{{ etcd_restore_ts.stdout | trim }}"
         etcd_restore_restore_dir: "{{ etcd_restore_data_dir_resolved }}.restore-{{ etcd_restore_ts.stdout | trim }}"
+        etcd_restore_pre_restore_dest: >-
+          {{ etcd_restore_data_dir_resolved }}.pre-restore-{{ etcd_restore_ts.stdout | trim }}
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | 检查 .restore-* 临时目录碰撞"
+      ansible.builtin.stat:
+        path: "{{ etcd_restore_restore_dir }}"
+      register: etcd_restore_restore_dir_stat
+      check_mode: false
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | 检查 .pre-restore-* 目标碰撞"
+      ansible.builtin.stat:
+        path: "{{ etcd_restore_pre_restore_dest }}"
+      register: etcd_restore_pre_restore_dest_stat
+      check_mode: false
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | 碰撞检查（.restore-* / .pre-restore-* 已存在 → 拒绝；不覆盖）"
+      ansible.builtin.assert:
+        that:
+          - not (etcd_restore_restore_dir_stat.stat.exists | bool)
+          - not (etcd_restore_pre_restore_dest_stat.stat.exists | bool)
+        fail_msg: >-
+          restore 拒绝碰撞：.restore-* 临时目录或 .pre-restore-* 目标已存在；不覆盖、不 mv 进已存在目录；
+          restore_dir={{ etcd_restore_restore_dir }} pre_restore={{ etcd_restore_pre_restore_dest }}；
+          选择新时间戳或人工检查；不自动 rm；原数据目录保留
+        quiet: true
+      when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
 
     - name: "etcd-restore | etcdctl snapshot restore 到临时目录"
       ansible.builtin.command:
         argv:
-          - "{{ etcd_restore_etcdctl }}"
+          - "{{ etcd_restore_etcdctl | default('/usr/local/bin/etcdctl') }}"
           - "snapshot"
           - "restore"
           - "{{ etcd_restore_snapshot }}"
-          - "--name={{ etcd_restore_member_name }}"
+          - "--name={{ etcd_restore_member_name_resolved }}"
           - "--initial-cluster={{ etcd_restore_initial_cluster_resolved }}"
-          - "--initial-advertise-peer-urls={{ etcd_restore_initial_advertise_peer_urls }}"
-          - "--initial-cluster-token={{ etcd_restore_cluster_token }}"
+          - "--initial-advertise-peer-urls={{ etcd_restore_initial_advertise_peer_urls_resolved }}"
+          - "--initial-cluster-token={{ etcd_restore_cluster_token_resolved }}"
           - "--data-dir={{ etcd_restore_restore_dir }}"
       environment:
         ETCDCTL_API: "3"
@@ -309,7 +622,7 @@
         that:
           - etcd_restore_restored_db.stat.exists
           - etcd_restore_restored_db.stat.size | int > 0
-        fail_msg: "etcd 快照恢复失败：{{ etcd_restore_restore_dir }}/member/snap/db 缺失或为空；原数据目录未被触碰/保留 .pre-restore-*"
+        fail_msg: "etcd 快照恢复失败：{{ etcd_restore_restore_dir }}/member/snap/db 缺失或为空；原数据目录未被触碰/保留 .pre-restore-*；no start"
         quiet: true
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
@@ -326,8 +639,9 @@
       ansible.builtin.command:
         argv:
           - "mv"
+          - "-n"
           - "{{ etcd_restore_data_dir_resolved }}"
-          - "{{ etcd_restore_data_dir_resolved }}.pre-restore-{{ etcd_restore_stamp }}"
+          - "{{ etcd_restore_pre_restore_dest }}"
       when:
         - inventory_hostname in (groups['etcd'] | default([]))
         - etcd_restore_data_dir_stat.stat.exists | default(false)
@@ -337,26 +651,67 @@
       ansible.builtin.command:
         argv:
           - "mv"
+          - "-n"
           - "{{ etcd_restore_restore_dir }}"
           - "{{ etcd_restore_data_dir_resolved }}"
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
 
-    - name: "etcd-restore | 恢复 etcd 数据目录属主/权限（{{ etcd_restore_data_owner }}:{{ etcd_restore_data_group }} {{ etcd_restore_data_mode }}）"
+    - name: "etcd-restore | 校验 .pre-restore-* 原数据目录保留（若原目录存在）"
+      ansible.builtin.stat:
+        path: "{{ etcd_restore_pre_restore_dest }}"
+      register: etcd_restore_pre_restore_dest_after
+      check_mode: false
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | 校验 .restore-* 已换入 + member/snap/db 非空 + 原目录未丢失"
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      register: etcd_restore_post_mv_stats
+      check_mode: false
+      loop:
+        - "{{ etcd_restore_data_dir_resolved }}/member/snap/db"
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | 校验恢复目录已换入（.restore-* 源目录不再存在）"
+      ansible.builtin.stat:
+        path: "{{ etcd_restore_restore_dir }}"
+      register: etcd_restore_restore_dir_after_mv
+      check_mode: false
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | mv 换入完整性断言（member/snap/db + mv 原/恢复目录 + `.pre-restore-*` 不丢失）"
+      ansible.builtin.assert:
+        that:
+          - etcd_restore_post_mv_stats.results[0].stat.exists | default(false)
+          - etcd_restore_post_mv_stats.results[0].stat.size | default(0) | int > 0
+          - not (etcd_restore_restore_dir_after_mv.stat.exists | bool)
+          - not (etcd_restore_data_dir_stat.stat.exists | bool) or (etcd_restore_pre_restore_dest_after.stat.exists | bool)
+        fail_msg: >-
+          mv 换入完整性检查失败：member/snap/db 缺失/为空，.restore-* 未换入，或 .pre-restore-* 原数据目录丢失；
+          no start；不自动 rm；请检查 .restore-* / .pre-restore-* / data-dir；失败不吞
+        quiet: true
+      when: inventory_hostname in (groups['etcd'] | default([]))
+      tags: ["etcd-restore"]
+
+    - name: "etcd-restore | 恢复 etcd 数据目录属主/权限（{{ etcd_restore_data_mode | default('0700') }}）"
       ansible.builtin.file:
         path: "{{ etcd_restore_data_dir_resolved }}"
         state: directory
         recurse: true
-        owner: "{{ etcd_restore_data_owner }}"
-        group: "{{ etcd_restore_data_group }}"
-        mode: "{{ etcd_restore_data_mode }}"
+        owner: "{{ etcd_restore_data_owner | default(etcd_data_owner | default(etcd_user | default('etcd'))) }}"
+        group: "{{ etcd_restore_data_group | default(etcd_data_group | default(etcd_user_group | default('etcd'))) }}"
+        mode: "{{ etcd_restore_data_mode | default('0700') }}"
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
 
     # ------------------------- start services -------------------------
-    - name: "etcd-restore | 启动 etcd（全员 restore 完成后）"
+    - name: "etcd-restore | 启动 etcd"
       ansible.builtin.systemd_service:
-        name: "{{ etcd_restore_etcd_service_name }}"
+        name: "{{ etcd_restore_etcd_service_name | default(etcd_unit_name | default('etcd')) }}"
         state: started
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]
@@ -385,8 +740,10 @@
     - name: "etcd-restore | 恢复完成"
       ansible.builtin.debug:
         msg: >-
-          {{ inventory_hostname }}：已从 {{ etcd_restore_snapshot }} 恢复（mode={{ etcd_restore_mode }}；
-          member={{ etcd_restore_member_name }}）；旧数据目录保留 .pre-restore-*；验证建议：
-          etcdctl endpoint health + kubectl get nodes + kubectl get pods -A；确认无误后再清理 .pre-restore-* / .restore-*
+          {{ inventory_hostname }}：已从 {{ etcd_restore_snapshot | default('') }} 恢复
+          （mode={{ etcd_restore_mode | default('single-member') }}；
+          member={{ etcd_restore_member_name_resolved | default('') }}）；旧数据目录保留 .pre-restore-*；
+          `.restore-*` 碰撞不覆盖；验证建议：etcdctl endpoint health + kubectl get nodes + kubectl get pods -A；
+          确认无误后再人工清理 .pre-restore-* / .restore-*
       when: inventory_hostname in (groups['etcd'] | default([]))
       tags: ["etcd-restore"]

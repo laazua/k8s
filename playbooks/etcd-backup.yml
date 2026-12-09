@@ -36,6 +36,32 @@
     etcd_backup_command_timeout: "120s"
 
   tasks:
+    - name: "etcd-backup | output_path empty→auto；显式 null / 非字符串拒绝"
+      ansible.builtin.assert:
+        that:
+          - etcd_backup_output_path is not defined or etcd_backup_output_path is not none
+          - etcd_backup_output_path is not defined or etcd_backup_output_path is string
+        fail_msg: >-
+          etcd_backup_output_path `""` → auto output_dir；显式 null / 0 / false / 非字符串拒绝；
+          no output silently turns into wrong directory. `""`, `null`, `0`, `false`, non-string checks.
+        quiet: true
+      run_once: true
+      tags: ["etcd-backup"]
+
+    - name: "etcd-backup | output_dir 非空（output_path auto 时）"
+      ansible.builtin.assert:
+        that:
+          - (etcd_backup_output_path is defined and etcd_backup_output_path is string
+              and etcd_backup_output_path | trim | length > 0)
+            or (etcd_backup_output_dir is defined and etcd_backup_output_dir is not none
+                and etcd_backup_output_dir is string and etcd_backup_output_dir | trim | length > 0)
+        fail_msg: >-
+          etcd_backup_output_path 为 `""` / unset → auto output_dir；
+          etcd_backup_output_dir 不能 null / `""` / whitespace / non-string
+        quiet: true
+      run_once: true
+      tags: ["etcd-backup"]
+
     - name: "etcd-backup | 生成时间戳（UTC）"
       ansible.builtin.command:
         argv: ["date", "-u", "+%Y%m%dT%H%M%SZ"]
@@ -48,9 +74,16 @@
     - name: "etcd-backup | 计算快照输出路径"
       ansible.builtin.set_fact:
         etcd_backup_snapshot_path: >-
-          {{ etcd_backup_output_path
-             if (etcd_backup_output_path | string | trim | length > 0)
-             else (etcd_backup_output_dir ~ '/etcd-snapshot-' ~ (etcd_backup_ts.stdout | trim) ~ '.db') }}
+          {%- if etcd_backup_output_path is defined and etcd_backup_output_path is not none
+                 and etcd_backup_output_path | string | trim | length > 0 -%}
+            {{ etcd_backup_output_path }}
+          {%- else -%}
+            {{ (etcd_backup_output_dir
+                if (etcd_backup_output_dir is defined and etcd_backup_output_dir is not none
+                    and etcd_backup_output_dir | string | trim | length > 0)
+                else '/var/backups/kubernetes/etcd')
+               ~ '/etcd-snapshot-' ~ (etcd_backup_ts.stdout | trim) ~ '.db' }}
+          {%- endif -%}
       run_once: true
       tags: ["etcd-backup"]
 
@@ -101,13 +134,31 @@
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 创建输出父目录（0700，含敏感数据）"
+    - name: "etcd-backup | 检查输出父目录是否已存在"
+      ansible.builtin.stat:
+        path: "{{ etcd_backup_snapshot_path | dirname }}"
+      register: etcd_backup_parent_existing
+      check_mode: false
+      run_once: true
+      tags: ["etcd-backup"]
+
+    - name: "etcd-backup | 输出父目录已存在但不是目录"
+      ansible.builtin.assert:
+        that:
+          - not (etcd_backup_parent_existing.stat.exists | bool) or (etcd_backup_parent_existing.stat.isdir | bool)
+        fail_msg: "输出父目录已存在但不是目录：{{ etcd_backup_snapshot_path | dirname }}"
+        quiet: true
+      run_once: true
+      tags: ["etcd-backup"]
+
+    - name: "etcd-backup | 创建输出父目录（仅新建 0700；已存在不 chmod/chown）"
       ansible.builtin.file:
         path: "{{ etcd_backup_snapshot_path | dirname }}"
         state: directory
         mode: "0700"
         owner: root
         group: root
+      when: not (etcd_backup_parent_existing.stat.exists | bool)
       run_once: true
       tags: ["etcd-backup"]
 
@@ -119,27 +170,35 @@
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 拒绝覆盖已有（除非显式 etcd_backup_overwrite=yes）"
+    - name: "etcd-backup | 检查目标 checksum 是否已存在（.db.sha256）"
+      ansible.builtin.stat:
+        path: "{{ etcd_backup_snapshot_path }}.sha256"
+      register: etcd_backup_existing_sha256
+      check_mode: false
+      run_once: true
+      tags: ["etcd-backup"]
+
+    - name: "etcd-backup | 拒绝覆盖已有 .db + .sha256（除非显式 etcd_backup_overwrite=yes）"
       ansible.builtin.assert:
         that:
           - not (etcd_backup_existing.stat.exists | bool)
+          - not (etcd_backup_existing_sha256.stat.exists | bool)
         fail_msg: >-
-          输出文件已存在：{{ etcd_backup_snapshot_path }}。
-          不覆盖已有备份；请换一个输出路径，或显式 -e etcd_backup_overwrite=yes（破坏性覆盖）。
+          输出文件已存在：{{ etcd_backup_snapshot_path }} 或 {{ etcd_backup_snapshot_path }}.sha256。
+          **不覆盖已有**（含 orphan `.sha256` / checksum）；请换一个输出路径，或显式 -e etcd_backup_overwrite=yes（破坏性覆盖）。
+          no-overwrite 保护 `.db` + `.sha256`；仅 etcd_backup_overwrite=yes/true 才允许覆盖两者。
         quiet: true
       when: not (etcd_backup_overwrite | bool)
       run_once: true
       tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 移除已有输出 + checksum（仅显式 etcd_backup_overwrite）"
+    - name: "etcd-backup | 移除已有输出（仅显式 etcd_backup_overwrite；checksum 成功后替换）"
       ansible.builtin.file:
-        path: "{{ item }}"
+        path: "{{ etcd_backup_snapshot_path }}"
         state: absent
-      loop:
-        - "{{ etcd_backup_snapshot_path }}"
-        - "{{ etcd_backup_snapshot_path }}.sha256"
       when:
         - etcd_backup_overwrite | bool
+        - etcd_backup_existing.stat.exists | bool
       run_once: true
       tags: ["etcd-backup"]
 

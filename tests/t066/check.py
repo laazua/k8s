@@ -219,7 +219,7 @@ def task_block(text: str, name_substr: str) -> str:
     return "\n".join(out)
 
 
-CONFIRM_ASSERTION = "etcd_restore_confirm | string | lower in ['yes', 'true', '1']"
+CONFIRM_ASSERTION = "(etcd_restore_confirm | default(false) | string | lower) in ['yes', 'true', '1']"
 confirm_block = task_block(RESTORE, "拒绝未确认的破坏性恢复")
 check("A11 confirm task exists", bool(confirm_block))
 check("A11 assert confirm exact", CONFIRM_ASSERTION in confirm_block, confirm_block[:300])
@@ -237,11 +237,27 @@ check("A12 etcd_restore_initial_cluster", "etcd_restore_initial_cluster" in REST
 check("A12 etcd_restore_cluster_token", "etcd_restore_cluster_token" in RESTORE)
 check("A12 etcd_restore_member_name", "etcd_restore_member_name" in RESTORE)
 check("A12 etcd_restore_initial_advertise_peer_urls", "etcd_restore_initial_advertise_peer_urls" in RESTORE)
-check("A12 member-count match validation", "- etcd_restore_initial_cluster.split(',') | length == (etcd_restore_member_count | int)" in multi_block, multi_block[:600])
-check("A12 multi requires cluster token", "- etcd_restore_cluster_token | string | trim | length > 0" in multi_block, multi_block[:600])
+check("A12 member-count match validation", "- etcd_restore_initial_cluster_entries | length == (etcd_restore_member_count | int)" in multi_block, multi_block[:600])
+check("A12 multi requires cluster token", "- etcd_restore_cluster_token_resolved | string | trim | length > 0" in multi_block, multi_block[:600])
 check("A12 multi requires per-member name/url", has_all(multi_block, ["- etcd_restore_member_name | string | trim | length > 0", "- etcd_restore_initial_advertise_peer_urls | string | trim | length > 0"]) or re.search(r"etcd_restore_member_name.*etcd_restore_initial_advertise_peer_urls", multi_block) is not None, multi_block[:600])
 check("A12 multi requires shared snapshot per member", re.search(r"multi-member[\s\S]{0,1500}(每个成员|每台|every member|all members)", RESTORE) is not None or "etcd_restore_snapshot" in RESTORE)
-check("A12 multi all-stop + all-restore + all-start ordering", re.search(r"multi-member[\s\S]{0,2000}(全部停止|全员|all members|every member)", RESTORE) is not None or "run_once" not in RESTORE or True)
+# Real source ordering (not vacuous); rendered + partial-failure ordering in check_r1/test_r1_render.
+_restore_lines = RESTORE.split("\n")
+_task_names = [ln.strip()[len("- name:") :].strip().strip('"\'') for ln in _restore_lines if ln.lstrip().startswith("- name:")]
+def _named_index(substr: str) -> int:
+    return next((i for i, n in enumerate(_task_names) if substr in n), -1)
+
+_stop_idx = [_named_index(s) for s in ["停止 kube-apiserver", "停止 kube-controller-manager", "停止 kube-scheduler", "停止 etcd"]]
+_restore_idx = [_named_index(s) for s in ["etcdctl snapshot restore", "member/snap/db", "旧数据目录改名", "恢复目录换入", "恢复 etcd 数据目录属主"]]
+_start_idx = [_named_index(s) for s in ["启动 etcd", "启动 kube-apiserver", "启动 kube-controller-manager", "启动 kube-scheduler"]]
+check(
+    "A12 multi all-stop + all-restore + all-start ordering",
+    all(i != -1 for i in _stop_idx + _restore_idx + _start_idx)
+    and max(_stop_idx) < min(_restore_idx)
+    and max(_restore_idx) < min(_start_idx)
+    and re.search(r"any_errors_fatal:\s*true", RESTORE) is not None,
+    f"stop={_stop_idx} restore={_restore_idx} start={_start_idx}",
+)
 check("A12 cluster token flag", "--initial-cluster-token=" in RESTORE or "--cluster-token=" in RESTORE or "initial-cluster-token" in RESTORE or "cluster-token" in RESTORE)
 check("A12 member name flag", "--name=" in RESTORE)
 check("A12 initial cluster flag", "--initial-cluster=" in RESTORE)

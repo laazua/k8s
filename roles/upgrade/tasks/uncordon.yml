@@ -14,5 +14,8 @@
       - "{{ upgrade_drain_kubeconfig }}"
       - "uncordon"
       - "{{ upgrade_drain_node_name }}"
-  changed_when: true
+  register: upgrade_uncordon_result
+  changed_when: >-
+    'already uncordoned' not in
+      ((upgrade_uncordon_result.stdout ~ ' ' ~ upgrade_uncordon_result.stderr) | lower)
   tags: ["upgrade", "upgrade:uncordon"]

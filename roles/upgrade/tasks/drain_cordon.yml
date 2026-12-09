@@ -15,7 +15,10 @@
       - "{{ upgrade_drain_kubeconfig }}"
       - "cordon"
       - "{{ upgrade_drain_node_name }}"
-  changed_when: true
+  register: upgrade_cordon_result
+  changed_when: >-
+    'already cordoned' not in
+      ((upgrade_cordon_result.stdout ~ ' ' ~ upgrade_cordon_result.stderr) | lower)
   tags: ["upgrade", "upgrade:drain"]
 
 - name: "upgrade:drain | kubectl drain {{ upgrade_drain_node_name }}"
@@ -29,6 +32,8 @@
          + (['--force'] if upgrade_drain_force | bool else [])
          + (['--disable-eviction'] if upgrade_drain_disable_eviction | bool else [])
          + (['--grace-period=' ~ (upgrade_drain_grace_period | string)]
-            if (upgrade_drain_grace_period | string | trim | length > 0) else []) }}
+            if (upgrade_drain_grace_period is defined
+                and upgrade_drain_grace_period is not none
+                and upgrade_drain_grace_period | string | trim | length > 0) else []) }}
   changed_when: true
   tags: ["upgrade", "upgrade:drain"]

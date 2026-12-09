@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING        # T066 ready_for_eval；next eval T066 (r1)
+phase: EVALUATING       # T066 r1 fix ready_for_eval；next eval T066 (r2)
 active_task: T066
 contract_status: ready_for_eval
-eval_round: 1
-next_action: "eval T066 (r1)"
+eval_round: 2
+next_action: "eval T066 (r2)"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
@@ -40,6 +40,22 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T066 r1 fix ready_for_eval（2026-12-09，Generator）**：报告 `reports/T066-r1.md` r1 FAIL；
+    BLOCKER-1~4 fixed：multi/single per-host `etcd_restore_*` no play shadow；full cluster-wide validation on etcd members；
+    original cluster + `etcd_cluster_token` + member/peer + inventory + shared snapshot + `.sha256`; `etcd_restore_snapshot` checks;
+    backup `.db` + `.sha256` no-overwrite + explicit overwrite + failed-save + output-parent; `any_errors_fatal` stop-all→restore-all→start-all;
+    partial restore/mv/db/perm no starts; mv postconditions; `.pre-restore-*` / `.restore-*` preserved + collision;
+    mv `-n`; `.sha256`; validation null/empty/whitespace/0/false/non-string; no rm. Non-blocking `changed_when`, `upgrade_drain_grace_period`,
+    `ETCD_RESTORE_MAINTENANCE_WINDOW`, `.restore`/`.pre-restore` collision, output parent, co-located etcd + `etcd_member_data_dir`.
+    Tests t066 134 + r1 77 + rendered 112 + backup 19; t058 21; t059 22; lint rc=0; syntax rc=0 13/13; vars-doc 1050;
+    teeth B1/B2/B3/B4 + repo legacy + rendered conflicts/partial + `.sha256`. No real cluster; real acceptance `UNVERIFIED`.
+    phase EVALUATING / T066 / ready_for_eval / eval_round 2 / next_action `eval T066 (r2)`; done_tasks 63; commit `T066: fix r1 blockers`.
+  **T066 r1 = FAIL（2026-12-09，Evaluator 独立复现）**：报告 `reports/T066-r1.md`。
+    门禁：t066 134/0；t058 21/0；t059 22/0；lint rc=0；syntax rc=0(13/13)；vars-doc 1050；teeth 5 项判红恢复；被测物 diff 干净。
+    Blocking：multi-member per-host vars 被 play vars 遮蔽；multi/single member + per-host + original cluster validation 不完整；
+    backup no-overwrite 未保护 `.sha256`；multi-member 无 `any_errors_fatal`，partial restore 可部分 start。另见 null-safe validation、
+    output parent chmod/chown、ETCD_RESTORE_CONFIRM_MAINTENANCE vs ETCD_RESTORE_MAINTENANCE_WINDOW、changed_when、co-located etcd。
+    未实机真实多机/etcd/kubectl；真实验收清单保持 UNVERIFIED；未改代码/测试/契约；未提交。state BUILDING/T066/changes_requested；next_action build T066 (fix r1)；done_tasks 63.
   **T065 r2 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T065-r2.md`。
     门禁：t065 7/0；t058 21/0；t059 22/0；lint rc=0；syntax rc=0(11/11)；vars-doc 1040。
     r1 D1/D2 修复确认：9 组件 `MemoryMax`/`CPUQuota` `""`/`null`/unset/显式空白→不输出；非 containerd `TasksMax` 空→不输出；显式值输出；真实 Ansible rendering matrix 217 checks；
@@ -74,4 +90,4 @@ notes: |
   其余 Metadata）；unit 含 5 audit flag。disabled 首跑 changed=1（仅 unit 收敛）二跑 changed=0，审计 flag 移除且既有 policy/日志文件保留。
   非阻塞：check.py config 检查可再收紧“任意审计相关任务必须带门控”；契约文本命名 render_check.py 与实际 check.py 不一致。
   state BUILDING / T060 / accepted；next_action build T060。
-updated: "2026-12-09T04:55:58Z"   # ISO8601
+updated: "2026-12-09T07:15:41Z"   # ISO8601

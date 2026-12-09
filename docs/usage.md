@@ -615,8 +615,8 @@ make etcd-restore \
   失败不吞掉、不吞覆盖；原目录在 `.pre-restore-*`；
 - 若 `<snapshot>.sha256`（备份 `.sha256`；与 snapshot 同名 + `.sha256` 后缀）存在，恢复前 `sha256sum -c`；
 - 启动 etcd + kube-apiserver + kube-controller-manager + kube-scheduler；
-- `etcd_restore_data_dir`（默认 `etcd_data_dir`→`/var/lib/etcd`；单成员确认实际 member data dir；
-  repo etcd per-host layout 无 `/member` 后缀；multi-member 每成员各自 data dir）；
+- `etcd_restore_data_dir`（默认 `etcd_member_data_dir`→repo per-host `etcd_data_dir`→`/var/lib/etcd`；
+  单成员确认实际 member data dir；repo co-located 默认 `etcd_member_data_dir` 含 `/member`；multi-member 每成员各自 data dir）；
 - `etcd_restore_root_prefix`（沙箱；生产空）；`etcd_restore_etcdctl`；`etcd_restore_etcd_service_name`；
 - `etcd_restore_member_name` 须与 etcd unit `--name`；`etcd_restore_initial_advertise_peer_urls` 须与
   `--initial-advertise-peer-urls`；`etcd_restore_initial_cluster` 须与 `--initial-cluster`；

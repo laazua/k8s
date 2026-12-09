@@ -1,3 +1,20 @@
+## [2026-12-09] Generator · T066 r1 FAIL fix → ready_for_eval
+
+- **做了什么（BLOCKER-1~4 + 非阻塞收敛）**：(1) `playbooks/etcd-restore.yml` **play `vars` 不遮蔽 per-host `etcd_restore_*`**；`member_name` / `initial_advertise_peer_urls` / `initial_cluster` / `cluster_token` / `snapshot` / `data_dir` / member fields 走 inventory per-host + extra-vars + `| default(...)`；(2) single/multi **fail-before-stop** + `any_errors_fatal`；每个 etcd member + first-etcd cluster-wide checks；original `etcd_member_name` / `etcd_advertise_peer_urls` / `etcd_initial_cluster` / `etcd_cluster_token` / `etcd_member_data_dir` / `etcd_data_owner` / `etcd_data_group`；member/peer/initial-cluster/inventory mapping + count + duplicate + conflicts + cluster-token + shared snapshot checksum + `.sha256` + `etcd_cluster_token` + per-member snapshot + null/empty/whitespace/0/false/non-string；(3) backup `.db` + `.sha256` no-overwrite + explicit `etcd_backup_overwrite` + failed-save no checksum clobber + `.db`/`.sha256` mode + output parent only-create + null/type output checks；(4) **stop-all → restore-all → start-all** + `any_errors_fatal`；partial restore/mv/db/perm/.sha256 no `state=started`；mv postconditions + `.pre-restore-*` / `.restore-*` retained + collision rejects; no `rm -rf`.
+- **Non-blocking**：`upgrade_drain_grace_period` null guard；cordon/uncordon output-aware `changed_when`；confirm env `ETCD_RESTORE_MAINTENANCE_WINDOW`；`.restore` / `.pre-restore` timestamp collision; output parent no chmod/chown existing; repo `etcd_member_data_dir`, `etcd_unit_name`, `etcd_data_owner`, `etcd_data_group`, `etcd_root_prefix`, co-located service/data-dir; `etcd_restore_peer_scheme`, `etcd_restore_peer_port`.
+- **改了哪些文件**：`playbooks/etcd-backup.yml`, `playbooks/etcd-restore.yml`, `roles/upgrade/tasks/drain_cordon.yml`, `roles/upgrade/tasks/uncordon.yml`, `docs/usage.md`, `tests/t066/check.py`, `tests/t066/check_r1.py`, `tests/t066/test_r1_render.py`, `tests/t066/test_r1_backup.py`, `tests/t066/test_t066.sh`, `docs/harness/state/contracts/T066.md`, `docs/harness/state/handoff.md`, `docs/harness/state/roadmap.md`, `docs/harness/state/state.yaml`. No `spec.md`; no T037.
+- **验证**：TDD red→green; `tests/t066` original **134/0** + check_r1 **77/0** + rendered **112/0** + backup **19/0**; regression t058 **21/0**, t059 **22/0**; `make lint` rc=0; `make syntax INVENTORY=inventory/hosts.ini` rc=0 **13/13**; `python3 scripts/gen_vars_doc.py --check` rc=0 **1050**; `git diff --check`. Teeth BLOCKER-1 shadow → red→restore→green; BLOCKER-2 conflicts + removal scan; BLOCKER-3 `.sha256` no-overwrite removal→red→restore→green; BLOCKER-4 `any_errors_fatal` removal→partial no-start red→restore→green; legacy teeth.
+- **遗留 / 风险**：no real multi-node / etcd / systemd / kubectl; no quorum / real etcd snapshot `save/status/restore`; multi-member partial recovery remains operator recovery + retained `.pre-restore-*` `.restore-*`; `.pre-restore` `.restore` not auto-clean; no backup scheduling/encryption/rotation; production acceptance `UNVERIFIED`; changed_when drain conservative `true`; `mv -n` + pre/post checks but no race-proof atomic protocol.
+- **下一步**：`eval T066 (r2)`；`phase=EVALUATING`; `contract_status=ready_for_eval`; `eval_round=2`; `next_action="eval T066 (r2)"`; commit `T066: fix r1 blockers`.
+
+## [2026-12-09] Evaluator · T066 r1 FAIL（changes_requested）
+
+- 结论：FAIL（报告 `docs/harness/state/reports/T066-r1.md`）。被测 `fd9fd0a`；不改代码/测试/契约；不提交；未真实集群/etcd/systemd；真实验收保持 `UNVERIFIED`。
+- 门禁（全绿但不足以 PASS）：t066 **134/0**；t058 **21/0**；t059 **22/0**；`make lint` rc=0；`make syntax INVENTORY=inventory/hosts.ini` rc=0 **13/13**；`python3 scripts/gen_vars_doc.py --check` rc=0 **1050**；etcd-backup/restore + upgrade syntax；Make dry-run；`make etcd-restore` unconfirmed **exit 2**。Teeth **5**：drain flag / drain `--timeout` / restore confirm / multi member-count / `.pre-restore` mv→rm break→red→restore；最终 `git diff --` 干净。
+- **Blocking 4**：(1) `etcd_restore_member_name`、`etcd_restore_initial_advertise_peer_urls`、`etcd_restore_initial_cluster`、`etcd_restore_cluster_token`、`etcd_restore_snapshot`、`etcd_restore_data_dir` 等 per-member play `vars` 遮蔽 inventory per-host；(2) single/multi original cluster + per-member + per-host consistency + shared snapshot validation 不完整；(3) backup no-overwrite 只查 `.db`，orphan `.sha256` 可在 `etcd_backup_overwrite=false` 时被覆盖；(4) multi-member 无 `any_errors_fatal`，一台失败仍 partial restore + start。空 `null` validation、输出目录 chmod/chown、`ETCD_RESTORE_CONFIRM_MAINTENANCE` vs `ETCD_RESTORE_MAINTENANCE_WINDOW`、`changed_when`、co-located etcd、timestamp collision 等非阻塞项见报告。
+- 经验：repo `tests/t066` 134 PASS 不等于 contract 语义；Ansible play vars 遮蔽 inventory per-host；Ansible `x|string` 把 `None`→`'None'`，需 `is defined + is not none + trim + length`；multi-member 需 stop-all→restore-all→start-all barrier + `any_errors_fatal`；conditional checklist `tests/t066/check.py:244` `or True` 是空真。
+- 下一步：`build T066 (fix r1)`；修复并补 per-host render + conflict + `.sha256` + partial-failure + null/no-service-stop tests；重跑 t066 + t058 + t059 + lint + syntax + vars-doc + teeth；不混入 T037；state BUILDING/T066/changes_requested；done_tasks 63。
+
 ## [2026-12-09] Evaluator · T065 r2 PASS（accepted / done）
 
 - 结论：PASS（报告 `docs/harness/state/reports/T065-r2.md`）。r1 D1 blocking + D2 test-quality 修复确认；无 blocking 缺陷；非阻塞项见报告。
@@ -419,21 +436,21 @@
 
 ## [2026-12-05] Planner · **v1.29 T038: ssh-ca not in site.yml; pre-k8s passwordless prerequisite**
 
-- 用户要求 `ssh-ca role` 不放入 `site.yml`, 在部署 k8s 前做免密登录前置. 
-- `playbooks/site.yml` currently `control-plane→node→taints→ssh-ca`, `make deploy` `site.yml`. 
-- T038 `roles/ssh-ca`, `playbooks/ssh-ca.yml`, `site`, `make deploy`, order `ansible_user+become→ssh-ca→site`, `ssh_ca_*`, `TrustedUserCAKeys`, `principals`, `NOPASSWD`, no private key, `k8s-node-01`, `k8s-node-01`, `k8s-node-01`, not `k8s-node-01`, `roles/ssh-ca`, no `k8s-node-01`, not break `roles/ssh-ca`, `T037`, no `kubectl replace`, no `kubectl reset`, no `make deploy`, no `k8s-node-01`. 
-- `planned 38`, `done 36`, `active T037`, not `roles/ssh-ca` in `T037`, not `k8s-node-01` verified. 
+- 用户要求 `ssh-ca role` 不放入 `site.yml`, 在部署 k8s 前做免密登录前置.
+- `playbooks/site.yml` currently `control-plane→node→taints→ssh-ca`, `make deploy` `site.yml`.
+- T038 `roles/ssh-ca`, `playbooks/ssh-ca.yml`, `site`, `make deploy`, order `ansible_user+become→ssh-ca→site`, `ssh_ca_*`, `TrustedUserCAKeys`, `principals`, `NOPASSWD`, no private key, `k8s-node-01`, `k8s-node-01`, `k8s-node-01`, not `k8s-node-01`, `roles/ssh-ca`, no `k8s-node-01`, not break `roles/ssh-ca`, `T037`, no `kubectl replace`, no `kubectl reset`, no `make deploy`, no `k8s-node-01`.
+- `planned 38`, `done 36`, `active T037`, not `roles/ssh-ca` in `T037`, not `k8s-node-01` verified.
 
 ## [2026-12-04] Evaluator（独立）· **T037 r2 = FAIL → changes_requested / build T037 (r3)**
 
 - 报告 `docs/harness/state/reports/T037-r2.md`; 只读; 未改代码/测试/契约/`state.yaml`/`roadmap.md`; cluster 零写入; not self PASS; no kernel route/no delete/no `kubectl replace --force`/no full `make deploy`; not break T034/T035/T036/protected/SSH CA/ports; `# 交接摘要（Handoff）` append-only.
 - 全门禁绿 + `kube-system/cilium 5/5` + k8s-node-02 Ready + CNI=Cilium `05-cilium`+`cilium-cni` + kube-proxy + CoreDNS ready/health/prometheus + rollout + kube-dns non-empty + endpoint + kubeconfig + clusterDNS + `kubectl logs` + `kubectl apply unchanged` `changed=0`; D5 partially PASS.
-- **D1 cluster-wide no route FAIL**: k8s-node-01 pod no-route/packet loss + `kubectl→kubelet` no route + kube-dns k8s-node-01 dead endpoint + `kubectl logs` no route + `nslookup→10.96.0.1` flaky + kubectl→apiserver vs pod→apiserver + kubelet→apiserver; kubectl 通 no-route. 
-- **k8s-node-01**: `k8s-node-01` SSH denied; `k8s-node-01` `firewalld` **active**; `base_manage_firewall=true` repo 未能应用 k8s-node-01; `node:dns` 未应用 k8s-node-01; `k8s-node-01` pods nameserver `8.8.8.8`+DNS 失败; k8s-node-01 kube-proxy/containerd/firewalld/SSH **not verified**; **not `roles/ssh-ca`/`roles/pki`/`roles/kubelet`/`roles/kube-proxy`/`roles/add-node`/`roles/containerd`/protected**; **not `make deploy` full**; not 改内核路由; not 伪称 k8s-node-01 已修复. 
-- **D4 `tls-server-name`** rendered CoreDNS kubeconfig 缺失; `certificate-authority-data`+`client-certificate/key-data`+`server` k8s_vip `tls:unknown authority` 已修 `kubelet_apiserver_url` `k8s_apiserver_port=6443` `haproxy_port=16443` 未改 `kubernetes 10.96.0.1:443`. 
-- **D4 `10-bridge→*.cilium_bak`** strict: node-02 `10-bridge.conflist`+`05-cilium.conflist` 并存; `05-` + `cni.exclusive` + `.cilium_bak` + Cilium cilium-* + `cni0` down → 实际 Cilium; not `CNI=bridge` not 10-bridge冒充; 严格口径未完全清理. 
-- **D5 `tests/t037`**: `ready :9153→ready :8181` 未红; `cilium-cni` 移除未红; 已有牙齿删 apply cilium/去 ready `/ready`/去 kube-proxy/移除 CNI/break dest/`node:cniXXX`/仅注释/`cni.install=false`/`cni.exclusive=false`. 
-- MINOR `cluster_addons_coredns_ready_port` 注释 `:8181`→9153; `scripts/t037` 未 `node:dns`; `k8s_apiserver_service_cluster_ip=10.96.0.1` 未新增. `eval T037 (r3)`. 
+- **D1 cluster-wide no route FAIL**: k8s-node-01 pod no-route/packet loss + `kubectl→kubelet` no route + kube-dns k8s-node-01 dead endpoint + `kubectl logs` no route + `nslookup→10.96.0.1` flaky + kubectl→apiserver vs pod→apiserver + kubelet→apiserver; kubectl 通 no-route.
+- **k8s-node-01**: `k8s-node-01` SSH denied; `k8s-node-01` `firewalld` **active**; `base_manage_firewall=true` repo 未能应用 k8s-node-01; `node:dns` 未应用 k8s-node-01; `k8s-node-01` pods nameserver `8.8.8.8`+DNS 失败; k8s-node-01 kube-proxy/containerd/firewalld/SSH **not verified**; **not `roles/ssh-ca`/`roles/pki`/`roles/kubelet`/`roles/kube-proxy`/`roles/add-node`/`roles/containerd`/protected**; **not `make deploy` full**; not 改内核路由; not 伪称 k8s-node-01 已修复.
+- **D4 `tls-server-name`** rendered CoreDNS kubeconfig 缺失; `certificate-authority-data`+`client-certificate/key-data`+`server` k8s_vip `tls:unknown authority` 已修 `kubelet_apiserver_url` `k8s_apiserver_port=6443` `haproxy_port=16443` 未改 `kubernetes 10.96.0.1:443`.
+- **D4 `10-bridge→*.cilium_bak`** strict: node-02 `10-bridge.conflist`+`05-cilium.conflist` 并存; `05-` + `cni.exclusive` + `.cilium_bak` + Cilium cilium-* + `cni0` down → 实际 Cilium; not `CNI=bridge` not 10-bridge冒充; 严格口径未完全清理.
+- **D5 `tests/t037`**: `ready :9153→ready :8181` 未红; `cilium-cni` 移除未红; 已有牙齿删 apply cilium/去 ready `/ready`/去 kube-proxy/移除 CNI/break dest/`node:cniXXX`/仅注释/`cni.install=false`/`cni.exclusive=false`.
+- MINOR `cluster_addons_coredns_ready_port` 注释 `:8181`→9153; `scripts/t037` 未 `node:dns`; `k8s_apiserver_service_cluster_ip=10.96.0.1` 未新增. `eval T037 (r3)`.
 
 > **T037 r2（Generator）· append-only；最新在上；不改 `# 交接摘要（Handoff）`；不自判 PASS。**
 
@@ -861,7 +878,7 @@ Evaluator：`eval T064 (r1)`（按 `contracts/T064.md` 独立复现）。Generat
      (`RESTORE_CONFIRM=yes`) + `etcd_restore_maintenance_window=yes`
      (`ETCD_RESTORE_MAINTENANCE_WINDOW=yes`); `etcd_restore_mode=single-member|multi-member`;
      `etcd_restore_snapshot`; `etcd_restore_data_dir`; member/peer; `etcd_restore_initial_cluster`;
-     `etcd_restore_cluster_token`. 停 kube-apiserver/kube-controller-manager/kube-scheduler + etcd; 
+     `etcd_restore_cluster_token`. 停 kube-apiserver/kube-controller-manager/kube-scheduler + etcd;
      `etcdctl snapshot restore` → `member/snap/db` → 旧目录 `.pre-restore-<ts>` **改名不删** → `.restore-<ts>` →
      mv → `etcd:etcd 0700`; 启动。单成员 single-member; 多成员 multi-member 完整 `initial-cluster` + token + per-member +
      **每个成员同一快照 + 全员停 + 全员 restore + 全员启动 + 不得只恢复单个成员**; sha256 if `<snapshot>.sha256`;
