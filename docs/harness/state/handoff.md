@@ -1,3 +1,10 @@
+## [2026-12-09] Evaluator · T058 r3 PASS（accepted / done）
+- 结论：PASS（报告 `docs/harness/state/reports/T058-r3.md`）。D3 闭合：真实 role 渲染 rotate=`[aescbc(keys key2,key1),identity]`、rollback=`[identity,aescbc(keys key2,key1)]`，与 `usage.md:727-734` 一致；无“删 aescbc 即可回滚”错误表述。
+- N1 闭合：`config.yml:7-14` 显式建 `kube_apiserver_config_dir`，`manage_kubeconfigs=false` 首跑成功、二跑 `changed=0`。N2 闭合（基本）：`render_check.py` 实渲染语义。
+- 门禁：t058 21/0 ×2、lint rc=0、syntax rc=0（10/10）、vars-doc 967 一致、skeleton 27/0。牙齿 4 项（identity_first 分支/keys 循环/删 keys 默认/删 identity_first 默认）判红恢复，diff 干净。
+- 非阻塞：轮换示例未显式提示 secret 勿入库/先备份；A5 未机械断言回滚警示语；`full_flow --static-only` 1 FAIL 为 T057 预存 README「快速开始」措辞（非 T058）。
+- 下一步：`build T059`（P0 apiserver 审计日志与策略）。提交时排除 T037 脏件。
+
 ## [2026-12-09] Generator · T058 r2 修复（ready_for_eval r3）
 - D3：模板支持多 key 列表；`kube_apiserver_encryption_keys`（轮换，新 key 首位）+ `kube_apiserver_encryption_identity_first`（回滚 identity 前置、保留 aescbc 可读）；docs 改为真实可执行步骤。
 - N1：config 任务显式创建配置目录（`manage_kubeconfigs=false` 不再依赖 kubeconfigs 建目录）。

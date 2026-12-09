@@ -2,7 +2,7 @@
 
 > 状态：**已复核定稿（v1.37，Planner，2026-12-08）**，在 v1.36 基线之上追加生产硬化。上游：`spec.md`（G1–G34 / A1–A53 / C1–C39 / D1–D23）。
 > v1.37 来源：代码级对照官网二进制/HA 安装审计（结论：受控内网有条件生产）。补齐 P0（secrets at-rest 加密、审计）/P1（kube-proxy/CoreDNS 去 admin 凭据、kubelet CA 显式校验、证书续签闭环、PodSecurity）/P2（日志轮转+资源护栏、drain/cordon+etcd 备份恢复入口+真实验收清单）。
-> 新增 **T058-T066**；任务数 **64**（done 55 / todo 9 / T037 superseded）。state `BUILDING` / `T058` / `next_action: build T058`。
+> 新增 **T058-T066**；任务数 **64**（done 56 / todo 8 / T037 superseded）。state `BUILDING` / `T059` / `next_action: build T059`。
  > v1.25 变更：补充需求——明确 **K8s 集群证书有效期与续签支持**。现状：CA/leaf 默认 3650 天，续期窗口 30 天（`pki_renew_before_seconds`），converge 可重签、`pki_force_regen=true` 强制重签；缺显式检查/续签入口与运维流程。
 > 新增 **T033 K8s 证书有效期与续签收口**；C23/A26/D13；任务数 **33**；state `BUILDING` / `T033` / `next_action: "build T033"`。
  > v1.24 变更：补充需求——定义 **SSH 用户证书签发/续签受控流程**（T031 节点侧信任已完成；补齐用户证书 `-V` 有效期、签发/续签入口、轮换约定）。
@@ -202,7 +202,7 @@
 
 | ID | 状态 | 标题 | 交付物 | 验收摘要（可判定） | 依赖 | 测试方式 | QAgate |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T058 | in-progress | P0 apiserver secrets at-rest 加密 | `roles/kube-apiserver/`（defaults/tasks/templates）、`docs/usage.md`、`tests/`（静态） | apiserver 启用 `--encryption-provider-config`（可配，默认开启）；权威机渲染 encryption config（0600，含 aescbc+identity 兜底）；密钥不入库；静态测试断言参数/模板/权限/默认值；lint/syntax 通过 [G31/C36/C37/D20/A45] | T057 | 静态断言 + lint/syntax | normal |
+| T058 | done | P0 apiserver secrets at-rest 加密 | `roles/kube-apiserver/`（defaults/tasks/templates）、`docs/usage.md`、`tests/`（静态） | apiserver 启用 `--encryption-provider-config`（可配，默认开启）；权威机渲染 encryption config（0600，含 aescbc+identity 兜底）；密钥不入库；静态测试断言参数/模板/权限/默认值；lint/syntax 通过 [G31/C36/C37/D20/A45] | T057 | 静态断言 + lint/syntax | normal |
 | T059 | todo | P0 apiserver 审计日志与策略 | `roles/kube-apiserver/`、`docs/usage.md`、`tests/` | 默认开启 audit policy+log（`--audit-policy-file`、`--audit-log-path`、maxage/maxsize/maxbackup 可配）；policy 模板与日志目录权限受管；静态测试断言；lint/syntax 通过 [G31/C36/D21/A46] | T058 | 静态断言 + lint/syntax | normal |
 | T060 | todo | P1 kube-proxy 最小权限 kubeconfig | `roles/kube-proxy/`、`roles/pki/` 或 kubeconfig 生成位置（按现有结构）、`docs/usage.md`、`tests/` | kube-proxy 默认不再使用 admin.conf；使用专用 `system:kube-proxy` 客户端证书/kubeconfig（0600）+ 最小 RBAC；静态测试断言默认 source/渲染/RBAC；lint/syntax 通过 [G32/C36/D22/A47] | T059 | 静态断言 + lint/syntax | normal |
 | T061 | todo | P1 CoreDNS 去 admin 凭据（in-cluster SA） | `roles/cluster-addons/`（templates/tasks/defaults）、`docs/usage.md`、`tests/` | 默认 CoreDNS 不挂载 admin kubeconfig，走 in-cluster ServiceAccount+ClusterRole；保留受控排障回退开关（默认关）；静态测试断言默认模板无 admin.conf 引用；lint/syntax 通过 [G32/C36/D22/A48] | T060 | 静态断言 + lint/syntax | normal |
