@@ -1,0 +1,18 @@
+---
+# =============================================================================
+# roles/upgrade:uncordon — 升级成功后 kubectl uncordon 收尾（可选；默认关）
+#
+#   仅在本 run 因 upgrade_drain_cordon_enabled 做过 cordon/drain 且升级成功后执行；
+#   kubectl rc!=0 → play fail（失败不吞掉）；不覆盖失败的升级错误（本 task 只在前序成功后到达）。
+# =============================================================================
+
+- name: "upgrade:uncordon | kubectl uncordon {{ upgrade_drain_node_name }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ upgrade_drain_kubectl }}"
+      - "--kubeconfig"
+      - "{{ upgrade_drain_kubeconfig }}"
+      - "uncordon"
+      - "{{ upgrade_drain_node_name }}"
+  changed_when: true
+  tags: ["upgrade", "upgrade:uncordon"]

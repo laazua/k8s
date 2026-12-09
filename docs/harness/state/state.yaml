@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING          # T065 r2 PASS；下一任务 T066
+phase: EVALUATING        # T066 ready_for_eval；next eval T066 (r1)
 active_task: T066
-contract_status: accepted
-eval_round: 0
-next_action: "build T066"
+contract_status: ready_for_eval
+eval_round: 1
+next_action: "eval T066 (r1)"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
@@ -74,4 +74,4 @@ notes: |
   其余 Metadata）；unit 含 5 audit flag。disabled 首跑 changed=1（仅 unit 收敛）二跑 changed=0，审计 flag 移除且既有 policy/日志文件保留。
   非阻塞：check.py config 检查可再收紧“任意审计相关任务必须带门控”；契约文本命名 render_check.py 与实际 check.py 不一致。
   state BUILDING / T060 / accepted；next_action build T060。
-updated: "2026-12-09T04:24:49Z"   # ISO8601
+updated: "2026-12-09T04:55:58Z"   # ISO8601

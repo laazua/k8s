@@ -1,0 +1,34 @@
+---
+# =============================================================================
+# roles/upgrade:drain_cordon — 可选 kubectl cordon + drain（D23；默认关）
+#
+#   节点升级前执行；kubectl rc!=0 → play fail（失败不吞掉）；
+#   不改 serial / backup / binaries / verify / rollback。
+#   kubectl 可执行 + kubeconfig + node name + drain 参数全部可配。
+# =============================================================================
+
+- name: "upgrade:drain | kubectl cordon {{ upgrade_drain_node_name }}"
+  ansible.builtin.command:
+    argv:
+      - "{{ upgrade_drain_kubectl }}"
+      - "--kubeconfig"
+      - "{{ upgrade_drain_kubeconfig }}"
+      - "cordon"
+      - "{{ upgrade_drain_node_name }}"
+  changed_when: true
+  tags: ["upgrade", "upgrade:drain"]
+
+- name: "upgrade:drain | kubectl drain {{ upgrade_drain_node_name }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ [upgrade_drain_kubectl, '--kubeconfig', upgrade_drain_kubeconfig,
+          'drain', upgrade_drain_node_name,
+          '--timeout=' ~ upgrade_drain_timeout]
+         + (['--ignore-daemonsets'] if upgrade_drain_ignore_daemonsets | bool else [])
+         + (['--delete-emptydir-data'] if upgrade_drain_delete_emptydir_data | bool else [])
+         + (['--force'] if upgrade_drain_force | bool else [])
+         + (['--disable-eviction'] if upgrade_drain_disable_eviction | bool else [])
+         + (['--grace-period=' ~ (upgrade_drain_grace_period | string)]
+            if (upgrade_drain_grace_period | string | trim | length > 0) else []) }}
+  changed_when: true
+  tags: ["upgrade", "upgrade:drain"]

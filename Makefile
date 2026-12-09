@@ -18,7 +18,7 @@ PKI_WARN_DAYS ?= 30
 PLAYBOOKS ?= $(wildcard playbooks/*.yml)
 YAMLLINT  ?= yamllint
 .DEFAULT_GOAL := help
-.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check pki-renew smoke-e2e clean ssh-ca ssh-cert-renew add-node reset
+.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check pki-renew smoke-e2e clean ssh-ca ssh-cert-renew add-node reset etcd-backup etcd-restore
 
 help: ## 显示可用目标
 	@echo "可用目标:"
@@ -66,6 +66,26 @@ add-node: ## 新增 worker 节点（需 NODE=<name>；仅作用于该节点）
 	@echo "[提醒] 外部主机路由/admin.conf 属“外部主机通过 VIP 使用 kubectl”场景，仓库不自动处理外部主机。"
 	@test -n "$(NODE)" || (echo "用法: make add-node INVENTORY=inventory/hosts.ini NODE=k8s-node-02 [EXTRA='-e k8s_vip_interface=ens192']"; exit 2)
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/add-node.yml -l $(NODE) $(EXTRA)
+
+etcd-backup: ## 独立 etcd 快照备份 + snapshot status（ETCD_BACKUP_OUTPUT=...；已存在需 ETCD_BACKUP_OVERWRITE=yes；EXTRA=...）
+	@echo "[提醒] 快照含集群敏感数据：父目录 0700 / 文件 0600；不覆盖已有；不入库。"
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/etcd-backup.yml \
+		$(if $(ETCD_BACKUP_OUTPUT),-e etcd_backup_output_path=$(ETCD_BACKUP_OUTPUT),) \
+		$(if $(ETCD_BACKUP_OVERWRITE),-e etcd_backup_overwrite=$(ETCD_BACKUP_OVERWRITE),) \
+		$(EXTRA)
+
+etcd-restore: ## 破坏性 etcd 恢复（RESTORE_CONFIRM=yes + ETCD_RESTORE_SNAPSHOT=... + ETCD_RESTORE_MODE=single-member|multi-member + ETCD_RESTORE_MAINTENANCE_WINDOW=yes [+multi 完整参数] + EXTRA）
+	@echo "[警告] **破坏性**：停 kube-apiserver/kube-controller-manager/kube-scheduler + etcd；恢复到快照时刻，快照之后的写入会丢失；旧数据目录改名 .pre-restore-* 保留（不删除）。"
+	@echo "[提醒] 维护窗口；先 etcd-backup；单成员/多成员约束见 docs/usage.md；多成员必须全员停 + 全员 restore 同一快照 + 全员启动。"
+	@test "$(RESTORE_CONFIRM)" = "yes" || (echo "拒绝：必须显式传入 RESTORE_CONFIRM=yes（破坏性 etcd 恢复）"; exit 2)
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/etcd-restore.yml \
+		-e etcd_restore_confirm=yes \
+		-e etcd_restore_maintenance_window=$(or $(ETCD_RESTORE_MAINTENANCE_WINDOW),no) \
+		$(if $(ETCD_RESTORE_SNAPSHOT),-e etcd_restore_snapshot=$(ETCD_RESTORE_SNAPSHOT),) \
+		$(if $(ETCD_RESTORE_MODE),-e etcd_restore_mode=$(ETCD_RESTORE_MODE),) \
+		$(if $(ETCD_RESTORE_INITIAL_CLUSTER),-e etcd_restore_initial_cluster=$(ETCD_RESTORE_INITIAL_CLUSTER),) \
+		$(if $(ETCD_RESTORE_CLUSTER_TOKEN),-e etcd_restore_cluster_token=$(ETCD_RESTORE_CLUSTER_TOKEN),) \
+		$(EXTRA)
 
 pki-renew: ## K8s 证书续签闭环（检查->续签->分发->重启收敛；提醒滚动顺序）
 	@echo "[提醒] 将执行证书续签闭环：检查/续签(pki) + 运行时分发/配置收敛(etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy)。"

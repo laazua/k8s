@@ -839,3 +839,93 @@ Evaluator：`eval T064 (r1)`（按 `contracts/T064.md` 独立复现）。Generat
 - 门禁：t064 27/0、t058 21/0、t059 22/0、t062 9/0、lint rc=0、syntax rc=0(10/10)、vars-doc 990 一致。牙齿 3（去 PodSecurity 默认→26/1、删 facts admission flag→22/5、删 config 渲染门控→26/1）均判红恢复，diff 干净。
 - 语义：关闭门控与 t058/t059 一致（禁用不追加 flag、文件保留）；未触碰 CNI/VIP/端口/etcd/加密/审计/kubelet CA。未实机滚动。
 - 下一步：`build T065`（P2 日志轮转与资源护栏）。
+
+## [2026-12-09] Generator · T066 ready_for_eval（P2 升级 drain/cordon + etcd 备份/恢复 + 真实验收清单）
+
+### 本次做了什么
+1. **升级 drain/cordon（D23；默认关；不破坏 serial/升级/回滚）**：`roles/upgrade` 新增可选 `kubectl cordon` + `kubectl drain` +
+   `kubectl uncordon`；仅 `upgrade_action=upgrade` + `upgrade_drain_cordon_enabled=true` + `upgrade_needed`；
+   per-node 顺序 validate→drain/cordon→backup→binaries→verify→uncordon（`serial:1` k8s_master→k8s_node 不变；
+   backup→binaries→verify 不变；rollback 不触发；flag 关 `changed=0`/不 backup/restart 行为不变；失败**不吞掉**；
+   uncordon 仅在节点升级成功后执行，失败 run 不吞覆盖）。
+   变量 `upgrade_drain_cordon_enabled=false` + `upgrade_drain_kubectl` + `upgrade_drain_kubeconfig` +
+   `upgrade_drain_node_name` + `upgrade_drain_timeout=120s` + `upgrade_drain_ignore_daemonsets=true` +
+   `upgrade_drain_delete_emptydir_data=false` + `upgrade_drain_force=false` + `upgrade_drain_disable_eviction=false` +
+   `upgrade_drain_grace_period=""`.
+2. **独立 etcd backup/restore**：
+   - `playbooks/etcd-backup.yml` + `make etcd-backup`：etcd member 本地 `etcdctl snapshot save` + `etcdctl snapshot status` +
+     非空 + `.sha256`；输出 `etcd_backup_output_path` / `etcd_backup_output_dir`（自动 `etcd-snapshot-<UTC>.db`）；
+     **no-overwrite** unless `etcd_backup_overwrite` / `ETCD_BACKUP_OVERWRITE=yes`; `0700`/`0600`; TLS args;
+     `ETCD_BACKUP_OUTPUT`. 任取一个成员的一致性快照；不入库；保留/轮转/加密交运维。
+   - `playbooks/etcd-restore.yml` + `make etcd-restore`：**破坏性**; `etcd_restore_confirm=yes`
+     (`RESTORE_CONFIRM=yes`) + `etcd_restore_maintenance_window=yes`
+     (`ETCD_RESTORE_MAINTENANCE_WINDOW=yes`); `etcd_restore_mode=single-member|multi-member`;
+     `etcd_restore_snapshot`; `etcd_restore_data_dir`; member/peer; `etcd_restore_initial_cluster`;
+     `etcd_restore_cluster_token`. 停 kube-apiserver/kube-controller-manager/kube-scheduler + etcd; 
+     `etcdctl snapshot restore` → `member/snap/db` → 旧目录 `.pre-restore-<ts>` **改名不删** → `.restore-<ts>` →
+     mv → `etcd:etcd 0700`; 启动。单成员 single-member; 多成员 multi-member 完整 `initial-cluster` + token + per-member +
+     **每个成员同一快照 + 全员停 + 全员 restore + 全员启动 + 不得只恢复单个成员**; sha256 if `<snapshot>.sha256`;
+     失败不吞; **恢复到快照时刻；快照之后写入会丢失**; `.pre-restore-*`/`.restore-*` 不自动删; 只恢复同一集群一致性快照。
+3. **真实多机生产验收 + 留痕**：`docs/production-acceptance.md`（deploy/add-node/upgrade/rollback/pki-renew/CNI/DNS +
+   T058–T066；每项命令 + 期望 + 判定；真实多机；**UNVERIFIED；不声称未实测项通过**）+
+   `docs/harness/templates/production-acceptance.md`（日期/操作者/环境/版本/状态/证据/原因/签收；
+   `UNVERIFIED|PASS|FAIL|SKIPPED`; not prefilled PASS; no secrets）。
+4. **docs/usage.md**：升级 drain/cordon；etcd backup/restore（make + playbook；安全约束；单/多成员；维护窗口；
+   `RESTORE_CONFIRM=yes`; `etcd_restore_*`; `etcd_backup_*`; 预期输出；verification；production-acceptance 链接）。
+   `docs/variables.md` 重新生成（+10 `upgrade_drain_*`；**1050**）。
+
+### 改动文件
+- `roles/upgrade/defaults/main.yml`
+- `roles/upgrade/tasks/main.yml`
+- `roles/upgrade/tasks/drain_cordon.yml`（新）
+- `roles/upgrade/tasks/uncordon.yml`（新）
+- `playbooks/etcd-backup.yml`（新）
+- `playbooks/etcd-restore.yml`（新）
+- `Makefile`（`etcd-backup`, `etcd-restore`, phony）
+- `docs/usage.md`
+- `docs/variables.md`
+- `docs/production-acceptance.md`（新）
+- `docs/harness/templates/production-acceptance.md`（新）
+- `tests/t066/check.py`, `tests/t066/test_t066.sh`（新；**134/0**）
+- `docs/harness/state/contracts/T066.md`, `docs/harness/state/handoff.md`, `docs/harness/state/state.yaml`,
+  `docs/harness/state/roadmap.md`（T066 in-progress→ready_for_eval / in-progress roadmap；不改 spec）
+
+### TDD 红→绿 + 牙齿
+- **红**：`tests/t066` 首跑 **14 PASS / 118 FAIL**。
+- **绿**：`tests/t066` **134 PASS / 0 FAIL**。
+- **牙齿 5**（break→RED→restore→GREEN）：
+  1 `upgrade_drain_cordon_enabled` → true → A1 红；恢复。
+  2 去 drain `--timeout` → A2/A4 红；恢复。
+  3 删 restore `etcd_restore_confirm` assert → A11 红；恢复。（加强精确作用域断言）
+  4 删 multi-member `initial-cluster` 成员数校验 → A12 红；恢复。（加强精确作用域断言）
+  5 `mv` `.pre-restore` → `rm -rf` → A13 红；恢复。
+- 最终复绿 **134/0**。
+
+### 怎么验证
+```bash
+bash tests/t066/test_t066.sh
+bash tests/t058/test_t058_apiserver_encryption.sh   # 21/0
+bash tests/t059/test_t059_apiserver_audit.sh        # 22/0
+make yamllint                                       # rc=0
+make syntax INVENTORY=inventory/hosts.ini           # rc=0; 12/12
+make lint
+python3 scripts/gen_vars_doc.py --check             # 1050
+ansible-playbook -i inventory/hosts.ini --syntax-check playbooks/etcd-backup.yml
+ansible-playbook -i inventory/hosts.ini --syntax-check playbooks/etcd-restore.yml
+ansible-playbook -i inventory/hosts.ini --syntax-check playbooks/upgrade.yml
+# sandbox renders (no cluster): fake kubectl cordon/drain/uncordon; restore argv; confirm/mode refusal
+```
+**结果**：红→绿；t066 134/0；t058 21/0；t059 22/0；lint rc=0；syntax rc=0（12/12）；vars-doc 1050；
+fake-kubectl/Jinja render OK；**未真实集群 / 未真实 etcd**；ansible-lint 不可得（repo 已知）。
+
+### 遗留 / 风险
+- 真实多机验收清单不是已测证据；docs `UNVERIFIED`；真机按 `docs/harness/templates/production-acceptance.md` 留痕；不声称通过。
+- kubectl node name/kubeconfig/RBAC/PDB；worker kubeconfig；kubelet hostname-override；drain 副作用；uncordon 手工收尾（失败 run）。
+- etcd restore 需真机演练：cluster-token/member/peer/initial-cluster/data-dir 与 etcd unit + 原集群一致；
+  `etcd_initial_cluster_state`/etcd version snapshot 输出；multi-member quorum；每成员快照分发；不要 `--limit`；
+  restore `.sha256`（若存在）；stop/restart 顺序；`.pre-restore-*` 清理人工。
+- `etcd_restore_mode` `single-member` validation 在 inventory etcd count>1 时需显式 multi-member。
+- 未改 spec；未写 reports/*；未提交 T037 脏件（无）；未真实添加备份 cron/远程存储/备份加密（非目标）。
+
+### 下一步建议（`state.yaml.next_action`）
+`eval T066 (r1)`（Evaluator 独立复现 contracts/T066.md；不自判 PASS）。

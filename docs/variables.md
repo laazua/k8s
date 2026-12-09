@@ -1066,5 +1066,15 @@
 | `upgrade_rollback_etcd_data_owner` | `etcd` | - |
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
+| `upgrade_drain_cordon_enabled` | `false` | - |
+| `upgrade_drain_kubectl` | `"{{ upgrade_kubectl }}"` | kubectl 可执行 + kubeconfig（worker 节点默认 admin.conf 可能不在本机； 可指向本机可读 kubeconfig；kubectl 只需能连 apiserver + 具备 cordon/drain/uncordon RBAC） |
+| `upgrade_drain_kubeconfig` | `"{{ upgrade_kubeconfig }}"` | - |
+| `upgrade_drain_node_name` | `"{{ inventory_hostname }}"` | 节点名（kubelet 注册名；默认 inventory_hostname；与 hostname-override 不一致时显式覆盖） |
+| `upgrade_drain_timeout` | `120s` | kubectl drain 参数（超时 / ignore-daemonsets / 其它；开启 flag 后生效） kubectl drain --timeout=<duration> |
+| `upgrade_drain_ignore_daemonsets` | `true` | kubectl drain --ignore-daemonsets |
+| `upgrade_drain_delete_emptydir_data` | `false` | kubectl drain --delete-emptydir-data（破坏性，默认关） |
+| `upgrade_drain_force` | `false` | kubectl drain --force（未管理 pod，默认关） |
+| `upgrade_drain_disable_eviction` | `false` | kubectl drain --disable-eviction（绕过 PDB，默认关） |
+| `upgrade_drain_grace_period` | `""` | kubectl drain --grace-period=<seconds>；空 → 不传（用 pod 默认） |
 
-共 **1040** 个默认变量。
+共 **1050** 个默认变量。

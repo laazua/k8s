@@ -483,6 +483,38 @@ ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
 kubectl get nodes -o wide
 ```
 
+### 可选 drain/cordon（D23；默认关）
+
+升级每个节点前可选执行 `kubectl cordon` + `kubectl drain`，升级成功后 `kubectl uncordon` 收尾。
+默认 `upgrade_drain_cordon_enabled=false`，不改变现有 `serial: 1` 滚动、升级（backup→binaries→verify）、回滚行为；
+仅 `upgrade_action=upgrade` 且 `upgrade_needed` 时触发；失败不吞掉（kubectl rc!=0 → play fail）；
+uncordon 只在本节点升级成功后执行。回滚（`upgrade_action=rollback`）不触发。
+
+```yaml
+upgrade_drain_cordon_enabled: true
+upgrade_drain_timeout: 120s          # kubectl drain --timeout
+upgrade_drain_ignore_daemonsets: true
+upgrade_drain_delete_emptydir_data: false   # 破坏性，默认关；空目录数据驱逐
+upgrade_drain_force: false                  # 未管理 pod 强制驱逐，默认关
+upgrade_drain_disable_eviction: false       # 绕过 PDB，默认关
+upgrade_drain_grace_period: ""              # kubectl drain --grace-period=<秒>；空→不传
+upgrade_drain_node_name: "{{ inventory_hostname }}"
+upgrade_drain_kubectl: "{{ upgrade_kubectl }}"
+upgrade_drain_kubeconfig: "{{ upgrade_kubeconfig }}"
+```
+
+```bash
+ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
+  -e upgrade_version=1.32.13 -e upgrade_drain_cordon_enabled=true \
+  -e upgrade_drain_timeout=120s -e upgrade_drain_ignore_daemonsets=true --limit k8s_node
+```
+
+前置：节点名与 kubelet 注册名一致（或显式 `upgrade_drain_node_name`）；kubectl kubeconfig
+（默认 `/etc/kubernetes/admin.conf`；worker 节点可指向本机可读 kubeconfig）；RBAC（cordon/drain/uncordon；
+drain 需 pods + eviction + daemonsets 读取 + namespace pods 等）；PDB 兼容或显式放宽
+`--force` / `--delete-emptydir-data` / `--disable-eviction` / `--ignore-daemonsets` / `--timeout`；
+开启 drain 的集群建议先在维护窗口演练。详见 [真实多机生产验收清单](production-acceptance.md)。
+
 ## 回滚
 
 回滚与升级是同一 role，由 `upgrade_action=rollback` 分派；回滚使用升级前备份的
@@ -500,6 +532,105 @@ ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \
   -e upgrade_rollback_etcd_initial_peer_url=https://10.0.0.11:2380 \
   -e upgrade_rollback_etcd_initial_cluster=etcd1=https://10.0.0.11:2380,etcd2=https://10.0.0.12:2380,etcd3=https://10.0.0.13:2380
 ```
+
+## etcd 独立备份 / 恢复（T066）
+
+独立于版本升级的 **etcd 快照备份 / 恢复入口**（playbook + make）。备份只读；恢复**破坏性**。
+
+### etcd-backup（备份 + 验证）
+
+```bash
+# 最简：自动时间戳输出 /var/backups/kubernetes/etcd/etcd-snapshot-<UTC>.db（成员本地）
+make etcd-backup INVENTORY=inventory/hosts.ini
+# 显式输出路径
+make etcd-backup INVENTORY=inventory/hosts.ini ETCD_BACKUP_OUTPUT=/var/backups/kubernetes/etcd/pre-upgrade.db
+# 已存在：**不覆盖**；仅显式 ETCD_BACKUP_OVERWRITE=yes（或 -e etcd_backup_overwrite=yes）覆盖
+make etcd-backup ETCD_BACKUP_OUTPUT=/var/backups/kubernetes/etcd/pre-upgrade.db ETCD_BACKUP_OVERWRITE=yes
+# 直接 playbook（可用 EXTRA / -e）
+ansible-playbook -i inventory/hosts.ini playbooks/etcd-backup.yml \
+  -e etcd_backup_output_path=/var/backups/kubernetes/etcd/pre-upgrade.db
+# 输出目录（自动名）：-e etcd_backup_output_dir=...
+```
+
+- 从 etcd 成员**本地** `etcdctl snapshot save`（任取一个成员；快照一致性由 etcd 保证）；
+- `etcdctl snapshot status` 验证格式 + hash；非空；`.sha256`（`sha256sum -c <name>.sha256` 可复核；完整性非加密）；
+- 输出路径 `etcd_backup_output_path`（显式）/ `etcd_backup_output_dir`（自动）；
+- 父目录 `0700`；快照 `0600 root:root`；**快照含集群敏感数据，不入库**；保留/轮转/加密交给运维；
+- TLS（默认 `etcd_tls_enabled=true`）：`etcd_backup_ca_file` / `etcd_backup_cert_file` / `etcd_backup_key_file`
+  （默认 `/etc/etcd/pki/...`；可指向 kube `apiserver-etcd-client`）；`etcd_backup_endpoint`（默认 `https://127.0.0.1:2379`）；
+- `etcd_backup_etcdctl`（默认 `/usr/local/bin/etcdctl`）；`etcd_backup_command_timeout`。
+
+### etcd-restore（**破坏性**；受控 + 显式确认 + 维护窗口）
+
+```bash
+# 必须显式：RESTORE_CONFIRM=yes + ETCD_RESTORE_MAINTENANCE_WINDOW=yes（维护窗口）
+# playbook 必须显式：etcd_restore_confirm=yes + etcd_restore_maintenance_window=yes
+```
+
+**单成员 `single-member`**（initial-cluster 只含一个 member）：
+
+```bash
+make etcd-restore \
+  INVENTORY=inventory/hosts.ini \
+  RESTORE_CONFIRM=yes \
+  ETCD_RESTORE_MAINTENANCE_WINDOW=yes \
+  ETCD_RESTORE_SNAPSHOT=/var/backups/kubernetes/etcd/pre-upgrade.db \
+  ETCD_RESTORE_MODE=single-member
+# 或：
+ansible-playbook -i inventory/hosts.ini playbooks/etcd-restore.yml \
+  -e etcd_restore_confirm=yes \
+  -e etcd_restore_maintenance_window=yes \
+  -e etcd_restore_mode=single-member \
+  -e etcd_restore_snapshot=/var/backups/kubernetes/etcd/pre-upgrade.db
+```
+
+**多成员 `multi-member`**（**不得只恢复单个成员**）：每个成员提供**同一份快照副本**（同一 `etcd_restore_snapshot`
+路径下放同一一致性快照；etcd member local）；**全部成员先全部停止 → 每个成员 `snapshot restore` 同一快照 →
+全部启动**。要求 `etcd_restore_initial_cluster`（完整 `name=peer-url,...`）；成员数 == inventory `[etcd]`；
+奇数 ≥3；`etcd_restore_cluster_token` 全成员一致；每成员 `etcd_restore_member_name` +
+`etcd_restore_initial_advertise_peer_urls`（inventory per-host vars；须与 etcd unit + 原集群一致）。
+
+```bash
+make etcd-restore \
+  RESTORE_CONFIRM=yes ETCD_RESTORE_MAINTENANCE_WINDOW=yes \
+  ETCD_RESTORE_MODE=multi-member \
+  ETCD_RESTORE_SNAPSHOT=/var/backups/kubernetes/etcd/shared.db \
+  ETCD_RESTORE_INITIAL_CLUSTER='etcd1=https://10.0.0.11:2380,etcd2=https://10.0.0.12:2380,etcd3=https://10.0.0.13:2380' \
+  ETCD_RESTORE_CLUSTER_TOKEN=k8s-etcd-cluster
+# per member（inventory vars 或每主机传入）：
+#   etcd_restore_member_name=etcdN
+#   etcd_restore_initial_advertise_peer_urls=https://10.0.0.N:2380
+```
+
+**恢复会丢失快照之后的写入；恢复到快照时刻；只恢复同一集群的一致性快照；不跨版本/跨集群；先 `make etcd-backup`
+保留当前数据。**
+
+安全机制：
+
+- 显式 `etcd_restore_confirm=yes`（make `RESTORE_CONFIRM=yes`）+ `etcd_restore_maintenance_window=yes`；
+  `etcd_restore_mode=single-member | multi-member`；
+- 停 `kube-apiserver` + `kube-controller-manager` + `kube-scheduler`（k8s_master）+ `etcd`（etcd members）；
+- `etcdctl snapshot restore` → `<data_dir>.restore-<ts>`；校验 `member/snap/db`；
+- 旧数据目录改名 `<data_dir>.pre-restore-<ts>`（**不删除**）；mv 换入；恢复 `etcd` user/group + `0700`；
+  失败不吞掉、不吞覆盖；原目录在 `.pre-restore-*`；
+- 若 `<snapshot>.sha256`（备份 `.sha256`；与 snapshot 同名 + `.sha256` 后缀）存在，恢复前 `sha256sum -c`；
+- 启动 etcd + kube-apiserver + kube-controller-manager + kube-scheduler；
+- `etcd_restore_data_dir`（默认 `etcd_data_dir`→`/var/lib/etcd`；单成员确认实际 member data dir；
+  repo etcd per-host layout 无 `/member` 后缀；multi-member 每成员各自 data dir）；
+- `etcd_restore_root_prefix`（沙箱；生产空）；`etcd_restore_etcdctl`；`etcd_restore_etcd_service_name`；
+- `etcd_restore_member_name` 须与 etcd unit `--name`；`etcd_restore_initial_advertise_peer_urls` 须与
+  `--initial-advertise-peer-urls`；`etcd_restore_initial_cluster` 须与 `--initial-cluster`；
+  `etcd_restore_cluster_token` 须与 `etcd_cluster_token` / `--initial-cluster-token`。
+
+**验证**：`etcdctl endpoint health` + `kubectl get nodes` + `kubectl get pods -A` + CNI + DNS + T058–T065；
+验证无误后**人工**清理 `.pre-restore-*` / `.restore-*`（不自动删除）。
+
+### 真实多机生产验收
+
+完整 checklist + 留痕模板：[`docs/production-acceptance.md`](production-acceptance.md) +
+[`docs/harness/templates/production-acceptance.md`](harness/templates/production-acceptance.md)。
+覆盖 deploy / add-node / upgrade / rollback / pki-renew / CNI 数据面 / DNS + T058–T066；
+**所有真实多机项初始 `UNVERIFIED`；不声称未实测项通过**；真实验收后按模板 `PASS` / `FAIL` / `SKIPPED` + 证据 + 原因 + 签收。
 
 ## SSH CA 免密登录与免密提权
 
