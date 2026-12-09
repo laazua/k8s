@@ -36,15 +36,20 @@ def which_ansible() -> str:
 def transformed_playbook(tmp: Path) -> Path:
     import yaml
 
+    def scrub(tasks):
+        for task in tasks or []:
+            if not isinstance(task, dict):
+                continue
+            for module in ("ansible.builtin.file", "ansible.builtin.copy"):
+                if module in task and isinstance(task[module], dict):
+                    task[module].pop("owner", None)
+                    task[module].pop("group", None)
+            for branch in ("block", "rescue", "always"):
+                scrub(task.get(branch) or [])
+
     src = yaml.safe_load((ROOT / "playbooks" / "etcd-backup.yml").read_text(encoding="utf-8"))
     src[0]["become"] = False
-    for task in src[0].get("tasks") or []:
-        if not isinstance(task, dict):
-            continue
-        for module in ("ansible.builtin.file", "ansible.builtin.copy"):
-            if module in task and isinstance(task[module], dict):
-                task[module].pop("owner", None)
-                task[module].pop("group", None)
+    scrub(src[0].get("tasks") or [])
     out = tmp / "etcd-backup.sandbox.yml"
     out.write_text(yaml.safe_dump(src, allow_unicode=True, sort_keys=False), encoding="utf-8")
     return out

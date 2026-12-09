@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING     # T066 r2 修复，待 r3
+phase: EVALUATING
 active_task: T066
 contract_status: ready_for_eval
-eval_round: 3
-next_action: "eval T066 (r3)"
+eval_round: 4
+next_action: "eval T066 (r4)"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
@@ -40,6 +40,24 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T066 r3 = FAIL（2026-12-09，Evaluator 独立复现）**：报告 `reports/T066-r3.md`。
+    被测 `cba8ef0`；门禁全绿：t066 **134+77+112+20=343/0**；t058 **21/0**；t059 **22/0**；lint rc=0；syntax rc=0 **13/13**；
+    vars-doc **1050**；`git diff --check`；teeth **3** RED→byte-identical restore→GREEN；git diff restored clean before harness outputs.
+    **r2 BLOCKER B3-1 CLOSED**：显式 `etcd_backup_overwrite=yes` + original `.db` + `.sha256` + fake `snapshot save` rc=1；RC!=0；
+    original `.db` byte-identical；original `.sha256` byte-identical；no originals loss。Snapshot `save` / `snapshot status` / checksum verification /
+    checksum write failed stages preserve originals；success-only replace `.db` + `.sha256`；no-overwrite `.db` + `.sha256` + orphan `.sha256`；
+    `.tmp*` `.tmp` `.tmp.sha256` checks；multi member 3-etcd quick recheck.
+    **Blocking F1** `playbooks/etcd-backup.yml:332-334,322` replacement rollback rename-aside `mv "$final" "$old_db"` rc!=0 →
+    cleanup `rm -f "$final"` + `mv "$old_db" "$final"` when `$old_db` not created → original `.db` lost.
+    **Blocking F2** `playbooks/etcd-backup.yml:336-338,324` replacement rollback rename-aside `mv "$sha" "$old_sha"` rc!=0 →
+    cleanup `rm -f "$sha"` + `mv "$old_sha" "$sha"` when `$old_sha` not created → original `.sha256` lost.
+    **Major F3** `playbooks/etcd-backup.yml:192-202,205-301` `.tmp` / `.tmp.sha256` cleanup only inside final replacement `:327`;
+    failed snapshot-save partial `.tmp`, snapshot-status, checksum verification / write, checksum-write stages leave temp; sensitive temp residue;
+    final replacement + success-only replace `.tmp*` cleaned.
+    Independent checks **86 PASS / 10 FAIL**; originals byte-identical + no originals loss + `.tmp` checks + replacement rollback cases;
+    **replacement `mv` injection `mv tmp final` + `mv tmp_sha sha` + final `sha256sum -c` rollback cases PASS; rename-aside `.db` + `.sha256` cases FAIL**.
+    **No real cluster verification; production acceptance UNVERIFIED; no code/test/contract changes; no commit; T037 untouched.**
+    phase BUILDING/T066/changes_requested; contract_status=changes_requested; eval_round 3; next_action `fix r3`; done_tasks 63.
   **T066 r2 = FAIL（2026-12-09，Evaluator 独立复现）**：报告 `reports/T066-r2.md`。
     被测 `c504a7a`（含 `fd9fd0a` + r1 fix）；门禁全绿：t066 original 134/0 + check_r1 77/0 + rendered 112/0 + backup 19/0（合计 342/0）；
     t058 21/0；t059 22/0；lint rc=0；syntax rc=0 13/13；vars-doc 1050；git diff check + restored diff clean；teeth B1/B2/B3/B4 均 RED→byte-identical restore→GREEN。
@@ -102,4 +120,4 @@ notes: |
   其余 Metadata）；unit 含 5 audit flag。disabled 首跑 changed=1（仅 unit 收敛）二跑 changed=0，审计 flag 移除且既有 policy/日志文件保留。
   非阻塞：check.py config 检查可再收紧“任意审计相关任务必须带门控”；契约文本命名 render_check.py 与实际 check.py 不一致。
   state BUILDING / T060 / accepted；next_action build T060。
-updated: "2026-12-09T08:12:42Z"   # ISO8601
+updated: "2026-12-09T08:55:33Z"   # ISO8601

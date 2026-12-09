@@ -1,3 +1,10 @@
+## [2026-12-09] Generator · T066 r3 修复（F1/F2 rename-aside rollback + F3 temp cleanup）
+
+- F1/F2：`old_db_moved` / `old_sha_moved` 只在 `mv final→backup-aside` / `mv sha→backup-aside` **成功后**置 1；rollback 仅在 flag=1 时 `rm + mv` restore；rename-aside `mv` 失败不再 `rm -f` 原位原 `.db` / `.sha256`。
+- F3：etcd-backup 主事务 `block` + `always` 兜底清理 `.tmp` / `.tmp.sha256`；`snapshot save` partial、`snapshot status`、checksum verify/write、replacement 失败均不留 temp。
+- 测试：F1/F2 实际注入 `mv` rename-aside 失败复现原件 byte-identical；F3 `always` + 现有 failed stage；repo test `transformed_playbook` 递归 scrub `block/always` + failed `.db` check；T066 `343/0 + check_r1 + render + backup`；lint/syntax OK。
+- 下一步：eval T066 (r4)。
+
 ## [2026-12-09] Generator · T066 r2 修复（B3 snapshot+checksum transactional replacement）
 
 - `etcd-backup` 改为 snapshot→checksum **临时生成** + 所有 checks 成功后 **success-only replace**；原 `.db` + `.sha256` 在 `snapshot save` / `snapshot status` / checksum / 写入失败时保留；显式覆盖下原 `.db` 不再先删。

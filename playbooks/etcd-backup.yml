@@ -36,328 +36,345 @@
     etcd_backup_command_timeout: "120s"
 
   tasks:
-    - name: "etcd-backup | output_path empty→auto；显式 null / 非字符串拒绝"
-      ansible.builtin.assert:
-        that:
-          - etcd_backup_output_path is not defined or etcd_backup_output_path is not none
-          - etcd_backup_output_path is not defined or etcd_backup_output_path is string
-        fail_msg: >-
-          etcd_backup_output_path `""` → auto output_dir；显式 null / 0 / false / 非字符串拒绝；
-          no output silently turns into wrong directory. `""`, `null`, `0`, `false`, non-string checks.
-        quiet: true
-      run_once: true
-      tags: ["etcd-backup"]
+    - name: "etcd-backup | transaction"
+      block:
+        - name: "etcd-backup | output_path empty→auto；显式 null / 非字符串拒绝"
+          ansible.builtin.assert:
+            that:
+              - etcd_backup_output_path is not defined or etcd_backup_output_path is not none
+              - etcd_backup_output_path is not defined or etcd_backup_output_path is string
+            fail_msg: >-
+              etcd_backup_output_path `""` → auto output_dir；显式 null / 0 / false / 非字符串拒绝；
+              no output silently turns into wrong directory. `""`, `null`, `0`, `false`, non-string checks.
+            quiet: true
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | output_dir 非空（output_path auto 时）"
-      ansible.builtin.assert:
-        that:
-          - (etcd_backup_output_path is defined and etcd_backup_output_path is string
-              and etcd_backup_output_path | trim | length > 0)
-            or (etcd_backup_output_dir is defined and etcd_backup_output_dir is not none
-                and etcd_backup_output_dir is string and etcd_backup_output_dir | trim | length > 0)
-        fail_msg: >-
-          etcd_backup_output_path 为 `""` / unset → auto output_dir；
-          etcd_backup_output_dir 不能 null / `""` / whitespace / non-string
-        quiet: true
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | output_dir 非空（output_path auto 时）"
+          ansible.builtin.assert:
+            that:
+              - (etcd_backup_output_path is defined and etcd_backup_output_path is string
+                  and etcd_backup_output_path | trim | length > 0)
+                or (etcd_backup_output_dir is defined and etcd_backup_output_dir is not none
+                    and etcd_backup_output_dir is string and etcd_backup_output_dir | trim | length > 0)
+            fail_msg: >-
+              etcd_backup_output_path 为 `""` / unset → auto output_dir；
+              etcd_backup_output_dir 不能 null / `""` / whitespace / non-string
+            quiet: true
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 生成时间戳（UTC）"
-      ansible.builtin.command:
-        argv: ["date", "-u", "+%Y%m%dT%H%M%SZ"]
-      register: etcd_backup_ts
-      changed_when: false
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 生成时间戳（UTC）"
+          ansible.builtin.command:
+            argv: ["date", "-u", "+%Y%m%dT%H%M%SZ"]
+          register: etcd_backup_ts
+          changed_when: false
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 计算快照输出路径"
-      ansible.builtin.set_fact:
-        etcd_backup_snapshot_path: >-
-          {%- if etcd_backup_output_path is defined and etcd_backup_output_path is not none
-                 and etcd_backup_output_path | string | trim | length > 0 -%}
-            {{ etcd_backup_output_path }}
-          {%- else -%}
-            {{ (etcd_backup_output_dir
-                if (etcd_backup_output_dir is defined and etcd_backup_output_dir is not none
-                    and etcd_backup_output_dir | string | trim | length > 0)
-                else '/var/backups/kubernetes/etcd')
-               ~ '/etcd-snapshot-' ~ (etcd_backup_ts.stdout | trim) ~ '.db' }}
-          {%- endif -%}
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 计算快照输出路径"
+          ansible.builtin.set_fact:
+            etcd_backup_snapshot_path: >-
+              {%- if etcd_backup_output_path is defined and etcd_backup_output_path is not none
+                     and etcd_backup_output_path | string | trim | length > 0 -%}
+                {{ etcd_backup_output_path }}
+              {%- else -%}
+                {{ (etcd_backup_output_dir
+                    if (etcd_backup_output_dir is defined and etcd_backup_output_dir is not none
+                        and etcd_backup_output_dir | string | trim | length > 0)
+                    else '/var/backups/kubernetes/etcd')
+                   ~ '/etcd-snapshot-' ~ (etcd_backup_ts.stdout | trim) ~ '.db' }}
+              {%- endif -%}
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查 etcdctl"
-      ansible.builtin.stat:
-        path: "{{ etcd_backup_etcdctl }}"
-      register: etcd_backup_etcdctl_stat
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 检查 etcdctl"
+          ansible.builtin.stat:
+            path: "{{ etcd_backup_etcdctl }}"
+          register: etcd_backup_etcdctl_stat
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 断言 etcdctl 可用"
-      ansible.builtin.assert:
-        that:
-          - etcd_backup_etcdctl_stat.stat.exists
-          - etcd_backup_etcdctl_stat.stat.executable | default(true)
-        fail_msg: "etcdctl 不可用：{{ etcd_backup_etcdctl }}"
-        quiet: true
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 断言 etcdctl 可用"
+          ansible.builtin.assert:
+            that:
+              - etcd_backup_etcdctl_stat.stat.exists
+              - etcd_backup_etcdctl_stat.stat.executable | default(true)
+            fail_msg: "etcdctl 不可用：{{ etcd_backup_etcdctl }}"
+            quiet: true
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查 TLS 证书（client auth）"
-      ansible.builtin.stat:
-        path: "{{ item }}"
-      register: etcd_backup_cert_stats
-      check_mode: false
-      loop:
-        - "{{ etcd_backup_ca_file }}"
-        - "{{ etcd_backup_cert_file }}"
-        - "{{ etcd_backup_key_file }}"
-      loop_control:
-        label: "{{ item }}"
-      when: etcd_backup_tls_enabled | bool
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 检查 TLS 证书（client auth）"
+          ansible.builtin.stat:
+            path: "{{ item }}"
+          register: etcd_backup_cert_stats
+          check_mode: false
+          loop:
+            - "{{ etcd_backup_ca_file }}"
+            - "{{ etcd_backup_cert_file }}"
+            - "{{ etcd_backup_key_file }}"
+          loop_control:
+            label: "{{ item }}"
+          when: etcd_backup_tls_enabled | bool
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 断言 TLS 证书齐备"
-      ansible.builtin.assert:
-        that:
-          - item.stat.exists
-          - item.stat.size | default(0) | int > 0
-        fail_msg: "TLS 证书缺失/为空：{{ item.item }}（etcd_backup_tls_enabled=true 需 ca/cert/key；可覆盖 etcd_backup_ca_file / etcd_backup_cert_file / etcd_backup_key_file）"
-        quiet: true
-      loop: "{{ etcd_backup_cert_stats.results | default([]) }}"
-      loop_control:
-        label: "{{ item.item }}"
-      when: etcd_backup_tls_enabled | bool
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 断言 TLS 证书齐备"
+          ansible.builtin.assert:
+            that:
+              - item.stat.exists
+              - item.stat.size | default(0) | int > 0
+            fail_msg: "TLS 证书缺失/为空：{{ item.item }}（etcd_backup_tls_enabled=true 需 ca/cert/key；可覆盖 etcd_backup_ca_file / etcd_backup_cert_file / etcd_backup_key_file）"
+            quiet: true
+          loop: "{{ etcd_backup_cert_stats.results | default([]) }}"
+          loop_control:
+            label: "{{ item.item }}"
+          when: etcd_backup_tls_enabled | bool
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查输出父目录是否已存在"
-      ansible.builtin.stat:
-        path: "{{ etcd_backup_snapshot_path | dirname }}"
-      register: etcd_backup_parent_existing
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 检查输出父目录是否已存在"
+          ansible.builtin.stat:
+            path: "{{ etcd_backup_snapshot_path | dirname }}"
+          register: etcd_backup_parent_existing
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 输出父目录已存在但不是目录"
-      ansible.builtin.assert:
-        that:
-          - not (etcd_backup_parent_existing.stat.exists | bool) or (etcd_backup_parent_existing.stat.isdir | bool)
-        fail_msg: "输出父目录已存在但不是目录：{{ etcd_backup_snapshot_path | dirname }}"
-        quiet: true
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 输出父目录已存在但不是目录"
+          ansible.builtin.assert:
+            that:
+              - not (etcd_backup_parent_existing.stat.exists | bool) or (etcd_backup_parent_existing.stat.isdir | bool)
+            fail_msg: "输出父目录已存在但不是目录：{{ etcd_backup_snapshot_path | dirname }}"
+            quiet: true
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 创建输出父目录（仅新建 0700；已存在不 chmod/chown）"
-      ansible.builtin.file:
-        path: "{{ etcd_backup_snapshot_path | dirname }}"
-        state: directory
-        mode: "0700"
-        owner: root
-        group: root
-      when: not (etcd_backup_parent_existing.stat.exists | bool)
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 创建输出父目录（仅新建 0700；已存在不 chmod/chown）"
+          ansible.builtin.file:
+            path: "{{ etcd_backup_snapshot_path | dirname }}"
+            state: directory
+            mode: "0700"
+            owner: root
+            group: root
+          when: not (etcd_backup_parent_existing.stat.exists | bool)
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查目标文件是否已存在"
-      ansible.builtin.stat:
-        path: "{{ etcd_backup_snapshot_path }}"
-      register: etcd_backup_existing
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 检查目标文件是否已存在"
+          ansible.builtin.stat:
+            path: "{{ etcd_backup_snapshot_path }}"
+          register: etcd_backup_existing
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查目标 checksum 是否已存在（.db.sha256）"
-      ansible.builtin.stat:
-        path: "{{ etcd_backup_snapshot_path }}.sha256"
-      register: etcd_backup_existing_sha256
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 检查目标 checksum 是否已存在（.db.sha256）"
+          ansible.builtin.stat:
+            path: "{{ etcd_backup_snapshot_path }}.sha256"
+          register: etcd_backup_existing_sha256
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 拒绝覆盖已有 .db + .sha256（除非显式 etcd_backup_overwrite=yes）"
-      ansible.builtin.assert:
-        that:
-          - not (etcd_backup_existing.stat.exists | bool)
-          - not (etcd_backup_existing_sha256.stat.exists | bool)
-        fail_msg: >-
-          输出文件已存在：{{ etcd_backup_snapshot_path }} 或 {{ etcd_backup_snapshot_path }}.sha256。
-          **不覆盖已有**（含 orphan `.sha256` / checksum）；请换一个输出路径，或显式 -e etcd_backup_overwrite=yes（破坏性覆盖）。
-          no-overwrite 保护 `.db` + `.sha256`；仅 etcd_backup_overwrite=yes/true 才允许覆盖两者。
-        quiet: true
-      when: not (etcd_backup_overwrite | bool)
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 拒绝覆盖已有 .db + .sha256（除非显式 etcd_backup_overwrite=yes）"
+          ansible.builtin.assert:
+            that:
+              - not (etcd_backup_existing.stat.exists | bool)
+              - not (etcd_backup_existing_sha256.stat.exists | bool)
+            fail_msg: >-
+              输出文件已存在：{{ etcd_backup_snapshot_path }} 或 {{ etcd_backup_snapshot_path }}.sha256。
+              **不覆盖已有**（含 orphan `.sha256` / checksum）；请换一个输出路径，或显式 -e etcd_backup_overwrite=yes（破坏性覆盖）。
+              no-overwrite 保护 `.db` + `.sha256`；仅 etcd_backup_overwrite=yes/true 才允许覆盖两者。
+            quiet: true
+          when: not (etcd_backup_overwrite | bool)
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 清理临时文件（不动最终 .db/.sha256）"
-      ansible.builtin.file:
-        path: "{{ etcd_backup_snapshot_path }}{{ item }}"
-        state: absent
-      loop:
-        - ".tmp"
-        - ".tmp.sha256"
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 清理临时文件（不动最终 .db/.sha256）"
+          ansible.builtin.file:
+            path: "{{ etcd_backup_snapshot_path }}{{ item }}"
+            state: absent
+          loop:
+            - ".tmp"
+            - ".tmp.sha256"
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | snapshot + checksum 临时生成（原 .db/.sha256 不动）"
-      ansible.builtin.command:
-        argv: >-
-          {{ [etcd_backup_etcdctl,
-              '--endpoints=' ~ etcd_backup_endpoint,
-              '--command-timeout=' ~ etcd_backup_command_timeout]
-             + (['--cacert=' ~ etcd_backup_ca_file,
-                 '--cert=' ~ etcd_backup_cert_file,
-                 '--key=' ~ etcd_backup_key_file]
-                if etcd_backup_tls_enabled | bool else [])
-             + ['snapshot', 'save', etcd_backup_snapshot_path ~ '.tmp'] }}
-      environment:
-        ETCDCTL_API: "3"
-      register: etcd_backup_snapshot
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | snapshot + checksum 临时生成（原 .db/.sha256 不动）"
+          ansible.builtin.command:
+            argv: >-
+              {{ [etcd_backup_etcdctl,
+                  '--endpoints=' ~ etcd_backup_endpoint,
+                  '--command-timeout=' ~ etcd_backup_command_timeout]
+                 + (['--cacert=' ~ etcd_backup_ca_file,
+                     '--cert=' ~ etcd_backup_cert_file,
+                     '--key=' ~ etcd_backup_key_file]
+                    if etcd_backup_tls_enabled | bool else [])
+                 + ['snapshot', 'save', etcd_backup_snapshot_path ~ '.tmp'] }}
+          environment:
+            ETCDCTL_API: "3"
+          register: etcd_backup_snapshot
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 收紧临时快照文件权限（0600 root）"
-      ansible.builtin.file:
-        path: "{{ etcd_backup_snapshot_path }}.tmp"
-        state: file
-        mode: "0600"
-        owner: root
-        group: root
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 收紧临时快照文件权限（0600 root）"
+          ansible.builtin.file:
+            path: "{{ etcd_backup_snapshot_path }}.tmp"
+            state: file
+            mode: "0600"
+            owner: root
+            group: root
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 检查临时快照文件"
-      ansible.builtin.stat:
-        path: "{{ etcd_backup_snapshot_path }}.tmp"
-      register: etcd_backup_snapshot_stat
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 检查临时快照文件"
+          ansible.builtin.stat:
+            path: "{{ etcd_backup_snapshot_path }}.tmp"
+          register: etcd_backup_snapshot_stat
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 断言临时快照非空"
-      ansible.builtin.assert:
-        that:
-          - etcd_backup_snapshot_stat.stat.exists
-          - etcd_backup_snapshot_stat.stat.size | int > 0
-        fail_msg: "etcd 临时快照缺失或为空（{{ etcd_backup_snapshot_stat.stat.size | default(0) }} 字节）：备份失败，原 .db/.sha256 未动"
-        quiet: true
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 断言临时快照非空"
+          ansible.builtin.assert:
+            that:
+              - etcd_backup_snapshot_stat.stat.exists
+              - etcd_backup_snapshot_stat.stat.size | int > 0
+            fail_msg: "etcd 临时快照缺失或为空（{{ etcd_backup_snapshot_stat.stat.size | default(0) }} 字节）：备份失败，原 .db/.sha256 未动"
+            quiet: true
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | etcdctl snapshot status（临时格式 + hash 验证）"
-      ansible.builtin.command:
-        argv:
-          - "{{ etcd_backup_etcdctl }}"
-          - "snapshot"
-          - "status"
-          - "{{ etcd_backup_snapshot_path }}.tmp"
-          - "-w"
-          - "table"
-      environment:
-        ETCDCTL_API: "3"
-      register: etcd_backup_status
-      changed_when: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | etcdctl snapshot status（临时格式 + hash 验证）"
+          ansible.builtin.command:
+            argv:
+              - "{{ etcd_backup_etcdctl }}"
+              - "snapshot"
+              - "status"
+              - "{{ etcd_backup_snapshot_path }}.tmp"
+              - "-w"
+              - "table"
+          environment:
+            ETCDCTL_API: "3"
+          register: etcd_backup_status
+          changed_when: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | sha256 checksum 临时生成（校验名指向最终 .db）"
-      ansible.builtin.shell: |
-        set -euo pipefail
-        digest=$(sha256sum "${SNAPSHOT}.tmp" | cut -d' ' -f1)
-        printf '%s  %s\n' "$digest" "${SNAPSHOT##*/}" > "${SNAPSHOT}.tmp.sha256"
-      environment:
-        SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
-      changed_when: true
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | sha256 checksum 临时生成（校验名指向最终 .db）"
+          ansible.builtin.shell: |
+            set -euo pipefail
+            digest=$(sha256sum "${SNAPSHOT}.tmp" | cut -d' ' -f1)
+            printf '%s  %s\n' "$digest" "${SNAPSHOT##*/}" > "${SNAPSHOT}.tmp.sha256"
+          environment:
+            SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
+          changed_when: true
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 收紧临时 checksum 权限（0600 root）"
-      ansible.builtin.file:
-        path: "{{ etcd_backup_snapshot_path }}.tmp.sha256"
-        state: file
-        mode: "0600"
-        owner: root
-        group: root
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 收紧临时 checksum 权限（0600 root）"
+          ansible.builtin.file:
+            path: "{{ etcd_backup_snapshot_path }}.tmp.sha256"
+            state: file
+            mode: "0600"
+            owner: root
+            group: root
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 校验临时 snapshot digest + checksum 格式/路径"
-      ansible.builtin.shell: |
-        set -euo pipefail
-        tmp="${SNAPSHOT}.tmp"
-        tmp_sha="${SNAPSHOT}.tmp.sha256"
-        digest=$(sha256sum "$tmp" | cut -d' ' -f1)
-        checksum_digest=$(cut -d' ' -f1 "$tmp_sha")
-        checksum_name=$(awk '{print $2}' "$tmp_sha")
-        [ "$digest" = "$checksum_digest" ]
-        [ "$checksum_name" = "${SNAPSHOT##*/}" ]
-      environment:
-        SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
-      changed_when: false
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 校验临时 snapshot digest + checksum 格式/路径"
+          ansible.builtin.shell: |
+            set -euo pipefail
+            tmp="${SNAPSHOT}.tmp"
+            tmp_sha="${SNAPSHOT}.tmp.sha256"
+            digest=$(sha256sum "$tmp" | cut -d' ' -f1)
+            checksum_digest=$(cut -d' ' -f1 "$tmp_sha")
+            checksum_name=$(awk '{print $2}' "$tmp_sha")
+            [ "$digest" = "$checksum_digest" ]
+            [ "$checksum_name" = "${SNAPSHOT##*/}" ]
+          environment:
+            SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
+          changed_when: false
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | checks 全通过 → 原子收尾：替换 .db + .sha256；失败恢复原件"
-      ansible.builtin.shell: |
-        set -euo pipefail
-        final="${SNAPSHOT}"
-        tmp="${SNAPSHOT}.tmp"
-        sha="${SNAPSHOT}.sha256"
-        tmp_sha="${SNAPSHOT}.tmp.sha256"
-        old_db=""
-        old_sha=""
-        new_db=0
-        new_sha=0
+        - name: "etcd-backup | checks 全通过 → 原子收尾：替换 .db + .sha256；失败恢复原件"
+          ansible.builtin.shell: |
+            set -euo pipefail
+            final="${SNAPSHOT}"
+            tmp="${SNAPSHOT}.tmp"
+            sha="${SNAPSHOT}.sha256"
+            tmp_sha="${SNAPSHOT}.tmp.sha256"
+            old_db=""
+            old_sha=""
+            old_db_moved=0
+            old_sha_moved=0
+            new_db=0
+            new_sha=0
 
-        cleanup() {
-          rc=$?
-          if [ "$rc" -eq 0 ]; then
-            [ -z "$old_db" ] || rm -f "$old_db" || true
-            [ -z "$old_sha" ] || rm -f "$old_sha" || true
-          else
-            if [ -n "$old_db" ]; then rm -f "$final" || true; mv "$old_db" "$final" || true
-            elif [ "$new_db" -eq 1 ]; then rm -f "$final" || true; fi
-            if [ -n "$old_sha" ]; then rm -f "$sha" || true; mv "$old_sha" "$sha" || true
-            elif [ "$new_sha" -eq 1 ]; then rm -f "$sha" || true; fi
-          fi
-          rm -f "$tmp" "$tmp_sha" || true
-          exit "$rc"
-        }
-        trap cleanup EXIT
+            cleanup() {
+              rc=$?
+              if [ "$rc" -eq 0 ]; then
+                [ -z "$old_db" ] || rm -f "$old_db" || true
+                [ -z "$old_sha" ] || rm -f "$old_sha" || true
+              else
+                if [ "$old_db_moved" -eq 1 ]; then rm -f "$final" || true; mv "$old_db" "$final" || true
+                elif [ "$new_db" -eq 1 ]; then rm -f "$final" || true; fi
+                if [ "$old_sha_moved" -eq 1 ]; then rm -f "$sha" || true; mv "$old_sha" "$sha" || true
+                elif [ "$new_sha" -eq 1 ]; then rm -f "$sha" || true; fi
+              fi
+              rm -f "$tmp" "$tmp_sha" || true
+              exit "$rc"
+            }
+            trap cleanup EXIT
 
-        if [ -e "$final" ]; then
-          old_db="${final}.backup-$$"
-          mv "$final" "$old_db"
-        fi
-        if [ -e "$sha" ]; then
-          old_sha="${sha}.backup-$$"
-          mv "$sha" "$old_sha"
-        fi
+            if [ -e "$final" ]; then
+              old_db="${final}.backup-$$"
+              mv "$final" "$old_db"
+              old_db_moved=1
+            fi
+            if [ -e "$sha" ]; then
+              old_sha="${sha}.backup-$$"
+              mv "$sha" "$old_sha"
+              old_sha_moved=1
+            fi
 
-        mv "$tmp" "$final"
-        new_db=1
-        mv "$tmp_sha" "$sha"
-        new_sha=1
+            mv "$tmp" "$final"
+            new_db=1
+            mv "$tmp_sha" "$sha"
+            new_sha=1
 
-        ( cd "$(dirname "$final")" && sha256sum -c "${final##*/}.sha256" )
-      environment:
-        SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
-      changed_when: true
-      check_mode: false
-      run_once: true
-      tags: ["etcd-backup"]
+            ( cd "$(dirname "$final")" && sha256sum -c "${final##*/}.sha256" )
+          environment:
+            SNAPSHOT: "{{ etcd_backup_snapshot_path }}"
+          changed_when: true
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
 
-    - name: "etcd-backup | 备份完成"
-      ansible.builtin.debug:
-        msg: |-
-          etcd snapshot: {{ etcd_backup_snapshot_path }}
-          size: {{ etcd_backup_snapshot_stat.stat.size }} bytes
-          checksum: {{ etcd_backup_snapshot_path }}.sha256
-          snapshot status:
-          {{ etcd_backup_status.stdout }}
-      run_once: true
-      tags: ["etcd-backup"]
+        - name: "etcd-backup | 备份完成"
+          ansible.builtin.debug:
+            msg: |-
+              etcd snapshot: {{ etcd_backup_snapshot_path }}
+              size: {{ etcd_backup_snapshot_stat.stat.size }} bytes
+              checksum: {{ etcd_backup_snapshot_path }}.sha256
+              snapshot status:
+              {{ etcd_backup_status.stdout }}
+          run_once: true
+          tags: ["etcd-backup"]
+      always:
+        - name: "etcd-backup | always cleanup temp（不删除原 .db/.sha256）"
+          ansible.builtin.file:
+            path: "{{ etcd_backup_snapshot_path }}{{ item }}"
+            state: absent
+          loop:
+            - ".tmp"
+            - ".tmp.sha256"
+          check_mode: false
+          run_once: true
+          tags: ["etcd-backup"]
