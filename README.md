@@ -38,6 +38,12 @@ make reset  INVENTORY=inventory/hosts.ini RESET_CONFIRM=yes  # 破坏性清理�
 # 控制端(当前项目所在主机)期望 /etc/kubernetes/admin.conf、/usr/local/bin/kubectl
 make add-node INVENTORY=inventory/hosts.ini NODE=k8s-node-02 # 新增 worker（自动处理节点侧 admin.conf/VIP 路由）
 
+# 升级 / 回滚（先控面后节点；rollback 需指定备份目录）
+make upgrade  INVENTORY=inventory/hosts.ini UPGRADE_VERSION=1.32.13 LIMIT=k8s_master
+make upgrade  INVENTORY=inventory/hosts.ini UPGRADE_VERSION=1.32.13 LIMIT=k8s_node
+make rollback INVENTORY=inventory/hosts.ini ROLLBACK_DIR=/var/backups/kubernetes/upgrade/<ts> [LIMIT=k8s_master|k8s_node]
+# 可选 drain（业务节点维护窗口）：EXTRA='-e upgrade_drain_cordon_enabled=true'
+
 # 证书
 make pki-check                                               # 检查 K8s 证书到期
 make pki-renew INVENTORY=inventory/hosts.ini                 # 续签（site.yml --tags pki）
