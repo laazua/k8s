@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING     # T065 r1 修复，待 r2
-active_task: T065
-contract_status: ready_for_eval
-eval_round: 2
-next_action: "eval T065 (r2)"
+phase: BUILDING          # T065 r2 PASS；下一任务 T066
+active_task: T066
+contract_status: accepted
+eval_round: 0
+next_action: "build T066"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
-done_tasks: 62         # T001–T036 + T038–T054 + T056-T064 done；T037 superseded；T065-T066 todo
+done_tasks: 63         # T001–T036 + T038–T054 + T056-T065 done；T037 superseded；T066 todo
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031, T032, T033, T034, T046, T049, T050, T048]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -40,6 +40,14 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T065 r2 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T065-r2.md`。
+    门禁：t065 7/0；t058 21/0；t059 22/0；lint rc=0；syntax rc=0(11/11)；vars-doc 1040。
+    r1 D1/D2 修复确认：9 组件 `MemoryMax`/`CPUQuota` `""`/`null`/unset/显式空白→不输出；非 containerd `TasksMax` 空→不输出；显式值输出；真实 Ansible rendering matrix 217 checks；
+    containerd `MemoryMax`/`CPUQuota` 空→不渲染、`TasksMax` `""`/`null`/unset/空白→infinity、显式→覆盖、`infinity`→infinity；
+    containerd 原 `TasksMax=infinity` 未丢；rendered empty output 与 pre-T065 original 一致；原 unit 仅追加（containerd TasksMax 等价 infinity 条件化）。
+    logging `roles/logging` journald+logrotate 默认关、可配、保守、受 `logging_*_enabled` 门控；`playbooks/logging.yml`；docs `usage.md` + regenerated `variables.md`；
+    disabled changed=0 skipped=4；enabled changed=4→0；9 component render changed=9→0；牙齿 3 项判红恢复 byte-identical diff 干净；
+    未实机 systemd/集群；未改代码/测试/契约；未提交。state BUILDING/T066/accepted；next_action build T066；done_tasks 63.
   **T065 r1 = FAIL**：报告 `reports/T065-r1.md`。t065 6/0；t058 21/0；t059 22/0；
     lint/syntax rc=0；vars-doc 1040；sandbox changed=4→0；disabled changed=0；牙齿 5 项判红恢复。
     **D1 blocking**：Ansible `null` 空值下 `x | string | length > 0` 误判；9 组件输出空 guard；
@@ -66,4 +74,4 @@ notes: |
   其余 Metadata）；unit 含 5 audit flag。disabled 首跑 changed=1（仅 unit 收敛）二跑 changed=0，审计 flag 移除且既有 policy/日志文件保留。
   非阻塞：check.py config 检查可再收紧“任意审计相关任务必须带门控”；契约文本命名 render_check.py 与实际 check.py 不一致。
   state BUILDING / T060 / accepted；next_action build T060。
-updated: "2026-12-09T15:46:00Z"   # ISO8601
+updated: "2026-12-09T04:24:49Z"   # ISO8601

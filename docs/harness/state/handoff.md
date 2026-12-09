@@ -1,3 +1,14 @@
+## [2026-12-09] Evaluator · T065 r2 PASS（accepted / done）
+
+- 结论：PASS（报告 `docs/harness/state/reports/T065-r2.md`）。r1 D1 blocking + D2 test-quality 修复确认；无 blocking 缺陷；非阻塞项见报告。
+- 门禁：t065 7/0、t058 21/0、t059 22/0、`make lint` rc=0、`make syntax INVENTORY=inventory/hosts.ini` rc=0(11/11)、`python3 scripts/gen_vars_doc.py --check` rc=0（1040）；真实 rc，非 `tail` 判绿。
+- D1：9 组件 `MemoryMax`/`CPUQuota`/`TasksMax` null-safe `X is defined and X is not none and X | string | trim | length > 0`；真实 Ansible rendering matrix `checks=217`；全组件 `MemoryMax`/`CPUQuota` 空 `""`/`null`/unset/纯空白→不输出；非 containerd `TasksMax` 空→不输出、显式值输出；containerd `TasksMax` 空 `""`/`null`/unset/空白→`infinity`、`infinity`→infinity、显式→覆盖、原 `TasksMax=infinity` 未丢；rendered empty output vs pre-T065 original identical；原 unit 仅追加，containerd `TasksMax` 等价 infinity 条件化。
+- logging：`roles/logging` journald drop-in + logrotate；`logging_journald_enabled=false` / `logging_logrotate_enabled=false` / `logging_journald_restart_service=false`；保守默认；dir/name/paths/轮转/限速可配；`playbooks/logging.yml`；`docs/usage.md` + regenerated `docs/variables.md`；不接入 site.yml；handler `Restart systemd-journald` `when logging_journald_restart_service`；不真实 systemd/cluster。
+- sandbox：logging disabled changed=0 skipped=4；enabled changed=4→0；9 component template render changed=9→0；`/tmp/opencode` only。
+- 牙齿 3：kubelet MemoryMax null-safe→old unsafe 红/恢复；containerd infinity→infinityX 红/恢复；kube-apiserver CPUQuota trim→no trim + real Ansible whitespace 红/恢复；每次恢复 byte-identical + `git diff -- <file>` 空；最终代码/测试/契约 diff 干净；未提交。
+- 经验：Ansible/Jinja `x | string | length > 0` 对 `null` 不安全；用 `is defined and is not none and x | string | trim | length > 0`；containerd 既有恒渲染 `TasksMax=infinity` 改条件化时必须渲染对比原 unit，不能让“空不渲染”吞掉原指令。
+- 下一步：`build T066`；P2 升级 drain/cordon + etcd 备份/恢复入口 + 验收清单；state BUILDING/T066/accepted；next_action build T066；done_tasks 63；不混入 T037 脏件。
+
 ## [2026-12-09] Generator · T065 r1 修复（D1 null-safe + D2 render coverage）
 
 - D1：9 组件 systemd guard `X is defined and X is not none and X | string | trim | length > 0`；containerd `TasksMax` inline 空→`infinity`、显式→覆盖；空=""/null/unset、显式值渲染验证。
