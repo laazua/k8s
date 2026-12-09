@@ -795,3 +795,9 @@ apiserver Admission/PodSecurity 基线可配置（默认安全但兼容）：
 
 ### 下一步
 Evaluator：`eval T064 (r1)`（按 `contracts/T064.md` 独立复现）。Generator 不自判 PASS。
+
+## [2026-12-09] Evaluator · T064 r1 PASS（accepted / done）
+- 结论：PASS（报告 `docs/harness/state/reports/T064-r1.md`）。apiserver admission 基线可配：NodeRestriction 保留 + PodSecurity 默认 baseline/latest、kube-system 豁免；admission-config.yaml 受管渲染；flag/config 同开关门控；validate 校验 path/插件/级别。
+- 门禁：t064 27/0、t058 21/0、t059 22/0、t062 9/0、lint rc=0、syntax rc=0(10/10)、vars-doc 990 一致。牙齿 3（去 PodSecurity 默认→26/1、删 facts admission flag→22/5、删 config 渲染门控→26/1）均判红恢复，diff 干净。
+- 语义：关闭门控与 t058/t059 一致（禁用不追加 flag、文件保留）；未触碰 CNI/VIP/端口/etcd/加密/审计/kubelet CA。未实机滚动。
+- 下一步：`build T065`（P2 日志轮转与资源护栏）。
