@@ -4,6 +4,15 @@
 #   unit 目录/文件名/模板全部变量化；生产即 systemd unit 目录。
 # =============================================================================
 
+- name: "kube-apiserver:config | 确保配置目录存在"
+  ansible.builtin.file:
+    path: "{{ kube_apiserver_config_dir }}"
+    state: directory
+    mode: "{{ kube_apiserver_config_dir_mode }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
 - name: "kube-apiserver:config | 确保 systemd unit 目录存在"
   ansible.builtin.file:
     path: "{{ kube_apiserver_unit_dir }}"
@@ -83,6 +92,27 @@
                if (kube_apiserver_encryption_key_stat.stat.exists | default(false))
                else (kube_apiserver_encryption_key_gen.stdout | default('') | trim)) }}
   no_log: true
+  when: kube_apiserver_encryption_enabled | bool
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 确定 key 列表（显式列表优先，否则本地单 key）"
+  ansible.builtin.set_fact:
+    kube_apiserver_encryption_keys_effective: >-
+      {{ kube_apiserver_encryption_keys
+         if (kube_apiserver_encryption_keys | length > 0)
+         else ([{'name': 'key1', 'secret': kube_apiserver_encryption_key_effective}]
+               if (kube_apiserver_encryption_key_effective | default('') | length > 0) else []) }}
+  no_log: true
+  when: kube_apiserver_encryption_enabled | bool
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 校验 key 列表非空"
+  ansible.builtin.assert:
+    that:
+      - kube_apiserver_encryption_keys_effective | length > 0
+    fail_msg: >-
+      encryption 已启用但 key 列表为空（本地 key 生成失败）。
+    quiet: true
   when: kube_apiserver_encryption_enabled | bool
   tags: ["kube-apiserver", "kube-apiserver:config"]
 

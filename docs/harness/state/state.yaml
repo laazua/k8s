@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING     # T058 r1 修复，待 r2 评估
+phase: EVALUATING     # T058 r2 修复，待 r3 评估
 active_task: T058
 contract_status: ready_for_eval
-eval_round: 2
-next_action: "eval T058 (r2)"
+eval_round: 3
+next_action: "eval T058 (r3)"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
@@ -40,6 +40,14 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T058 r2 = FAIL（2026-12-09，Evaluator 独立复现）**：报告 `reports/T058-r2.md`。D1/D2 已闭合（vars-doc --check rc=0/965；
+  仅删 render no_log → 11/1 判红）。门禁 t058 12/0 ×2、lint rc=0、syntax rc=0；牙齿 4 项（render/copy no_log、facts 参数、
+  identity）全部判红恢复。沙箱实跑：首跑 changed=4、二跑 changed=0；有 key --check 零变更；无 key --check fail fast（契约例外）；
+  enabled=false 负例无 flag/无产物；注入 key 生效。**新 D3（MAJOR，阻塞）**：usage:727-728 轮换/回滚与实现不符——模板硬编码单 key
+  `key1`（无多 key 变量），provider=identity 时实测 providers=['identity']（aescbc 消失），"保留旧 key 可读"不成立，按其回滚
+  会使已加密 Secrets 不可读；正确回滚（identity 前置+aescbc 保留）不可经变量表达，role 收敛会覆盖手工轮换。N1：config.yml 依赖
+  kubeconfigs.yml 建 kube_apiserver_config_dir，manage_kubeconfigs=false 时失败且被 no_log 屏蔽。N2：A5 仅 grep 关键词。
+  下一步：修 D3（文档或补 keys 列表）+N1+N2 后 eval r3。state BUILDING / T058 / changes_requested。
   **增量计划 v1.31（2026-12-08，Planner）**：真机 4 轮验收（第 4–7 次 deploy）暴露系统性"配了不生效 / 缺组件"：
   ①control-plane 仍写 bridge；②Cilium ConfigMap 点号键被 agent 当未知 flag 忽略；③`install-cni` 不装二进制（缺
   `install-cni-binaries`）；④配置变更后未重启 DS；⑤CNI 就位后 Pod 数据面整体不通（host↔Pod / Pod↔Pod / Pod→VIP 全失败），
@@ -178,4 +186,4 @@ notes: |
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
   **T037 r2 ready_for_eval（2026-12-04，Generator）**：修 r1 FAIL D1 no route / D2 CoreDNS CrashLoop / D3 kube-dns / D4 CNI!=Cilium / D5 teeth。Cilium CNI 真装（cni.install/exclusive + cilium-cni + 05-cilium + /opt/cni/bin + /etc/cni/net.d + eBPF volumes；kube-proxy-replacement=false + kube-proxy）；no route 根因=CNI=bridge+firewalld → `base_manage_firewall=true`(不改内核路由/不改 protected roles)；CoreDNS `endpoint k8s_vip + kubeconfig` + rollout restart/status；`cluster_addons_coredns_kubernetes_endpoint=cluster_addons_server`；kubelet clusterDNS→kube-dns(post-task 不改 roles/kubelet)；cilium_apply kubectl-on-master `kubectl apply -f -`；D5 CNI 牙齿 `grep -w node:cni` + copy dest + content；tests/t037 60/0 + cilium 229/0 + T034 88/0 + T035 35/0 + T036；lint/skeleton27/full_flow109/syntax/varsdoc928；roadmap `ready_for_eval`;next `eval T037 (r2)`;**不自判 PASS**。
   **T035 ready_for_eval（2026-12-03，Generator）**：修复真实 add-node bug（非 T034 回归）：k8s-node-02 T034 自举完成但 kubelet server=k8s_vip:k8s_apiserver_port 而新节点 ip route get k8s_vip 经网关/unreachable→不注册；根因 playbooks/node.yml 有 VIP route rescue 而 add-node.yml 没有。最小改动：新增 roles/add-node/tasks/vip-route.yml + main.yml 在 cert 后接线、kubelet 之前；`add-node | 读取 API VIP 当前路由`（ip route get k8s_vip，register route，changed_when/failed_when false，check_mode false，k8s_vip 非空）+ `add-node | API VIP 被网关路由时改走本地接口`（ip route replace k8s_vip/32 dev k8s_vip_interface|default ens192，经网关 ' via ' 才触发，not ansible_check_mode --check 零写入，只改本节点，无 delegate_to）；复用 node.yml 已验证范式。不改 T034/bootstrap/validate/cert/worker-no-ca.key；不改 kubelet_apiserver_url/k8s_apiserver_port=6443/haproxy_port=16443；不硬编码 NIC；不新增变量；不切 haproxy。TDD 红17/18→绿 tests/add-node/test_t035_vip_route.sh 35/0 + 牙齿删 ip route replace 判红恢复；回归 lint/skeleton27/0/static109/0/syntax/varsdoc924/add-node282/0/2/t034 88/0。文档 docs/usage.md 加节点 VIP 路由救急 + 16443 vs 6443 澄清。契约 contracts/T035.md；state EVALUATING/ready_for_eval/eval T035；roadmap T035 保持 todo；不自判 PASS；角色隔离降级留痕。
-updated: "2026-12-08T12:30:00Z"   # ISO8601
+updated: "2026-12-09T09:20:00Z"   # ISO8601

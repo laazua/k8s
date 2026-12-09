@@ -526,6 +526,8 @@
 | `kube_apiserver_encryption_key_file` | `"{{ kube_apiserver_config_dir }}/encryption-config.key"` | - |
 | `kube_apiserver_encryption_provider` | `"aescbc"` | - |
 | `kube_apiserver_encryption_identity_fallback` | `true` | - |
+| `kube_apiserver_encryption_identity_first` | `false` | 回滚/迁移：identity 放在 providers 首位（aescbc 保留可读旧数据）——重写 secrets 后即可关闭加密 |
+| `kube_apiserver_encryption_keys` | `[]` | 轮换：显式 key 列表（新 key 放首位），元素 {name, secret(base64 32-byte)}；空=使用本地单 key |
 | `kube_apiserver_encryption_key` | `""` | 可选：显式注入 base64 32-byte key（留空则在目标主机首次生成并持久化到 key_file；不入库） |
 | `kube_apiserver_encryption_key_mode` | `"0600"` | - |
 | `kube_apiserver_encryption_config_mode` | `"0600"` | - |
@@ -991,4 +993,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **965** 个默认变量。
+共 **967** 个默认变量。

@@ -4,12 +4,17 @@ resources:
   - resources:
       - secrets
     providers:
+{% if kube_apiserver_encryption_identity_first | bool %}
+      - identity: {}
+{% endif %}
 {% if kube_apiserver_encryption_provider == 'aescbc' %}
       - aescbc:
           keys:
-            - name: key1
-              secret: {{ kube_apiserver_encryption_key_effective }}
+{% for k in kube_apiserver_encryption_keys_effective %}
+            - name: {{ k.name }}
+              secret: {{ k.secret }}
+{% endfor %}
 {% endif %}
-{% if kube_apiserver_encryption_identity_fallback | bool %}
+{% if (kube_apiserver_encryption_identity_fallback | bool) and not (kube_apiserver_encryption_identity_first | bool) %}
       - identity: {}
 {% endif %}

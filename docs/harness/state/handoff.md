@@ -1,3 +1,18 @@
+## [2026-12-09] Generator · T058 r2 修复（ready_for_eval r3）
+- D3：模板支持多 key 列表；`kube_apiserver_encryption_keys`（轮换，新 key 首位）+ `kube_apiserver_encryption_identity_first`（回滚 identity 前置、保留 aescbc 可读）；docs 改为真实可执行步骤。
+- N1：config 任务显式创建配置目录（`manage_kubeconfigs=false` 不再依赖 kubeconfigs 建目录）。
+- 测试：`tests/t058/render_check.py` 实渲染校验 rotate/rollback 顺序（Ansible bool filter 兼容）；t058 21/0。
+- 牙齿：模板 identity_first 分支破坏 → rollback 红；删 keys 默认 → 红；恢复 diff 干净。
+- 门禁：lint/syntax OK；vars-doc 967 变量 rc=0。
+- 下一步：eval T058 (r3)。
+
+## [2026-12-09] Evaluator · T058 r2 FAIL（changes_requested）
+- 结论：FAIL（D3 MAJOR）。D1/D2 已闭合：`gen_vars_doc.py --check` rc=0（965）；仅删 render no_log → t058 11/1 判红；另 3 牙齿（copy no_log、facts 参数、template identity）均判红恢复，恢复后 `git status` 仅 T037 既有脏件。
+- 门禁：t058 12/0 ×2、lint rc=0、syntax rc=0（10/10）。沙箱（`root_prefix=/tmp`，manage_service=false，未碰集群）：首跑 changed=4、二跑 changed=0；有 key `--check` 0 变更；无 key `--check` fail fast（契约 §5 例外）；`enabled=false` 无 flag/无产物；注入 key 生效；渲染 0600、providers `[aescbc,identity]`。
+- D3：`docs/usage.md:727-728` 轮换/回滚与实现不符。模板硬编码单 key `key1`（无多 key 变量）→ 轮换不可经 role 表达、收敛会覆盖手改；`provider=identity` 实测渲染 `['identity']`（aescbc 消失）→ “保留旧 key 可读”不成立，按其回滚会使 aescbc 密文不可读；正确回滚（identity 前置+保留 aescbc）不可达。
+- N1：`config.yml` 依赖 `kubeconfigs.yml` 建 `kube_apiserver_config_dir`；`manage_kubeconfigs=false` 时写 key 失败且被 no_log 屏蔽为 censored。N2：A5 仅 grep 关键词，测不出文档错误。
+- 下一步：build T058 (fix r2)——修 D3（最小：改文档为真实可执行步骤+警示；或补 `kube_apiserver_encryption_keys` 列表）+N1+N2，重跑门禁并自证牙齿。报告：`docs/harness/state/reports/T058-r2.md`。
+
 ## [2026-12-09] Generator · T058 r1 修复（ready_for_eval r2）
 - D1：`python3 scripts/gen_vars_doc.py` 同步 `docs/variables.md`（新增 8 个 `kube_apiserver_encryption_*`）；`--check` rc=0。
 - D2：`tests/t058` A4 由松散 grep 改为 YAML 解析 `tasks/config.yml`，要求所有名称含 `encryption` 的任务都有 `no_log: true`；牙齿：仅删“渲染 encryption-config.yaml”任务的 no_log → 11/1 FAIL，恢复后 12/0（`diff` 确认无残留）。
