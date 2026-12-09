@@ -11,12 +11,12 @@ ExecStart={{ haproxy_binary }} -Ws -f {{ haproxy_config_file }} -p {{ haproxy_pi
 ExecReload=
 ExecReload={{ haproxy_binary }} -f {{ haproxy_config_file }} -c -q
 ExecReload=/bin/kill -USR2 $MAINPID
-{% if haproxy_systemd_memory_max | string | length > 0 %}
+{% if haproxy_systemd_memory_max is defined and haproxy_systemd_memory_max is not none and haproxy_systemd_memory_max | string | trim | length > 0 %}
 MemoryMax={{ haproxy_systemd_memory_max }}
 {% endif %}
-{% if haproxy_systemd_cpu_quota | string | length > 0 %}
+{% if haproxy_systemd_cpu_quota is defined and haproxy_systemd_cpu_quota is not none and haproxy_systemd_cpu_quota | string | trim | length > 0 %}
 CPUQuota={{ haproxy_systemd_cpu_quota }}
 {% endif %}
-{% if haproxy_systemd_tasks_max | string | length > 0 %}
+{% if haproxy_systemd_tasks_max is defined and haproxy_systemd_tasks_max is not none and haproxy_systemd_tasks_max | string | trim | length > 0 %}
 TasksMax={{ haproxy_systemd_tasks_max }}
 {% endif %}

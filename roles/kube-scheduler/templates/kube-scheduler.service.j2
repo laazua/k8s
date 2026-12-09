@@ -12,13 +12,13 @@ ExecStart={{ kube_scheduler_binary }} {{ kube_scheduler_args | join(' ') }}
 Restart=always
 RestartSec={{ kube_scheduler_restart_sec }}
 LimitNOFILE={{ kube_scheduler_limit_nofile }}
-{% if kube_scheduler_systemd_memory_max | string | length > 0 %}
+{% if kube_scheduler_systemd_memory_max is defined and kube_scheduler_systemd_memory_max is not none and kube_scheduler_systemd_memory_max | string | trim | length > 0 %}
 MemoryMax={{ kube_scheduler_systemd_memory_max }}
 {% endif %}
-{% if kube_scheduler_systemd_cpu_quota | string | length > 0 %}
+{% if kube_scheduler_systemd_cpu_quota is defined and kube_scheduler_systemd_cpu_quota is not none and kube_scheduler_systemd_cpu_quota | string | trim | length > 0 %}
 CPUQuota={{ kube_scheduler_systemd_cpu_quota }}
 {% endif %}
-{% if kube_scheduler_systemd_tasks_max | string | length > 0 %}
+{% if kube_scheduler_systemd_tasks_max is defined and kube_scheduler_systemd_tasks_max is not none and kube_scheduler_systemd_tasks_max | string | trim | length > 0 %}
 TasksMax={{ kube_scheduler_systemd_tasks_max }}
 {% endif %}
 TimeoutStartSec=0

@@ -1,3 +1,19 @@
+## [2026-12-09] Generator · T065 r1 修复（D1 null-safe + D2 render coverage）
+
+- D1：9 组件 systemd guard `X is defined and X is not none and X | string | trim | length > 0`；containerd `TasksMax` inline 空→`infinity`、显式→覆盖；空=""/null/unset、显式值渲染验证。
+- D2：新增 `tests/t065/render_check.py` 每组件真实渲染（空/null + 显式 + containerd infinity 特例）；test_t065 A7。
+- 门禁：tests/t065 7/0；回归 t058 21/0、t059 22/0；`make lint` rc=0；`make syntax` rc=0；vars-doc `--check` rc=0（1040）。
+- 下一步：eval T065 (r2)。
+
+## [2026-12-09] Evaluator · T065 r1 FAIL（changes_requested）
+
+- 报告 `docs/harness/state/reports/T065-r1.md`。门禁：t065 6/0、t058 21/0、t059 22/0、lint rc=0、syntax rc=0(11/11)、vars-doc 1040；sandbox logging changed=4→0、disabled changed=0；牙齿 5 项判红恢复、diff 干净。
+- **D1 blocking**：Ansible `null` 空值下 `x | string | length > 0` 误判；9 组件输出空 `MemoryMax=`/`CPUQuota=`/`TasksMax=`；containerd `MemoryMax=`/`CPUQuota=`/`TasksMax=` 且 `TasksMax` 不回 infinity。契约“空→不渲染；containerd 空→infinity；显式→覆盖”对 `""` 通过，`null` 反例。
+- **D2 non-blocking**：`tests/t065/check.py` `templates-guards` 只查 marker，不能证明条件渲染；删 CPUQuota 条件仓库 test 仍绿、真实渲染红。
+- 已确认 `""` 场景全组件空→不渲染、set→输出；containerd `""`→infinity、`infinity`→infinity、`4096`/`8192`→覆盖；containerd `OOMScoreAdjust`/`LimitNOFILE`/原指令保留；原 `TasksMax=infinity` 未丢，替换为等价 infinity 表达式；其它原 unit 仅追加；containerd TasksMax 回归、kubelet/proxy 空行清理无关回归。
+- logging 默认 `logging_journald_enabled=false` / `logging_logrotate_enabled=false`；journald/logrotate 路径、名称、内容、轮转参数可配；`playbooks/logging.yml`、`roles/logging`、`docs/usage.md`、regenerated `docs/variables.md` 一致；不接入 `site.yml`；未真实 systemd/集群验证。
+- 下一步 `build T065 (fix r1)`：统一 `""`/`null`/unset 空值处理 + containerd infinity；补真实渲染 tests；复跑 t065+t058+t059+lint+syntax+vars-doc + sandbox changed=0；`eval T065 (r2)`。排除 T037 脏件，不改代码/提交由本 Evaluator。
+
 ## [2026-12-09] Generator · T065 日志轮转 + systemd 资源护栏（ready_for_eval）— 恢复被中断子代理的半成品
 
 - 中断恢复：前次 `harness-generator`（T065）在 protocol error 中断，留下未提交半成品；本轮接续验证/修复/交接。

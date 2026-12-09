@@ -4,12 +4,12 @@
 [Service]
 ExecStart=
 ExecStart={{ keepalived_binary }} --dont-fork -f {{ keepalived_config_file }}
-{% if keepalived_systemd_memory_max | string | length > 0 %}
+{% if keepalived_systemd_memory_max is defined and keepalived_systemd_memory_max is not none and keepalived_systemd_memory_max | string | trim | length > 0 %}
 MemoryMax={{ keepalived_systemd_memory_max }}
 {% endif %}
-{% if keepalived_systemd_cpu_quota | string | length > 0 %}
+{% if keepalived_systemd_cpu_quota is defined and keepalived_systemd_cpu_quota is not none and keepalived_systemd_cpu_quota | string | trim | length > 0 %}
 CPUQuota={{ keepalived_systemd_cpu_quota }}
 {% endif %}
-{% if keepalived_systemd_tasks_max | string | length > 0 %}
+{% if keepalived_systemd_tasks_max is defined and keepalived_systemd_tasks_max is not none and keepalived_systemd_tasks_max | string | trim | length > 0 %}
 TasksMax={{ keepalived_systemd_tasks_max }}
 {% endif %}

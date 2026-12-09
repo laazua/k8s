@@ -29,5 +29,12 @@ run "A5 logging tasks 受开关门控" logging-tasks
 run "A6 docs 含日志轮转/资源护栏说明" docs
 
 rm -f /tmp/t065_$$.out /tmp/t065_$$.err
+if "${PY[@]}" tests/t065/render_check.py >/tmp/t065_$$.out 2>/tmp/t065_$$.err; then
+  echo "[PASS] A7 每组件空/null/显式值真实渲染"; PASS=$((PASS+1))
+else
+  echo "[FAIL] A7 每组件空/null/显式值真实渲染"; cat /tmp/t065_$$.out /tmp/t065_$$.err || true; FAIL=$((FAIL+1))
+fi
+rm -f /tmp/t065_$$.out /tmp/t065_$$.err
+
 echo "T065 结果: $PASS PASS, $FAIL FAIL"
 [ "$FAIL" -eq 0 ]

@@ -12,13 +12,13 @@ ExecStart={{ kube_apiserver_binary }} {{ kube_apiserver_args | join(' ') }}
 Restart=always
 RestartSec={{ kube_apiserver_restart_sec }}
 LimitNOFILE={{ kube_apiserver_limit_nofile }}
-{% if kube_apiserver_systemd_memory_max | string | length > 0 %}
+{% if kube_apiserver_systemd_memory_max is defined and kube_apiserver_systemd_memory_max is not none and kube_apiserver_systemd_memory_max | string | trim | length > 0 %}
 MemoryMax={{ kube_apiserver_systemd_memory_max }}
 {% endif %}
-{% if kube_apiserver_systemd_cpu_quota | string | length > 0 %}
+{% if kube_apiserver_systemd_cpu_quota is defined and kube_apiserver_systemd_cpu_quota is not none and kube_apiserver_systemd_cpu_quota | string | trim | length > 0 %}
 CPUQuota={{ kube_apiserver_systemd_cpu_quota }}
 {% endif %}
-{% if kube_apiserver_systemd_tasks_max | string | length > 0 %}
+{% if kube_apiserver_systemd_tasks_max is defined and kube_apiserver_systemd_tasks_max is not none and kube_apiserver_systemd_tasks_max | string | trim | length > 0 %}
 TasksMax={{ kube_apiserver_systemd_tasks_max }}
 {% endif %}
 TimeoutStartSec=0

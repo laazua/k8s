@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING     # T065 完成待评估
+phase: EVALUATING     # T065 r1 修复，待 r2
 active_task: T065
 contract_status: ready_for_eval
-eval_round: 1
-next_action: "eval T065 (r1)"
+eval_round: 2
+next_action: "eval T065 (r2)"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
@@ -40,6 +40,12 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T065 r1 = FAIL**：报告 `reports/T065-r1.md`。t065 6/0；t058 21/0；t059 22/0；
+    lint/syntax rc=0；vars-doc 1040；sandbox changed=4→0；disabled changed=0；牙齿 5 项判红恢复。
+    **D1 blocking**：Ansible `null` 空值下 `x | string | length > 0` 误判；9 组件输出空 guard；
+    containerd `MemoryMax=`/`CPUQuota=`/`TasksMax=` 且 `TasksMax` 不回 infinity；`""` 场景通过、`null` 反例。
+    已确认 `""` 空→不渲染；containerd `""`→infinity、显式→覆盖；原 `TasksMax=infinity` 不丢；原 unit 仅追加；
+    logging 默认关、可配、docs 一致；test-quality D2。state BUILDING/T065/changes_requested；next build T065 fix r1；done 62.
   **T064 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T064-r1.md`。门禁：t064 27/0、t058 21/0、t059 22/0、t062 9/0、lint rc=0、syntax rc=0(10/10)、vars-doc 990 一致。牙齿 3（去 PodSecurity 默认→26/1、删 facts admission-control-config-file→22/5、删 config 渲染门控→26/1）均判红恢复，diff 干净。语义：NodeRestriction 保留；PodSecurity 默认 baseline(latest)+kube-system 豁免可配；flag+config 同开关门控；禁用/收紧有 docs（先 audit/warn）。非阻塞：validate 级别校验未按 enabled 门控(N1)；未实机滚动(N2)。state BUILDING/T065/accepted；next build T065；done_tasks 62.
   **T064 build ready_for_eval（2026-12-09，Generator）**：contracts/T064.md。apiserver admission 基线可配：默认启用 NodeRestriction+PodSecurity，admission-config.yaml 模板受管（PodSecurity baseline/latest，kube-system 豁免，可配），facts 注入 --admission-control-config-file（开关门控），config 渲染受门控，validate 校验 path/插件/级别。测试 tests/t064/ 27/0；回归 t058 21/0、t059 22/0、t062 9/0；yamllint rc=0、syntax rc=0(10/10)、vars-doc 990 一致。牙齿：去 PodSecurity 默认→26/1 红，恢复27/0（另A2/A3/A5静态+渲染断言覆盖flag/门控）。未实机滚动；默认 baseline（兼容）。
   **T063 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T063-r1.md`。门禁：t063 33/0、t058 21/0、t059 22/0、t060 16/0、t062 9/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。牙齿 3（pki-renew tags 仅 pki→27/6、删 master kubelet restart→32/1、删 cluster.yml pki_any_cert_changed 门控→32/1）均判红恢复，diff 干净。语义：闭环 tags 覆盖 pki+etcd+apiserver+cm+scheduler+kubelet+kube-proxy；authority/master/node 分发+重启按 sync/变更/not-found 门控；cm/scheduler 由 kubeconfig 变更 fact 通知重启（apiserver→cm/scheduler 顺序正确）；docs 含检查->续签->分发->重启->验证+备份/维护窗口/force_regen。非阻塞：broadened tags 额外收敛开销(N1)；仅 --tags pki 不完整但已文档声明(N2)；未实机演练(N3)。state BUILDING/T064/accepted；next build T064；done_tasks 61。
@@ -60,4 +66,4 @@ notes: |
   其余 Metadata）；unit 含 5 audit flag。disabled 首跑 changed=1（仅 unit 收敛）二跑 changed=0，审计 flag 移除且既有 policy/日志文件保留。
   非阻塞：check.py config 检查可再收紧“任意审计相关任务必须带门控”；契约文本命名 render_check.py 与实际 check.py 不一致。
   state BUILDING / T060 / accepted；next_action build T060。
-updated: "2026-12-09T15:30:00Z"   # ISO8601
+updated: "2026-12-09T15:46:00Z"   # ISO8601
