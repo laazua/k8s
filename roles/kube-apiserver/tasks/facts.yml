@@ -86,8 +86,12 @@
          + (['--disable-admission-plugins=' ~ (kube_apiserver_disable_admission_plugins | join(','))]
             if (kube_apiserver_disable_admission_plugins | length > 0) else [])
          + (['--enable-bootstrap-token-auth=true'] if kube_apiserver_enable_bootstrap_token_auth | bool else [])
-         + (['--audit-log-path=' ~ kube_apiserver_audit_log_path]
-            if (kube_apiserver_audit_log_path | string | length > 0) else [])
+         + (['--audit-policy-file=' ~ kube_apiserver_audit_policy_path,
+             '--audit-log-path=' ~ kube_apiserver_audit_log_path,
+             '--audit-log-maxage=' ~ kube_apiserver_audit_log_maxage,
+             '--audit-log-maxsize=' ~ kube_apiserver_audit_log_maxsize,
+             '--audit-log-maxbackup=' ~ kube_apiserver_audit_log_maxbackup]
+            if (kube_apiserver_audit_enabled | bool) else [])
          + (['--encryption-provider-config=' ~ kube_apiserver_encryption_config_path]
             if (kube_apiserver_encryption_enabled | bool) else [])
          + kube_apiserver_extra_args }}

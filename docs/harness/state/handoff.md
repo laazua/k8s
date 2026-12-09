@@ -570,3 +570,39 @@ TDD 先红后绿：先在 `tests/t037/test_t037.sh` 加/收紧断言（确认 `P
 - 牙齿：T1 删 facts `--encryption-provider-config` => 11/1 红；T2 `encryption_enabled` 改 false => 11/1 红；T3 删模板 identity 兜底 => 11/1 红；均恢复后与变异前一致。T4（附加）：仅删 config.yml “渲染 encryption-config.yaml” 的 `no_log: true` 仍 12/0 绿（D2，A4 断言过松）。
 - 代码审查：key 默认空不入库；stat/command/copy/slurp/set_fact/template 全 no_log；check_mode 首次无 key+无注入 fail fast 合理；开关门控 args+tasks；0600；无 CNI/VIP/端口改动。
 - 下一步：build T058 (fix r1)——同步 `docs/variables.md`（gen_vars_doc.py）使 --check rc=0；收紧 A4 no_log 断言（至少渲染 encryption-config / 写 key / slurp / set_fact 缺 no_log 可判红）；重跑 t058+lint+syntax+vars-doc-check。报告：`reports/T058-r1.md`。
+
+## [2026-12-09] Generator · T059 ready_for_eval（P0 apiserver 审计日志与策略）
+
+### 做了什么
+kube-apiserver 默认开启审计（`kube_apiserver_audit_enabled: true`，可一键关闭）：
+- `defaults`：开关、`kube_apiserver_audit_policy_path`（`/etc/kubernetes/audit-policy.yaml`）、`kube_apiserver_audit_policy`（非空整体覆盖模板）、日志目录/路径（`/var/log/kubernetes/kube-apiserver-audit.log`，受 root_prefix 沙箱化）、`maxage=30/maxsize=100/maxbackup=10`、policy 0644 / dir 0750 / file 0600。
+- `templates/audit-policy.yaml.j2`：`audit.k8s.io/v1 Policy`（omitStages RequestReceived；healthz/livez/readyz/version 与未认证 `None`；secrets/configmaps `RequestResponse`；其余 `Metadata`；支持变量覆盖）。
+- `tasks/config.yml`：enabled 时创建日志目录（0750）+ 预建日志文件（0600，`touch`+preserve 保持幂等）+ 渲染 policy（0644，notify restart）。
+- `tasks/facts.yml`：把旧的「log_path 非空才加 `--audit-log-path`」替换为 enabled 时追加 5 个 flag（policy/log-path/maxage/maxsize/maxbackup）；关闭时零审计 flag。变量名 `kube_apiserver_audit_log_path` 保留，默认值改为非空路径（语义变更已在契约 §7 声明）。
+- `docs/usage.md` 新增「审计日志（apiserver）」：位置/轮转/权限/关闭/敏感数据提示。
+
+### 改动文件
+`roles/kube-apiserver/{defaults/main.yml,tasks/facts.yml,tasks/config.yml,templates/audit-policy.yaml.j2}`、`tests/t059/{test_t059_apiserver_audit.sh,check.py}`、`docs/usage.md`、`docs/variables.md`（脚本生成，977 变量）、`docs/harness/state/contracts/T059.md`、`state.yaml`、`roadmap.md`（T059→in-progress）、本 handoff。
+
+### TDD 红/绿
+- 红（实现前）：`bash tests/t059/test_t059_apiserver_audit.sh` → **0 PASS / 22 FAIL，rc=1**（缺 defaults、facts flag、模板、config 任务、docs）。
+- 绿（实现后）：**22 PASS / 0 FAIL，rc=0**；复跑仍 22/0。
+
+### 牙齿（4 项，均真实判红后恢复）
+1. 删 facts `--audit-policy-file` → 20/2 FAIL；2. 删 `--audit-log-maxbackup` → 20/2 FAIL；3. 去掉 enabled 门控（改为按 log_path 判空）→ 21/1 FAIL（disabled 用例抓到）；4. 删 config policy 渲染任务 → 21/1 FAIL。恢复后 `cmp` 一致，重跑 22/0。
+
+### 门禁与沙箱自测
+- 回归：`tests/t058` 21/0；`tests/t053` 24/0。
+- `PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make lint` rc=0（yamllint+syntax 10/10）；`... make syntax INVENTORY=inventory/hosts.ini` rc=0。
+- `python3 scripts/gen_vars_doc.py` → `--check` rc=0（977 变量）。
+- 真实 role 渲染沙箱 `/tmp/opencode/t059-sandbox`（`--tags kube-apiserver:facts,kube-apiserver:config`，`manage_service/manage_kubeconfigs/encryption=false`，root_prefix 沙箱）：首跑 changed=6、二跑 changed=0、`--check` changed=0；unit 含 5 个 audit flag；policy 0644、日志目录 0750、日志文件 0600。
+- 关闭负例（`kube_apiserver_audit_enabled=false`，新沙箱）：unit 0 个 `--audit*`，不创建 policy/日志目录。
+
+### 风险/遗留
+- 默认 policy 对 secrets/configmaps 用 RequestResponse（按任务要求），审计日志（0600 root）会含请求/响应体；文档已给 `kube_apiserver_audit_policy` 改 Metadata 的规避方式。
+- 未做真实集群 apiserver 启动/轮转验证（沙箱仅渲染）；`audit-log-maxage/maxsize` 单位（天/MB）依 k8s 官方 flag 语义。
+- 关闭审计不删除已生成文件（避免误删取证数据），文档已说明。
+- 工作区仍有 T037 脏文件（`contracts/T037.md` M、`reports/T037-r5.md` ??），按约束未暂存/未提交。
+
+### 下一步
+`state.yaml`: `phase: EVALUATING` / `active_task: T059` / `contract_status: ready_for_eval` / `eval_round: 1` / `next_action: "eval T059 (r1)"`；roadmap T059 保持 `in-progress`。Evaluator 独立复现（不改代码）：t059 + t058 + t053 + lint/syntax + vars-doc + 牙齿；**不自判 PASS**。

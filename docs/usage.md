@@ -734,6 +734,17 @@ sudo systemctl restart kubelet kube-proxy
 - **回滚（identity 前置）**：设 `kube_apiserver_encryption_identity_first: true`（providers 变为 `identity` 在前、`aescbc` 保留可读旧数据）→ 重启 apiserver → 重写 secrets → 再设 `kube_apiserver_encryption_enabled: false`。**不要只把 provider 改成 identity 而后删掉 aescbc**（已加密数据将不可读）。
 - **check mode**：若 key 文件尚不存在且未显式提供 key，`--check` 会 fail fast（避免生成不持久化密钥）。
 
+## 审计日志（apiserver）
+
+默认开启（`kube_apiserver_audit_enabled: true`）：role 渲染最小可用策略并给 apiserver 追加审计参数。
+
+- **策略**：默认渲染到 `/etc/kubernetes/audit-policy.yaml`（`kube_apiserver_audit_policy_path`，0644）。默认规则：`/healthz*`/`/livez*`/`/readyz*`/`/version` 与未认证请求 `None`；`secrets`/`configmaps` 记录 `RequestResponse`；其余 `Metadata`。自定义时设 `kube_apiserver_audit_policy`（完整 `audit.k8s.io/v1` Policy YAML；非空即整体覆盖模板）。
+- **日志位置**：`kube_apiserver_audit_log_path`（默认 `/var/log/kubernetes/kube-apiserver-audit.log`）；目录 `kube_apiserver_audit_log_dir`（默认 `/var/log/kubernetes`，0750 root），role 预建日志文件为 0600，apiserver 亦以 root 写入。
+- **轮转**：`--audit-log-maxage`（天，`kube_apiserver_audit_log_maxage`，默认 30）、`--audit-log-maxsize`（MB，`..._maxsize`，默认 100）、`--audit-log-maxbackup`（保留个数，`..._maxbackup`，默认 10）；apiserver 自轮转，无需 logrotate。
+- **关闭审计**：`kube_apiserver_audit_enabled: false` 收敛后不再追加任何审计 flag（已生成的 policy/日志文件保留，可手工清理）。
+- **敏感数据**：默认策略会把 secrets/configmaps 的请求/响应体写入日志（仅 root 可读）；若不允许落盘敏感值，用 `kube_apiserver_audit_policy` 覆盖并把这两类资源改为 `level: Metadata`。
+- **生效**：策略/参数变化由 handler 触发 `kube-apiserver` 重启。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，

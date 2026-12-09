@@ -128,6 +128,39 @@
   notify: "kube-apiserver:restart"
   tags: ["kube-apiserver", "kube-apiserver:config"]
 
+- name: "kube-apiserver:config | 确保审计日志目录存在"
+  ansible.builtin.file:
+    path: "{{ kube_apiserver_audit_log_dir }}"
+    state: directory
+    mode: "{{ kube_apiserver_audit_log_dir_mode }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+  when: kube_apiserver_audit_enabled | bool
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 确保审计日志文件存在（0600）"
+  ansible.builtin.file:
+    path: "{{ kube_apiserver_audit_log_path }}"
+    state: touch
+    mode: "{{ kube_apiserver_audit_log_file_mode }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+    modification_time: preserve
+    access_time: preserve
+  when: kube_apiserver_audit_enabled | bool
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
+- name: "kube-apiserver:config | 渲染审计策略 audit-policy.yaml"
+  ansible.builtin.template:
+    src: audit-policy.yaml.j2
+    dest: "{{ kube_apiserver_audit_policy_path }}"
+    mode: "{{ kube_apiserver_audit_policy_mode }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+  when: kube_apiserver_audit_enabled | bool
+  notify: "kube-apiserver:restart"
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
 - name: "kube-apiserver:config | 渲染 {{ kube_apiserver_unit_name }}"
   ansible.builtin.template:
     src: kube-apiserver.service.j2

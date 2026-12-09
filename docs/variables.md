@@ -519,7 +519,17 @@
 | `kube_apiserver_service_cluster_ip_range` | `"{{ k8s_service_cidr \| default('10.96.0.0/12') }}"` | - |
 | `kube_apiserver_allow_privileged` | `true` | - |
 | `kube_apiserver_log_level` | `2` | - |
-| `kube_apiserver_audit_log_path` | `""` | - |
+| `kube_apiserver_audit_enabled` | `true` | - |
+| `kube_apiserver_audit_policy_path` | `"{{ kube_apiserver_config_dir }}/audit-policy.yaml"` | - |
+| `kube_apiserver_audit_policy` | `""` | 非空则用该内容整体覆盖模板（完整 audit.k8s.io/v1 Policy YAML） |
+| `kube_apiserver_audit_log_dir` | `"{{ kube_apiserver_root_prefix }}/var/log/kubernetes"` | - |
+| `kube_apiserver_audit_log_path` | `"{{ kube_apiserver_audit_log_dir }}/kube-apiserver-audit.log"` | - |
+| `kube_apiserver_audit_log_maxage` | `30` | - |
+| `kube_apiserver_audit_log_maxsize` | `100` | - |
+| `kube_apiserver_audit_log_maxbackup` | `10` | - |
+| `kube_apiserver_audit_policy_mode` | `"0644"` | - |
+| `kube_apiserver_audit_log_dir_mode` | `"0750"` | - |
+| `kube_apiserver_audit_log_file_mode` | `"0600"` | - |
 | `kube_apiserver_extra_args` | `[]` | - |
 | `kube_apiserver_encryption_enabled` | `true` | - |
 | `kube_apiserver_encryption_config_path` | `"{{ kube_apiserver_config_dir }}/encryption-config.yaml"` | - |
@@ -993,4 +1003,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **967** 个默认变量。
+共 **977** 个默认变量。

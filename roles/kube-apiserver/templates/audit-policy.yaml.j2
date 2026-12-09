@@ -1,0 +1,26 @@
+{% if kube_apiserver_audit_policy | string | length > 0 %}
+{{ kube_apiserver_audit_policy }}
+{% else %}
+apiVersion: audit.k8s.io/v1
+kind: Policy
+# 最小可用审计策略（T059）：健康检查/未认证不记录，敏感资源记录请求+响应，其余元数据
+omitStages:
+  - RequestReceived
+rules:
+  - level: None
+    nonResourceURLs:
+      - /healthz*
+      - /livez*
+      - /readyz*
+      - /version
+  - level: None
+    userGroups:
+      - system:unauthenticated
+  - level: RequestResponse
+    resources:
+      - group: ""
+        resources:
+          - secrets
+          - configmaps
+  - level: Metadata
+{% endif %}
