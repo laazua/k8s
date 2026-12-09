@@ -749,3 +749,11 @@ Evaluator：`eval T062 (r1)`（按 contracts/T062.md 独立复现）。Generator
 
 ### 下一步
 Evaluator：`eval T063 (r1)`（按 `contracts/T063.md` 独立复现）。Generator 不自判 PASS。
+
+## [2026-12-09] Evaluator · T063 r1 PASS（accepted / done）
+- 结论：PASS（报告 `docs/harness/state/reports/T063-r1.md`）。HEAD `ce2e288`。
+- 门禁：t063 33/0、t058 21/0、t059 22/0、t060 16/0、t062 9/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。
+- 牙齿 3：pki-renew tags 仅 pki→27/6；删 master kubelet restart→32/1；删 cluster.yml `pki_any_cert_changed` 门控→32/1；均 rc=1 判红，恢复后 `git diff --` 为空。
+- 语义：闭环 tags 覆盖 pki+etcd+apiserver+cm+scheduler+kubelet+kube-proxy；authority/master/node 分发+重启按 sync/变更/not-found 门控；cm/scheduler 由 kubeconfig 变更 fact 通知重启（apiserver→cm/scheduler 顺序正确）；docs 含检查->续签->分发->重启->验证+备份/维护窗口/force_regen。
+- 非阻塞：N1 broadened tags 额外收敛开销；N2 仅 `--tags pki` 不完整但已文档声明；N3 未实机演练。
+- 下一步：`build T064`（P1 PodSecurity/Admission 基线可配置）。

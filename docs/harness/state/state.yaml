@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: EVALUATING          # T063 ready_for_eval；等待 eval r1
-active_task: T063
-contract_status: ready_for_eval
-eval_round: 1
-next_action: "eval T063 (r1)"
+phase: BUILDING          # T063 r1 PASS；下一任务 T064
+active_task: T064
+contract_status: accepted
+eval_round: 0
+next_action: "build T064"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
-done_tasks: 60         # T001–T036 + T038–T054 + T056-T062 done；T037 superseded；T063-T066 todo
+done_tasks: 61         # T001–T036 + T038–T054 + T056-T063 done；T037 superseded；T064-T066 todo
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031, T032, T033, T034, T046, T049, T050, T048]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -40,9 +40,8 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
-  **T063 ready_for_eval（2026-12-09，Generator）**：证书续签闭环。`make pki-renew` 扩展为 `--tags pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy`（薄封装）；pki cluster_target master sync 增加 cm/scheduler/kubelet(hybrid)/etcd 重启（sync+服务存在门控）；pki 标记 `pki_any_cert_changed`（CA/leaf/SA/SAN 漂移）并在 authority 变更时重启 apiserver；kube-apiserver kubeconfig 渲染设置变更 fact，cm/scheduler 角色收到后 notify 重启。docs/usage.md 补“检查->续签->分发->重启->验证”闭环、备份/维护窗口/force_regen/分发重启清单。TDD 红 19/11 -> 绿 33/0；牙齿3（tags 仅 pki→27/6、删 master kubelet restart→32/1、删 authority 变更门控→32/1）判红恢复。回归 t058 21/0、t059 22/0、t060 16/0、t062 9/0；lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。未实机。契约 `contracts/T063.md`；next `eval T063 (r1)`。
+  **T063 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T063-r1.md`。门禁：t063 33/0、t058 21/0、t059 22/0、t060 16/0、t062 9/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。牙齿 3（pki-renew tags 仅 pki→27/6、删 master kubelet restart→32/1、删 cluster.yml pki_any_cert_changed 门控→32/1）均判红恢复，diff 干净。语义：闭环 tags 覆盖 pki+etcd+apiserver+cm+scheduler+kubelet+kube-proxy；authority/master/node 分发+重启按 sync/变更/not-found 门控；cm/scheduler 由 kubeconfig 变更 fact 通知重启（apiserver→cm/scheduler 顺序正确）；docs 含检查->续签->分发->重启->验证+备份/维护窗口/force_regen。非阻塞：broadened tags 额外收敛开销(N1)；仅 --tags pki 不完整但已文档声明(N2)；未实机演练(N3)。state BUILDING/T064/accepted；next build T064；done_tasks 61。
   **T062 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T062-r1.md`。门禁：t062 9/0、t058 21/0、t059 22/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。牙齿 3（默认置空→7/2、删 facts flag→5/4、删 validate 校验→8/1）均判红恢复，受测文件 diff 干净。语义：flag 默认指向集群 CA（client_ca_file）、非空启用/置空禁用（facts+validate 一致）、自定义路径 fail-fast；无无关变更。未实机滚动。state BUILDING/T063/accepted；next build T063；done_tasks 60。
-  **T062 ready_for_eval（2026-12-09，Generator）**：apiserver 增加 `--kubelet-certificate-authority`（默认 `{{ kube_apiserver_client_ca_file }}`，非空启用/可置空禁用）+ validate 自定义路径 fail-fast。TDD 红 2/7 → 绿 9/0；牙齿 3（默认置空→7/2、删 facts flag→5/4、删 validate 校验→8/1）均判红恢复。回归 t058 21/0、t059 22/0；lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致（已 regen）。未实机滚动。契约 `contracts/T062.md`；state EVALUATING/T062/ready_for_eval；next `eval T062 (r1)`。
   **T061 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T061-r1.md`。门禁：t061 19/0、t058 21/0、t059 22/0、t060 16/0、t053 24/0、lint rc=0、syntax rc=0(10/10)、vars-doc 977 一致。牙齿 3（默认 endpoint 改回 server / 去 configmap kubeconfig 门控 / 去 volume 门控）均判红（17/2,17/2,18/1），恢复后 diff 干净。语义：默认完整 manifest 无 admin/kubeconfig/client-cert；回退开关可启用；RBAC SA+endpointslices 保留；无 CNI/VIP 变更。未实机滚动。state BUILDING / T062 / accepted；next build T062。
   **T060 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T060-r1.md`。门禁：t060 16/0、t058 21/0、t059 22/0、
   lint rc=0、syntax rc=0（10/10）、vars-doc 977 一致。牙齿 4 项（默认 mode 改回 source、删 PKI kube-proxy cert 条目、
@@ -59,158 +58,4 @@ notes: |
   其余 Metadata）；unit 含 5 audit flag。disabled 首跑 changed=1（仅 unit 收敛）二跑 changed=0，审计 flag 移除且既有 policy/日志文件保留。
   非阻塞：check.py config 检查可再收紧“任意审计相关任务必须带门控”；契约文本命名 render_check.py 与实际 check.py 不一致。
   state BUILDING / T060 / accepted；next_action build T060。
-  **T058 r3 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T058-r3.md`。D3 已闭合：真实 role 渲染（沙箱
-  `/tmp/opencode/t058-r3-{rot,rb}`，manage_service/manage_kubeconfigs=false）rotate=providers[aescbc(keys key2,key1),identity]、
-  rollback=providers[identity,aescbc(keys key2,key1)]，与 `usage.md:727-734` 一致，无“删 aescbc 即可回滚”错误表述。
-  N1 闭合：`config.yml:7-14` 显式建配置目录，`manage_kubeconfigs=false` 首跑成功、二跑 changed=0。N2 闭合（基本）：
-  `render_check.py` 实渲染语义。门禁：t058 21/0 ×2、lint rc=0、syntax rc=0（10/10）、vars-doc 967 一致、skeleton 27/0。
-  牙齿 4 项（模板 identity_first 分支、keys 循环写死单 key、删 keys 默认、删 identity_first 默认）均判红恢复，diff 干净。
-  非阻塞：轮换示例未显式提示 secret 勿入库/备份；A5 未机械断言回滚警示语；full_flow static 1 FAIL 为 T057 预存
-  README「快速开始」措辞（非 T058）。state BUILDING / T059 / accepted。
-  **T058 r2 = FAIL（2026-12-09，Evaluator 独立复现）**：报告 `reports/T058-r2.md`。D1/D2 已闭合（vars-doc --check rc=0/965；
-  仅删 render no_log → 11/1 判红）。门禁 t058 12/0 ×2、lint rc=0、syntax rc=0；牙齿 4 项（render/copy no_log、facts 参数、
-  identity）全部判红恢复。沙箱实跑：首跑 changed=4、二跑 changed=0；有 key --check 零变更；无 key --check fail fast（契约例外）；
-  enabled=false 负例无 flag/无产物；注入 key 生效。**新 D3（MAJOR，阻塞）**：usage:727-728 轮换/回滚与实现不符——模板硬编码单 key
-  `key1`（无多 key 变量），provider=identity 时实测 providers=['identity']（aescbc 消失），"保留旧 key 可读"不成立，按其回滚
-  会使已加密 Secrets 不可读；正确回滚（identity 前置+aescbc 保留）不可经变量表达，role 收敛会覆盖手工轮换。N1：config.yml 依赖
-  kubeconfigs.yml 建 kube_apiserver_config_dir，manage_kubeconfigs=false 时失败且被 no_log 屏蔽。N2：A5 仅 grep 关键词。
-  下一步：修 D3（文档或补 keys 列表）+N1+N2 后 eval r3。state BUILDING / T058 / changes_requested。
-  **增量计划 v1.31（2026-12-08，Planner）**：真机 4 轮验收（第 4–7 次 deploy）暴露系统性"配了不生效 / 缺组件"：
-  ①control-plane 仍写 bridge；②Cilium ConfigMap 点号键被 agent 当未知 flag 忽略；③`install-cni` 不装二进制（缺
-  `install-cni-binaries`）；④配置变更后未重启 DS；⑤CNI 就位后 Pod 数据面整体不通（host↔Pod / Pod↔Pod / Pod→VIP 全失败），
-  CoreDNS CrashLoop。用户新增硬要求：改完必须真正生产可用，不得每轮缺组件/工具。新增 G22–G25 / C25–C29 / A28–A32 /
-  R9–R10 / D15–D17；修订 T046（只保留 CNI 接管，CoreDNS/DNS/Pod→VIP 移出）；新增 T049（数据面根因）、T050（完整性门禁）、
-  T051（干净状态重装）；T037 标 superseded；T048 改为功能面最终验收。planned 51，active T046（r2 待评估），
-  next_action eval T046 (r2) → build T049。
-  **T034 r1 = PASS（2026-12-03，Evaluator 独立复现；不改代码）**：报告 `reports/T034-r1.md`；hard 1–15 + C1–C14 PASS；
-  回归 13 rc=0；t034 88/0；add-node 282/0/2；牙齿4类真实判红恢复。C24/A27/D14 收口。非阻塞 N1–N4；
-  受限：不跑全量 deploy、真实跨主机SSH+delegate-become+控制端sudo未真机复验、A14深度不在范围；
-  任务约定“干净工作区+HEAD=T034提交”与实际“T034未commit+untracked”不符留痕。state DONE 34/34。
-  **增量计划 v1.26（2026-12-03，Planner）**：用户实测新节点（k8s-node-02）无 CA 时 `playbooks/add-node.yml -l ...`
-  在 `add-node:validate` fail-fast（`缺少集群 CA 证书`），要求人工预分发，违背 README「只对新节点执行」一条命令承诺。
-  根因：sign 模式默认在节点本地用 CA 私钥签发，但全新节点既无 ca.crt 也无 ca.key；preissued 亦要求预分发。
-  新增 C24/A27/D14/T034：add-node 从 PKI 权威机取得既有 CA、签发并分发 kubelet 凭据；worker 不落 ca.key；
-  权威机 CA 缺失 fail fast；幂等/--check 零写入/既有节点零影响。planned 34，active T034，next_action build T034。
-  **增量计划 v1.25（2026-12-02，Planner）**：用户询问 K8s 证书过期时长与续签支持。
-  现状：`pki_ca_duration_days=3650`、`pki_cert_duration_days=3650`、`pki_renew_before_seconds=2592000`（30天）；
-  SA keypair 无有效期；证书进入窗口/过期/损坏/不匹配或 `pki_force_regen=true` 时 converge 重签；SAN 变化不自动重签。
-  缺口：无显式检查/续签入口与运维流程文档。新增 C23/A26/D13/T033；planned 33，active T033，next_action build T033。
-  **增量计划 v1.24（2026-12-02，Planner）**：补充需求——定义 SSH 用户证书签发/续签受控流程。
-  新增 C22/A25/D12/T032：受控签发/续签入口（CA 私钥外部路径、principals、identity、默认 `-V +8h` 可覆盖）、
-  fail fast、证书权限 0600、续签/轮换文档；CA 私钥不入库。planned 32，active T032，next_action build T032。
-  **T031 r2 ready_for_eval（2026-12-02，Generator）**：修 r1 MAJOR-1/2。收紧 `tests/t031` A3 模板 TrustedUserCAKeys
-  语义断言、A5 两条 fail-fast 修复提示精确断言，新增 A7 牙齿锚点；运行时代码未改。牙齿4项真实判红恢复：模板破坏/visudo
-  破坏/CA key 引用删除/首条修复提示删除均 RC=1 FAIL，恢复 PASS 42/0/0。自测 t031 ×2 42/0/0；t030 37/0 t029 34/0；A8 门禁 rc=0。
-  真机证据复用 r1（run1 changed=5 run2 changed=0，不跑全量 deploy）。契约 `contracts/T031.md` §9。
-  **T031 r1 FAIL（2026-12-02，Evaluator）**：MAJOR-1 测试牙齿过松（模板TrustedUserCAKeys破坏/首条修复提示删除未判红）；MAJOR-2 契约证据不实。报告 `reports/T031-r1.md`。
-  **增量计划 v1.23（2026-12-02，Planner）**：补充需求——新增 SSH CA 免密登录 k8s 集群节点 + 免密提权用户 role。
-  新增 C21/A24/D11/T031：独立 ssh-ca role，TrustedUserCAKeys 信任 CA 公钥、sshd 幂等校验、运维用户 sudoers NOPASSWD 幂等；
-  CA 私钥不入库，缺关键输入 fail fast。planned 31，active T031，next_action build T031。
-  **T030 ready_for_eval（2026-12-02，Generator）**：base 新增 deps（openssl/tar/unzip，OS 映射+变量覆盖+check_mode 安全），
-  pki openssl fail-fast 对齐、download 加 tar/unzip 前置诊断；t030 37/0/0 红28绿37，牙齿3项判红恢复；
-  回归 t024 29/0 t023 37/0 t025 26/0 t027 30/0，全门禁 rc=0；真机最小验证 base:deps 两次四主机 changed=0。
-  契约 `contracts/T030.md`。**未跑全量 deploy**（最小范围）。
-  **增量计划 v1.22（2026-12-02，Planner）**：补充需求——证书生成依赖 `openssl`，制品解压依赖 `tar`/`unzip`
-  （RHEL 示例包名 `tar.x86_64`/`unzip.x86_64`，实际按 OS family 映射可覆盖）。新增 C20/A23/D10/T030：
-  base/prereq 统一安装+校验，缺失 fail fast 可诊断，幂等；planned 30，active T030，next_action build T030。
-  **T029 ready_for_eval（2026-12-02，Generator）**：t029 34/0/0；t023 37/0/0、t025 26/0/0 双模式断言；
-  README/usage 按 v1.21 hybrid 默认收口（保留 cpo 说明+陈旧 Node 遗留）。真机最少次数：hybrid idem rc=0 changed=0；
-  cpo deploy rc=0（三 master 三组件 inactive，/healthz+etcd healthy；陈旧 Node 对象残留已标注）；
-  恢复 hybrid rc=0（4 Ready、三 master 污点+标签、三组件 active）。全门禁 rc=0。契约 `contracts/T029.md`。
-  **增量计划 v1.21（2026-12-01，Planner）· 用户决策 C：改为混合拓扑**。默认 `k8s_topology: hybrid`：
-  master 兼作 Node，`control-plane` play 显式装配 containerd/kubelet/kube-proxy（kubelet 凭据由 PKI 权威机分发），
-  并写 `node-role.kubernetes.io/control-plane` 标签 + `NoSchedule` 污点；业务仍只落 `[k8s_node]`。
-  `control-plane-only` 保留为可选模式（v1.19 行为不回退）。spec 改写 C4/C17/A13/A19/D6 + 新增 A22/D9；
-  roadmap 新增 T027（拓扑开关+运行时装配）、T028（污点+调度隔离）、T029（双拓扑回归+端到端验收）；
-  planned 29；active T027；next_action build T027。
-  **项目 DONE（2026-11-30）：26/26 accepted**。T026 r1 = PASS（主会话独立复现）：tests/t026 16/0/0 ×2、
-  t023/t024/t025 无回退、全门禁绿、A1/A2 牙齿真实判红并 cmp 恢复；真机 etcd active/TimeoutStartUSec=1min30s。
-  清理后冷启动 deploy rc=0（618s<900s，前 3 轮 L1 前置失败均有界 fail fast）+ 幂等 rc=0 四主机 changed=0。
-  报告 `reports/T026-r1.md`。遗留 L1（干净环境手工前置）/L2（Cilium）/L3（kube-proxy 凭据）见 handoff。
-  **T026（2026-11-30，Generator）**：红 12/4 → 绿 16/0 ×3；牙齿三向判红并 RESTORE OK。冷启动 etcd:service 有界完成、
-  健康闸门通过（前 3 次 rc=2 均为清理后 L1 前置缺失，无一次挂起）；补齐前置后 `make deploy` rc=0 / 618s < 900s、
-  三成员 healthy、`/healthz`=ok、node Ready、master 无 kubelet/containerd；幂等复跑 rc=0、四主机全 changed=0。
-  契约 `contracts/T026.md` ready_for_eval；state EVALUATING / eval_round 0 / next_action eval T026；roadmap T026 保持 todo。
-  **增量计划 v1.20（2026-11-30，Planner）**：用户清理全部 k8s 组件后手动重装，`make deploy` 永久卡在
-  `etcd:service`。根因：etcd.service `Type=notify` + `TimeoutStartSec=0`（无限），冷启动空数据目录 + peer 未就绪
-  → etcd 永不 READY → systemd 无限等 → playbook 卡死（实测 >10 分钟）。新增 C19/A21/D8/T026：启动有界 + fail fast。
-  planned 26；active T026；next_action build T026。评估已 kill 卡死进程，当前无残留。
-  **运维操作（2026-11-30）**：按用户要求已清理真机 4 节点全部 k8s 组件（服务/二进制/配置/数据/VIP/
-  iptables/CNI 接口/kubelet 挂载），未备份、不可恢复；仓库未改、state 保持 DONE 25/25。
-  下次真机验证须先重新 `make deploy`（环境前置见 T024 L1）。
-  **项目 DONE（2026-11-30）：25/25 accepted**。T025 r1 = PASS（主会话独立复现）：tests/t025 22/0/0 ×2、
-  t023 28/0/0、t024 29/0/0、全门禁绿；牙齿双向判红；三 master containerd inactive/disabled、kubelet inactive；
-  node containerd/kubelet active、Node Ready；独立真机 `make deploy` rc=0 且四主机 changed=0 failed=0。
-  报告 `reports/T025-r1.md`。遗留 L1（干净环境手工前置）/L2（Cilium 数据面）/L3（kube-proxy 凭据）见 handoff。
-  **T025（2026-11-30，Generator）**：红 18/4 → 绿 22/0/0 ×2；牙齿加回 containerd role 判红 A1（连带 A5/A6）、
-  删 guard when 判红 A2，RESTORE_OK。真机 `make deploy INVENTORY=inventory/hosts.ini` 两次 rc=0：首次四主机 failed=0、
-  三 master 各 changed=1（唯一变化为 containerd guard stop/disable，一次性收敛，契约 §5 已声明）；第二次四主机全
-  changed=0 failed=0。独立读回：三 master containerd=inactive/disabled、kubelet=inactive/not-found，node 两者 active、
-  `kubectl get nodes` 仅 node Ready、etcd 三成员 healthy、`/healthz`=ok。lint/skeleton(27/0)/full_flow static(105/0)/
-  syntax/varsdoc 全 rc=0。契约 `contracts/T025.md` ready_for_eval；state EVALUATING / eval_round 0 / next_action eval T025；
-  roadmap T025 保持 todo。
-  **增量计划 v1.19（2026-11-30，Planner）**：用户真机复跑 `make deploy` 无报错，但发现三 master 仍
-  `containerd active`——`playbooks/control-plane.yml` roles 含 `containerd`，且无任何控制面组件消费它。
-  v1.18 的 C17/A19/D6 只点名 kubelet/kube-proxy，漏列 CRI 运行时；本次显式把 containerd 归入 node 组件，
-  修订 C17/A19/D6 并新增 **T025**（control-plane 不编排 containerd + master 历史残留幂等 stop/disable +
-  真机 deploy rc=0 且 node 不受影响）。planned 25；active T025；next_action build T025。
-  **项目 DONE（2026-11-30）：24/24 accepted**。T024 r1 = PASS（主会话独立复现）：tests/t024 29/0/0 ×2、
-  牙齿判红、三 master 三 CA 指纹对齐、etcd 三成员 healthy、node Ready、master kubelet inactive；
-  独立真机 `make deploy` rc=0 且四主机 changed=0 failed=0。报告 `reports/T024-r1.md`；
-  非阻塞遗留：L1 手工前置未入库（干净环境复现未验）、L2 Cilium 数据面、L3 kube-proxy 专用凭据。
-  **T024（2026-11-30，Generator）**：红 15/14 → 绿 29/0/0 ×2；lint/skeleton(27/0)/full_flow static(105/0)/
-  syntax/varsdoc 全 rc=0。真机 `make deploy INVENTORY=inventory/hosts.ini` 三次 rc=0，末次四主机全 changed=0 failed=0；
-  三 master 三 CA sha256 逐一对齐、etcd 71/72/73 三成员 healthy、`kubectl get nodes` 仅 k8s-node-01 Ready、
-  三 master kubelet inactive。实现：pki 权威机单一来源 + 按内容收敛分发 + 收敛前 pki/etcd 备份 + SAN 漂移自愈；
-  另修独立阻塞（SELinux keepalived CIL、VIP 本地路由、iptables、node kube-proxy 凭据、最小 CNI 使 NetworkReady）。
-  契约 `contracts/T024.md` ready_for_eval；state EVALUATING / eval_round 0 / next_action eval T024；roadmap T024 保持 todo。
-  **T023 r3 = PASS（2026-11-30，主会话独立复现）**：28/0/0 ×2、lint/skeleton/static/syntax 全绿；
-  牙齿真实注入 taints/等待 Node 均判红并恢复；两次独立真机 deploy 均无 kubelet 证书/等待 Node 失败，
-  剩余 rc=2 为 control-plane post_tasks kubectl apply 的 API VIP i/o timeout（T024）。报告 `reports/T023-r3.md`；
-  state: BUILDING / T024 / next_action build T024；done_tasks 23。
-  **T023 r3（2026-11-30，Generator）· master 彻底非 Node**：先补 A11–A14（红 23/5/0 rc=1），再最小实现：
-  `control-plane.yml` roles 移除 `taints`，新增 pre_tasks（service_facts + 仅服务存在且主机不在 `[k8s_node]` 时
-  kubelet `stopped`/`enabled:false`）；保留 r2 cluster-addons 关闭；`playbooks/taints.yml` 留作混合拓扑入口；
-  `tests/e2e/full_flow.sh` 仅校准静态角色清单；`docs/usage.md` 改 B 语义。自测绿 28/0/0 ×2，lint/skeleton(27/0)/
-  full_flow static(105/0/0)/varsdoc/syntax 全 rc=0。真机 deploy rc=2：control-plane roles 全段通过，日志 0 处
-  taints/等待 Node/bad certificate，三 master kubelet inactive/not-found；唯一失败为 post_tasks `kubectl apply`
-  API VIP 10.0.0.100:6443 i/o timeout → 归因 T024（PKI/etcd/API）。契约 §10 留证；ready_for_eval / eval T023 (r3)。
-  **增量计划 v1.18（2026-11-30，Planner）· 用户决策 B**：master **彻底非 Node**——只装控制面必要组件，
-  node 只装 node 必要组件；标准拓扑不产生/不等待 master Node，taints 仅保留为显式混合拓扑入口。
-  改写 C4/C17/A13/A19/D6；新增 **C18/A20/D7**（PKI 集群一致性）与 **T024**。真机证据：三 master 的
-  kubernetes-ca/etcd-ca/front-proxy-ca 指纹互不相同（etcd peer tls: bad certificate、API 不可用），
-  属既有真实部署缺陷，T024 收口后 `make deploy` 才可 rc=0。T023 r3 验收改为「越过 control-plane 全段、
-  master 无 kubelet/非 Node、不等待 master Node」。planned 24；active T023；next_action build T023 (r3)。
-  **T023 r2 = FAIL / NEEDS_REPLAN（2026-11-30，主会话独立复现）**：D1（kubelet 证书 fail-fast）真机确认消除，
-  但暴露 spec 矛盾——A13/G8 要求 master 带 NoSchedule 污点（master 须为 Node），C17/A19 要求 master 不装 kubelet
-  （master 非 Node）→ `taints` 等待 master Node 超时，`make deploy` 仍 rc=2。Generator「etcd TLS 超范围」归因不成立
-  （r2 日志 0 处 bad certificate）。报告 `reports/T023-r2.md`；需 Planner 二选一修订 spec v1.18（A: master 装 kubelet + 补签证书；
-  B: master 非 Node + 改 taints / A13）。
-  **T023 r2（2026-11-30，Generator）**：D1（cluster-addons 无条件校验 master kubelet leaf）已按开关条件化收口，
-  D2（tests/t023 假绿）补 A5–A10 断言（红 11/6 → 绿 17/0/0）。真机 deploy 已越过 cluster-addons 全段、
-  kubelet.conf 在 3 master skipping（D1 fail-fast 消除），但仍 rc=2——失败点转至 taints，根因为 D1 掩盖的既有
-  环境故障：kubectl 前置缺失（已补装）+ etcd peer 互拒 tls:bad certificate（2026-11-27 即存在）→ 无 quorum →
-  API 不可达。此阻塞超出 T023 范围、不动 pki/etcd 产物；契约 §10 留证，交 Evaluator 判定。state `ready_for_eval` /
-  `phase: EVALUATING` / `next_action: "eval T023 (r2)"`。
-  **T023 r1 = FAIL（2026-11-27，主会话独立复现）**：静态全绿但真机 `make deploy` rc=2——cluster-addons 仍校验 master 的 kubelet 证书 leaf。
-  D1 BLOCKER（cluster-addons:validate 依赖 master kubelet 证书）+ D2 MAJOR（tests/t023 静态假绿）。报告 `reports/T023-r1.md`；state `changes_requested` / `phase: BUILDING` / `next_action: "fix T023 (r2)"`。
-  **增量计划 v1.17（2026-11-27，Planner）**：用户要求优化实测 bug——`make deploy INVENTORY=inventory/hosts.ini`
-  在 `k8s-master-0X` 报缺 kubelet 客户端证书（rc=2）。根因：`control-plane` play 含 `kubelet`，而 pki 只为 `[k8s_node]`
-  签发 kubelet 证书。新增 **T023**（spec C17/A19/D6，roadmap 增量任务表），最小修复：从 `control-plane` play 移除 `kubelet`，
-  kubelet/kube-proxy 只留 `node` play。done_tasks 保持 22；planned 23；active T023。
-  **T020 r2 = PASS（2026-11-27，主会话独立复现）**：`tests/t020` 24/0/0；D1 牙齿（真 sudo rc=0 vs mock rc=2）、D2 牙齿（去 become 落盘非 root）成立；报告 `reports/T020-r2.md`。
-  **项目 DONE：22/22 accepted**（T001–T019 + T020/T021/T022 增量闭环）。
-  **T021 r1 = PASS（2026-11-27，主会话代评）**：`tests/t021` 两次 PASS / lint rc=0 / full_flow static 103/0/0 / LICENSE+README 合规；报告 `reports/T021-r1.md`；2×MINOR（契约文件缺失、TDD 红阶段不可回放）。
-  **T022 r1 = PASS**（真实部署环境项收口）；**T020** 待 r2 评估。
-  **增量计划（2026-11-27，Planner）· plan v1.16**：用户反馈真实运行 `make deploy INVENTORY=inventory/hosts.ini`
-  问题 → 新增 **T022**（真实部署环境项收口；spec v1.16：C16；roadmap v1.16：T022；QAgate normal；验收 C16）。
-  - T021（MIT，v1.15/T021，active→T022 后暂停承载）；T020（执行身份，v1.14，待 T020 r2 eval）；T001–T019 accepted。
-  - 本次 real-run 发现并入 plan：①group_vars 须在 `inventory/group_vars/`（根级 `group_vars/` 在该
-    inventory 下不生效，VIP 未定义 → 移入后消失）；②haproxy 前端 `k8s_apiserver` 绑定 6443 失败/冲突，
-    改用 `haproxy_port`（默认 16443）；③SELinux `setsebool -P haproxy_connect_any=1`；④kubelet 证书由
-    T004/T014 签发流程。
-  - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 1` /
-    `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
-  **T037 r2 ready_for_eval（2026-12-04，Generator）**：修 r1 FAIL D1 no route / D2 CoreDNS CrashLoop / D3 kube-dns / D4 CNI!=Cilium / D5 teeth。Cilium CNI 真装（cni.install/exclusive + cilium-cni + 05-cilium + /opt/cni/bin + /etc/cni/net.d + eBPF volumes；kube-proxy-replacement=false + kube-proxy）；no route 根因=CNI=bridge+firewalld → `base_manage_firewall=true`(不改内核路由/不改 protected roles)；CoreDNS `endpoint k8s_vip + kubeconfig` + rollout restart/status；`cluster_addons_coredns_kubernetes_endpoint=cluster_addons_server`；kubelet clusterDNS→kube-dns(post-task 不改 roles/kubelet)；cilium_apply kubectl-on-master `kubectl apply -f -`；D5 CNI 牙齿 `grep -w node:cni` + copy dest + content；tests/t037 60/0 + cilium 229/0 + T034 88/0 + T035 35/0 + T036；lint/skeleton27/full_flow109/syntax/varsdoc928；roadmap `ready_for_eval`;next `eval T037 (r2)`;**不自判 PASS**。
-  **T035 ready_for_eval（2026-12-03，Generator）**：修复真实 add-node bug（非 T034 回归）：k8s-node-02 T034 自举完成但 kubelet server=k8s_vip:k8s_apiserver_port 而新节点 ip route get k8s_vip 经网关/unreachable→不注册；根因 playbooks/node.yml 有 VIP route rescue 而 add-node.yml 没有。最小改动：新增 roles/add-node/tasks/vip-route.yml + main.yml 在 cert 后接线、kubelet 之前；`add-node | 读取 API VIP 当前路由`（ip route get k8s_vip，register route，changed_when/failed_when false，check_mode false，k8s_vip 非空）+ `add-node | API VIP 被网关路由时改走本地接口`（ip route replace k8s_vip/32 dev k8s_vip_interface|default ens192，经网关 ' via ' 才触发，not ansible_check_mode --check 零写入，只改本节点，无 delegate_to）；复用 node.yml 已验证范式。不改 T034/bootstrap/validate/cert/worker-no-ca.key；不改 kubelet_apiserver_url/k8s_apiserver_port=6443/haproxy_port=16443；不硬编码 NIC；不新增变量；不切 haproxy。TDD 红17/18→绿 tests/add-node/test_t035_vip_route.sh 35/0 + 牙齿删 ip route replace 判红恢复；回归 lint/skeleton27/0/static109/0/syntax/varsdoc924/add-node282/0/2/t034 88/0。文档 docs/usage.md 加节点 VIP 路由救急 + 16443 vs 6443 澄清。契约 contracts/T035.md；state EVALUATING/ready_for_eval/eval T035；roadmap T035 保持 todo；不自判 PASS；角色隔离降级留痕。
-updated: "2026-12-09T10:40:00Z"   # ISO8601
+updated: "2026-12-09T11:10:00Z"   # ISO8601
