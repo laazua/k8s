@@ -18,7 +18,7 @@ PKI_WARN_DAYS ?= 30
 PLAYBOOKS ?= $(wildcard playbooks/*.yml)
 YAMLLINT  ?= yamllint
 .DEFAULT_GOAL := help
-.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check pki-renew smoke-e2e clean ssh-ca ssh-cert-renew add-node reset etcd-backup etcd-restore
+.PHONY: help syntax yamllint smoke deploy lint test test-download test-pki test-etcd test-ha test-control-plane test-node test-kube-proxy test-cilium test-cluster-addons test-taints test-add-node test-upgrade test-e2e test-e2e-full test-t020 test-t022 test-t023 pki-check pki-renew smoke-e2e clean ssh-ca ssh-cert-renew add-node reset etcd-backup etcd-restore upgrade rollback
 
 help: ## 显示可用目标
 	@echo "可用目标:"
@@ -92,6 +92,14 @@ pki-renew: ## K8s 证书续签闭环（检查->续签->分发->重启收敛；�
 	@echo "[提醒] 先备份 etcd/PKI；在维护窗口执行；受影响组件按控制面(etcd->apiserver->controller-manager/scheduler)->节点(kubelet/kube-proxy)滚动重启。"
 	@echo "[提醒] SAN 变化需显式 PKI_FORCE_REGEN=true（维护窗口）。续签后请验证：make pki-check && kubectl get nodes"
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/site.yml --tags pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy $(if $(PKI_FORCE_REGEN),-e pki_force_regen=$(PKI_FORCE_REGEN),)
+
+upgrade: ## 升级 K8s（需 UPGRADE_VERSION=x.y.z；可选 LIMIT/EXTRA）
+	@test -n "$(UPGRADE_VERSION)" || (echo "用法: make upgrade INVENTORY=inventory/hosts.ini UPGRADE_VERSION=1.32.13 [LIMIT=k8s_master|k8s_node] [EXTRA='-e upgrade_drain_cordon_enabled=true']"; exit 2)
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) $(if $(LIMIT),--limit $(LIMIT),) playbooks/upgrade.yml -e upgrade_version=$(UPGRADE_VERSION) $(EXTRA)
+
+rollback: ## 回滚 K8s（需 ROLLBACK_DIR=...；可选 LIMIT/EXTRA）
+	@test -n "$(ROLLBACK_DIR)" || (echo "用法: make rollback INVENTORY=inventory/hosts.ini ROLLBACK_DIR=/var/backups/kubernetes/upgrade/<ts> [LIMIT=k8s_master|k8s_node] [EXTRA=...]"; exit 2)
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) $(if $(LIMIT),--limit $(LIMIT),) playbooks/upgrade.yml -e upgrade_action=rollback -e upgrade_rollback_dir=$(ROLLBACK_DIR) $(EXTRA)
 
 lint: yamllint syntax ## 静态检查 (yamllint + syntax-check)
 
