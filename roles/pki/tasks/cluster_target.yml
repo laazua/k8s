@@ -147,6 +147,130 @@
     - not (pki_kube_proxy_unit_master.rc | default(1) == 0 and (pki_kube_proxy_unit_master.stdout | default('') | trim) == 'not-found')
   tags: ["pki", "pki:cluster"]
 
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kube-controller-manager 服务是否存在（master）"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kube-controller-manager.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_kcm_unit_master
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kube-controller-manager（master 凭据已变）"
+  ansible.builtin.systemd:
+    name: kube-controller-manager
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+    - not (pki_kcm_unit_master.rc | default(1) == 0 and (pki_kcm_unit_master.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kube-scheduler 服务是否存在（master）"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kube-scheduler.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_ks_unit_master
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kube-scheduler（master 凭据已变）"
+  ansible.builtin.systemd:
+    name: kube-scheduler
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+    - not (pki_ks_unit_master.rc | default(1) == 0 and (pki_ks_unit_master.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kubelet 服务是否存在（master，hybrid）"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kubelet.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_kubelet_unit_master
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kubelet（master 凭据已变，hybrid）"
+  ansible.builtin.systemd:
+    name: kubelet
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+    - not (pki_kubelet_unit_master.rc | default(1) == 0 and (pki_kubelet_unit_master.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 探测 etcd 服务是否存在（master）"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - etcd.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_etcd_unit_master
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 etcd（master 证书已变）"
+  ansible.builtin.systemd:
+    name: etcd
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+    - not (pki_etcd_unit_master.rc | default(1) == 0 and (pki_etcd_unit_master.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
 - name: "pki:cluster:{{ pki_target_host }} | 探测 kubelet 服务是否存在"
   ansible.builtin.command:
     argv:

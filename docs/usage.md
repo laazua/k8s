@@ -682,40 +682,55 @@ make pki-check PKI_DIR=/etc/kubernetes/pki PKI_WARN_DAYS=30
 
 输出每张证书的状态与剩余天数：`OK`（窗口外）、`WARN`（窗口内）、`EXPIRED`（已过期）、`INVALID`（无法解析）。存在 `WARN/EXPIRED/INVALID` 时退出码 1；目录不存在或无证书时退出码 2。建议纳入日常巡检/监控。
 
-### 续签
+### 续签闭环（检查 -> 续签 -> 分发 -> 重启 -> 验证）
 
-续签复用 `pki` role 的幂等重签能力，不需要手工逐文件执行 openssl：
+`pki` role 负责证书重签与按内容分发（权威机单一来源）；`make pki-renew` 以薄封装执行 `site.yml` 的 `pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy` tags，让证书消费角色同步刷新运行时证书/kubeconfig 并按需重启。
 
+**执行前（维护窗口）**
+- 备份：`/etc/kubernetes/pki` 与 etcd 数据目录（`/var/lib/etcd`，或 `k8s_etcd_data_dir`）；确认有回滚窗口。
+- 选择维护窗口：续签/重启会滚动影响控制面与节点组件，避免业务高峰。
+
+**1) 检查**
 ```bash
-# 普通续签：证书进入续期窗口/过期/不匹配时自动重签
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags pki
-
-# 强制重签（例如 SAN 集合变化；属于破坏性操作，务必在维护窗口执行）
-ansible-playbook -i inventory/hosts.ini playbooks/site.yml --tags pki -e pki_force_regen=true
+# 预警窗口默认 30 天（对应 pki_renew_before_seconds）
+make pki-check PKI_DIR=/etc/kubernetes/pki PKI_WARN_DAYS=30
+# 或：scripts/pki_cert_check.sh --dir /etc/kubernetes/pki --warn-days 30
 ```
 
-边界：
+**2) 续签 + 分发 + 组件收敛（推荐入口）**
+```bash
+# 普通续签：进入续期窗口/过期/损坏/不匹配/CA 重建时自动重签；未变更保持 changed=0
+make pki-renew INVENTORY=inventory/hosts.ini
 
+# SAN 变化/强制重签（破坏性，维护窗口）：显式 force_regen
+make pki-renew INVENTORY=inventory/hosts.ini PKI_FORCE_REGEN=true
+# 等价 ansible 命令（同样的 tags 闭环）
+ansible-playbook -i inventory/hosts.ini playbooks/site.yml \
+  --tags pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy \
+  [-e pki_force_regen=true]
+```
+
+**分发/重启清单（按实际影响，幂等）**
+- 分发（pki 单一来源，按内容一致才写入）：master 全量 PKI；node 仅 `ca.crt` + 本节点 kubelet 证书/私钥 + kube-proxy 证书/私钥。
+- 权威机：证书变更时重载 `kube-apiserver`（证书文件直读）；其余组件由对应角色在同一 play 中刷新配置/kubeconfig 后按需重启。
+- 其它 master（sync 发生时）：重载 `kube-apiserver`/`kube-controller-manager`/`kube-scheduler`/`etcd`/`kube-proxy`，以及 hybrid master 的 `kubelet`（服务存在才重启）。
+- node（sync 发生时）：重载 `kubelet`/`kube-proxy`（服务存在才重启）。
+- etcd 运行时证书由 `etcd` role 从 PKI 源复制到运行时目录，变更时触发滚动重启（受 etcd role 逻辑保护）。
+
+**3) 验证**
+```bash
+make pki-check PKI_DIR=/etc/kubernetes/pki PKI_WARN_DAYS=30
+kubectl get nodes -o wide
+kubectl get --raw='/readyz?verbose'   # 控制面可达时
+```
+
+边界/注意事项：
 - 仍有效且与私钥匹配的证书不会被覆盖；只有窗口内/过期/损坏/不匹配/CA 重建才重签。
 - **SAN 集合变化不会自动触发重签**，必须显式 `pki_force_regen=true`（或删除旧证书）；例外：apiserver 证书若缺少 `k8s_vip`，role 会自动删除旧 apiserver 证书令其按当前 SAN 重签。
-- CA 私钥仅在缺失或与证书不匹配时重建；CA 重建会连带重签其签发的 leaf。
+- CA 私钥仅在缺失或与证书不匹配时重建；CA 重建会连带重签其签发的 leaf（影响面大，务必备份并在维护窗口执行）。
 - 强制重签可能造成组件短暂不可用；不要在生产高峰执行。
-
-### 续签后组件重启
-
-证书在进程启动时读取；重签后需滚动重启相关组件（一次一个节点/实例，确认健康后再继续），避免同时中断控制面或 etcd quorum：
-
-```bash
-# 控制面（先 etcd 单实例滚动，再 apiserver/controller-manager/scheduler）
-sudo systemctl list-units 'etcd*' --no-legend   # 找到实际 unit
-sudo systemctl restart etcd.service             # 默认 per-host；co-located 为 etcd-<member>.service
-sudo systemctl restart kube-apiserver kube-controller-manager kube-scheduler
-
-# 工作节点（kubelet / kube-proxy）
-sudo systemctl restart kubelet kube-proxy
-```
-
-`admin.conf` / `kubelet.conf` / `kube-proxy.conf` 等 kubeconfig 内嵌的客户端证书由同一 PKI 文件渲染；续签后同样需要重启使用它们的组件。重启后执行 `scripts/pki_cert_check.sh` 与 `kubectl get nodes` 验证。
+- 重启顺序建议：控制面先 `etcd`（逐实例/确认 quorum）再 `kube-apiserver`/`kube-controller-manager`/`kube-scheduler`，最后节点 `kubelet`/`kube-proxy`；`make pki-renew` 已按组件角色收敛，仍应在维护窗口滚动执行并逐步验证。
+- `admin.conf` / `controller-manager.conf` / `scheduler.conf` / `kubelet.conf` / `kube-proxy.conf` 等 kubeconfig 由角色按证书内容渲染；续签后需一并刷新（`pki-renew` 已覆盖）。
 
 ## Secrets at-rest 加密（apiserver）
 

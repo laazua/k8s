@@ -83,3 +83,9 @@
     group: "{{ pki_file_group }}"
   when: pki_sa_needs_pub
   tags: ["pki", "pki:sa"]
+
+- name: "pki:sa | 标记证书变更（SA 密钥对变更触发续签闭环重启）"
+  ansible.builtin.set_fact:
+    pki_any_cert_changed: true
+  when: (pki_sa_needs_key | bool) or (pki_sa_needs_pub | bool)
+  tags: ["pki", "pki:sa"]

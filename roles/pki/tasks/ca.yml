@@ -87,3 +87,9 @@
          | combine({ pki_ca_name: ((pki_ca_cert_before.stat.checksum | default('__MISSING__'))
                                    != (pki_ca_cert_after.stat.checksum | default('__MISSING__'))) }) }}
   tags: ["pki", "pki:ca"]
+
+- name: "pki:ca | 标记证书变更（CA 重建触发续签闭环重启）"
+  ansible.builtin.set_fact:
+    pki_any_cert_changed: true
+  when: pki_ca_rebuilt[pki_ca_name] | default(false) | bool
+  tags: ["pki", "pki:ca"]

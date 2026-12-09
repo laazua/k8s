@@ -46,6 +46,11 @@
   ansible.builtin.include_tasks: facts.yml
   tags: ["pki", "pki:facts"]
 
+- name: "pki:facts | 初始化证书变更标记（续签闭环重启门控）"
+  ansible.builtin.set_fact:
+    pki_any_cert_changed: false
+  tags: ["pki", "pki:facts"]
+
 - name: "pki:dirs | 创建 PKI 目录（{{ pki_dir_mode }}）"
   ansible.builtin.file:
     path: "{{ item }}"
@@ -92,6 +97,14 @@
     - (k8s_vip | default('') | length) > 0
     - pki_apiserver_san_text.rc == 0
     - k8s_vip not in (pki_apiserver_san_text.stdout | default(''))
+  tags: ["pki", "pki:cert"]
+
+- name: "pki:cert | 标记证书变更（SAN 漂移触发续签闭环重启）"
+  ansible.builtin.set_fact:
+    pki_any_cert_changed: true
+  when:
+    - pki_apiserver_san_removed is defined
+    - pki_apiserver_san_removed.changed | default(false) | bool
   tags: ["pki", "pki:cert"]
 
 - name: "pki:cert | 签发组件证书（数据驱动：{{ pki_certs | length }} 张；仅权威机）"

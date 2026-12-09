@@ -711,3 +711,41 @@ apiserver 显式校验 kubelet 服务端证书 CA（默认启用、可配置）�
 
 ### 下一步
 Evaluator：`eval T062 (r1)`（按 contracts/T062.md 独立复现）。Generator 不自判 PASS。
+
+## [2026-12-09] Generator · T063 ready_for_eval（P1 证书续签闭环 检查->续签->分发->重启）
+
+### 做了什么
+- `Makefile`：`pki-renew` 保持薄封装，tags 从仅 `pki` 扩展为 `pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy`；echo 提示补充备份/维护窗口/滚动顺序/验证。
+- `roles/pki/tasks/main.yml`：初始化 `pki_any_cert_changed: false`；SAN 漂移删除 apiserver 证书时标记 changed。
+- `roles/pki/tasks/{ca.yml,cert.yml,sa.yml}`：CA 重建/leaf 重签/SA key 变更时标记 `pki_any_cert_changed: true`（续签闭环重启门控）。
+- `roles/pki/tasks/cluster_target.yml`：master scope sync 分发后（服务存在门控）重启 `kube-apiserver`/`kube-proxy`/`kube-controller-manager`/`kube-scheduler`/`kubelet`(hybrid)/`etcd`；node scope 仍重启 `kubelet`/`kube-proxy`。
+- `roles/pki/tasks/cluster.yml`：authority 侧证书变更时按服务存在门控重启 `kube-apiserver`（证书文件直读）；其余组件由 broadened-tags 对应角色收敛重启。
+- `roles/kube-apiserver/tasks/kubeconfig_one.yml`：渲染 kubeconfig 后在变更时设置 `kube_apiserver_kubeconfigs_changed` fact。
+- `roles/kube-controller-manager/tasks/config.yml`、`roles/kube-scheduler/tasks/config.yml`：当 kubeconfig 变更 fact 为真时 notify 重启（覆盖证书续签后 kubeconfig 刷新）。
+- `docs/usage.md`：将“续签/续签后组件重启”收敛为可执行闭环（检查->续签->分发->重启->验证），含备份、维护窗口、force_regen、分发/重启清单、验证命令。
+- 测试：新增 `tests/t063/test_t063_pki_renew_closure.sh`。
+
+### TDD 红/绿/牙齿
+- 红：`bash tests/t063/test_t063_pki_renew_closure.sh` → **19 PASS / 11 FAIL（EXIT=1）**（tags 未覆盖组件、master 缺 cm/scheduler/etcd/kubelet 重启、无 authority 变更标记/门控、docs 缺 make pki-renew 闭环入口）。
+- 绿：**33 PASS / 0 FAIL（EXIT=0）**。
+- 牙齿（>=3，真实判红后恢复）：
+  1. `pki-renew` tags 回退为仅 `--tags pki` → **27 PASS / 6 FAIL**（TOOTH1_EXIT=1），恢复绿。
+  2. 删除 master scope kubelet restart 块（`cluster_target.yml`）→ **32 PASS / 1 FAIL**（TOOTH2_EXIT=1），恢复绿。
+  3. 删除 `cluster.yml` 中 `pki_any_cert_changed` 门控 → **32 PASS / 1 FAIL**（TOOTH3_EXIT=1），恢复绿。
+
+### 门禁/回归
+- `tests/t063` 33/0；回归 `t058 21/0`、`t059 22/0`、`t060 16/0`、`t062 9/0`。
+- `PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make lint` rc=0；`... make syntax INVENTORY=inventory/hosts.ini` rc=0（10/10 playbooks OK）。
+- `python3 scripts/gen_vars_doc.py --check` rc=0（978 变量一致）。
+
+### 改动文件
+`Makefile`、`roles/pki/tasks/{main.yml,cluster.yml,cluster_target.yml,ca.yml,cert.yml,sa.yml}`、`roles/kube-apiserver/tasks/kubeconfig_one.yml`、`roles/kube-controller-manager/tasks/config.yml`、`roles/kube-scheduler/tasks/config.yml`、`docs/usage.md`、`tests/t063/test_t063_pki_renew_closure.sh`、`docs/harness/state/{contracts/T063.md,state.yaml,roadmap.md,handoff.md}`。
+
+### 风险/遗留
+- 未实机验证（静态+lint/syntax）；真实续签需在维护窗口滚动执行并观察组件健康。
+- `--tags pki` 单独运行仅做 PKI 生成/分发与 authority apiserver 条件重启，不会完整触发组件角色收敛；闭环入口以 `make pki-renew`（broadened tags）为准。
+- authority 侧 etcd/kubelet/kube-proxy/cm/scheduler 的实际刷新依赖 broadened-tags 对应角色（时序正确）；pki 仅直接重启 authority apiserver（证书文件直读）。
+- 未触碰 T037 脏文件；未改 spec/其他任务代码。
+
+### 下一步
+Evaluator：`eval T063 (r1)`（按 `contracts/T063.md` 独立复现）。Generator 不自判 PASS。

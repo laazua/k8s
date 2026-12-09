@@ -13,12 +13,30 @@
     pki_cluster_backup_timestamp: "{{ lookup('pipe', 'date +%Y%m%d%H%M%S') }}"
   tags: ["pki", "pki:cluster"]
 
-- name: "pki:cluster | 重载权威机 kube-apiserver（SAN 漂移自愈后加载新证书）"
+- name: "pki:cluster | 探测权威机 kube-apiserver 服务（证书变更重启门控）"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kube-apiserver.service
+  register: pki_authority_apiserver_unit
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: pki_any_cert_changed | default(false) | bool
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster | 证书变更后重载权威机 kube-apiserver（证书文件直读）"
   ansible.builtin.systemd:
     name: kube-apiserver
     state: restarted
     daemon_reload: true
-  when: pki_apiserver_san_removed is defined and (pki_apiserver_san_removed.changed | bool)
+  when:
+    - pki_any_cert_changed | default(false) | bool
+    - not (pki_authority_apiserver_unit.rc | default(1) == 0 and (pki_authority_apiserver_unit.stdout | default('') | trim) == 'not-found')
   tags: ["pki", "pki:cluster"]
 
 - name: "pki:cluster | 读取权威机全部 PKI 产物（base64，仅内存）"

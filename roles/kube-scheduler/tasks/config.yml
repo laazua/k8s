@@ -21,3 +21,11 @@
     group: "{{ kube_scheduler_root_group }}"
   notify: "kube-scheduler:restart"
   tags: ["kube-scheduler", "kube-scheduler:config"]
+
+- name: "kube-scheduler:config | kubeconfig 刷新后触发重启（证书续签闭环）"
+  ansible.builtin.debug:
+    msg: "kubeconfig 已刷新，通知 kube-scheduler 重启"
+  changed_when: true
+  notify: "kube-scheduler:restart"
+  when: kube_apiserver_kubeconfigs_changed | default(false) | bool
+  tags: ["kube-scheduler", "kube-scheduler:config"]

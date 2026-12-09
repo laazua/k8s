@@ -21,3 +21,11 @@
     group: "{{ kube_controller_manager_root_group }}"
   notify: "kube-controller-manager:restart"
   tags: ["kube-controller-manager", "kube-controller-manager:config"]
+
+- name: "kube-controller-manager:config | kubeconfig 刷新后触发重启（证书续签闭环）"
+  ansible.builtin.debug:
+    msg: "kubeconfig 已刷新，通知 kube-controller-manager 重启"
+  changed_when: true
+  notify: "kube-controller-manager:restart"
+  when: kube_apiserver_kubeconfigs_changed | default(false) | bool
+  tags: ["kube-controller-manager", "kube-controller-manager:config"]

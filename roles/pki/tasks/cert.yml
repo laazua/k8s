@@ -118,3 +118,9 @@
     group: "{{ pki_file_group }}"
   when: pki_cert_needs_issue
   tags: ["pki", "pki:cert"]
+
+- name: "pki:cert | 标记证书变更（重签/重建触发续签闭环重启）"
+  ansible.builtin.set_fact:
+    pki_any_cert_changed: true
+  when: (pki_cert_needs_key | bool) or (pki_cert_needs_issue | bool)
+  tags: ["pki", "pki:cert"]

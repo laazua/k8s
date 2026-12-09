@@ -67,10 +67,11 @@ add-node: ## 新增 worker 节点（需 NODE=<name>；仅作用于该节点）
 	@test -n "$(NODE)" || (echo "用法: make add-node INVENTORY=inventory/hosts.ini NODE=k8s-node-02 [EXTRA='-e k8s_vip_interface=ens192']"; exit 2)
 	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/add-node.yml -l $(NODE) $(EXTRA)
 
-pki-renew: ## K8s 证书续签（site.yml --tags pki；提醒滚动重启）
-	@echo "[提醒] 将执行证书检查/续签（site.yml --tags pki）；不会重建 CA。"
-	@echo "[提醒] 续签后需按控制面->kubelet/kube-proxy 顺序滚动重启相关组件；SAN 变化需维护窗口并加 PKI_FORCE_REGEN=true 强制重签。"
-	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/site.yml --tags pki $(if $(PKI_FORCE_REGEN),-e pki_force_regen=$(PKI_FORCE_REGEN),)
+pki-renew: ## K8s 证书续签闭环（检查->续签->分发->重启收敛；提醒滚动顺序）
+	@echo "[提醒] 将执行证书续签闭环：检查/续签(pki) + 运行时分发/配置收敛(etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy)。"
+	@echo "[提醒] 先备份 etcd/PKI；在维护窗口执行；受影响组件按控制面(etcd->apiserver->controller-manager/scheduler)->节点(kubelet/kube-proxy)滚动重启。"
+	@echo "[提醒] SAN 变化需显式 PKI_FORCE_REGEN=true（维护窗口）。续签后请验证：make pki-check && kubectl get nodes"
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/site.yml --tags pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy $(if $(PKI_FORCE_REGEN),-e pki_force_regen=$(PKI_FORCE_REGEN),)
 
 lint: yamllint syntax ## 静态检查 (yamllint + syntax-check)
 

@@ -2,11 +2,11 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING           # T062 r1 PASS；下一任务 T063
+phase: EVALUATING          # T063 ready_for_eval；等待 eval r1
 active_task: T063
-contract_status: accepted
+contract_status: ready_for_eval
 eval_round: 1
-next_action: "build T063"
+next_action: "eval T063 (r1)"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
@@ -40,6 +40,7 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T063 ready_for_eval（2026-12-09，Generator）**：证书续签闭环。`make pki-renew` 扩展为 `--tags pki,etcd,kube-apiserver,kube-controller-manager,kube-scheduler,kubelet,kube-proxy`（薄封装）；pki cluster_target master sync 增加 cm/scheduler/kubelet(hybrid)/etcd 重启（sync+服务存在门控）；pki 标记 `pki_any_cert_changed`（CA/leaf/SA/SAN 漂移）并在 authority 变更时重启 apiserver；kube-apiserver kubeconfig 渲染设置变更 fact，cm/scheduler 角色收到后 notify 重启。docs/usage.md 补“检查->续签->分发->重启->验证”闭环、备份/维护窗口/force_regen/分发重启清单。TDD 红 19/11 -> 绿 33/0；牙齿3（tags 仅 pki→27/6、删 master kubelet restart→32/1、删 authority 变更门控→32/1）判红恢复。回归 t058 21/0、t059 22/0、t060 16/0、t062 9/0；lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。未实机。契约 `contracts/T063.md`；next `eval T063 (r1)`。
   **T062 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T062-r1.md`。门禁：t062 9/0、t058 21/0、t059 22/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。牙齿 3（默认置空→7/2、删 facts flag→5/4、删 validate 校验→8/1）均判红恢复，受测文件 diff 干净。语义：flag 默认指向集群 CA（client_ca_file）、非空启用/置空禁用（facts+validate 一致）、自定义路径 fail-fast；无无关变更。未实机滚动。state BUILDING/T063/accepted；next build T063；done_tasks 60。
   **T062 ready_for_eval（2026-12-09，Generator）**：apiserver 增加 `--kubelet-certificate-authority`（默认 `{{ kube_apiserver_client_ca_file }}`，非空启用/可置空禁用）+ validate 自定义路径 fail-fast。TDD 红 2/7 → 绿 9/0；牙齿 3（默认置空→7/2、删 facts flag→5/4、删 validate 校验→8/1）均判红恢复。回归 t058 21/0、t059 22/0；lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致（已 regen）。未实机滚动。契约 `contracts/T062.md`；state EVALUATING/T062/ready_for_eval；next `eval T062 (r1)`。
   **T061 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T061-r1.md`。门禁：t061 19/0、t058 21/0、t059 22/0、t060 16/0、t053 24/0、lint rc=0、syntax rc=0(10/10)、vars-doc 977 一致。牙齿 3（默认 endpoint 改回 server / 去 configmap kubeconfig 门控 / 去 volume 门控）均判红（17/2,17/2,18/1），恢复后 diff 干净。语义：默认完整 manifest 无 admin/kubeconfig/client-cert；回退开关可启用；RBAC SA+endpointslices 保留；无 CNI/VIP 变更。未实机滚动。state BUILDING / T062 / accepted；next build T062。
