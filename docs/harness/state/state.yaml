@@ -2,15 +2,15 @@
 # 规则：每次会话开始先读本文件；结束时必须更新。字段保持机器可读、简短。
 # 角色可写字段见 docs/harness/roles/*.md。禁止手工随意改语义。
 
-phase: BUILDING         # T059 r1 = PASS；T060 待 build
-active_task: T060
-contract_status: ready_for_eval
-eval_round: 1
-next_action: "build T060"
+phase: BUILDING         # T060 r1 = PASS；T061 待 build
+active_task: T061
+contract_status: ready
+eval_round: 0
+next_action: "build T061"
 
 # 计划摘要（planner 写）
 planned_tasks: 64
-done_tasks: 57         # T001–T036 + T038–T054 + T056-T059 done；T037 superseded；T060-T066 todo
+done_tasks: 58         # T001–T036 + T038–T054 + T056-T060 done；T037 superseded；T061-T066 todo
 critical_path: [T001, T002, T003, T004, T006, T007, T008, T009, T010, T011, T012, T014, T015, T016, T020, T021, T022, T023, T024, T025, T027, T028, T029, T030, T031, T032, T033, T034, T046, T049, T050, T048]
 
 # 冻结的默认决策（planner 写，供下游一致引用）
@@ -40,6 +40,13 @@ defaults:
 blockers:
   - "T037 两处脏文件（contracts/T037.md M、reports/T037-r5.md ??）不得混入提交"
 notes: |
+  **T060 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T060-r1.md`。门禁：t060 16/0、t058 21/0、t059 22/0、
+  lint rc=0、syntax rc=0（10/10）、vars-doc 977 一致。牙齿 4 项（默认 mode 改回 source、删 PKI kube-proxy cert 条目、
+  删 node scope kube-proxy key/cert 分发、删 RBAC kube-proxy 绑定）均 rc=1 判红、恢复后 `git diff --` 为空。
+  沙箱渲染（localhost template，/tmp/opencode）产物 0600，含 server/CA/cert/key/system:kube-proxy。语义：CN/O 与 RBAC User/ClusterRole(system:node-proxier) 匹配；
+  node scope 覆盖 k8s_node worker、master scope 全量 PKI 已含 kube-proxy；master/node 证书变更均探测并重启 kube-proxy（not-found 保护）；node.yml DNS lookup 仍
+  delegate_to master 读 admin.conf，embedded 默认不向节点分发 admin.conf；source 回退保留。非阻塞：add-node.yml 仍无条件分发 admin.conf（N1，与 node.yml 口径不一致）；
+  测试未断言 node.yml/add-node source 门控（N2）；RBAC 依赖内置 system:node-proxier（N3）。state BUILDING / T061 / ready；next_action build T061。
   **T059 r1 = PASS（2026-12-09，Evaluator 独立复现）**：报告 `reports/T059-r1.md`。门禁：t059 22/0、t058 21/0、t053 24/0、
   lint rc=0、syntax rc=0（10/10）、vars-doc 977 一致。牙齿 4 项（删 `--audit-policy-file`、删 `--audit-log-maxbackup`、
   去掉 policy 渲染 when 门控、去掉 facts audit 门控→关闭态漏 flag）均 rc=1 判红、恢复后 diff 干净。沙箱实跑
