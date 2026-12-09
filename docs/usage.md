@@ -745,6 +745,10 @@ sudo systemctl restart kubelet kube-proxy
 - **敏感数据**：默认策略会把 secrets/configmaps 的请求/响应体写入日志（仅 root 可读）；若不允许落盘敏感值，用 `kube_apiserver_audit_policy` 覆盖并把这两类资源改为 `level: Metadata`。
 - **生效**：策略/参数变化由 handler 触发 `kube-apiserver` 重启。
 
+## kube-proxy 凭据（最小权限）
+
+默认 `kube_proxy_kubeconfig_source_mode=embedded`：由 PKI 签发专用客户端证书（`CN=system:kube-proxy`，`O=system:node-proxier`）并渲染 kube-proxy kubeconfig（0600），不再默认使用 `admin.conf`。RBAC 由 `cluster-addons` 渲染 `ClusterRoleBinding/kube-proxy` 绑定内置 `system:node-proxier` ClusterRole。排障回退可显式设 `kube_proxy_kubeconfig_source_mode=source`（不建议生产）。
+
 ## 已知限制
 
 本仓库的验收在**单宿主**沙箱中真实执行（真实 etcd/apiserver/kubelet/containerd 进程，

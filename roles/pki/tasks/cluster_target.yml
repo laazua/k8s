@@ -16,7 +16,9 @@
                   | map(attribute='cert') | list)
                + (pki_kubelet_cert_items
                   | selectattr('name', 'equalto', 'kubelet/' ~ pki_target_host)
-                  | map(attribute='key') | list)) }}
+                  | map(attribute='key') | list)
+               + (pki_certs | selectattr('name', 'equalto', 'kube-proxy') | map(attribute='cert') | list)
+               + (pki_certs | selectattr('name', 'equalto', 'kube-proxy') | map(attribute='key') | list)) }}
   tags: ["pki", "pki:cluster"]
 
 - name: "pki:cluster:{{ pki_target_host }} | 读取权威机各产物 sha256"
@@ -114,6 +116,37 @@
     - not (pki_apiserver_unit.rc | default(1) == 0 and (pki_apiserver_unit.stdout | default('') | trim) == 'not-found')
   tags: ["pki", "pki:cluster"]
 
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kube-proxy 服务是否存在（master）"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kube-proxy.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_kube_proxy_unit_master
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kube-proxy（master 凭据已变）"
+  ansible.builtin.systemd:
+    name: kube-proxy
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'master'
+    - not (pki_kube_proxy_unit_master.rc | default(1) == 0 and (pki_kube_proxy_unit_master.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
 - name: "pki:cluster:{{ pki_target_host }} | 探测 kubelet 服务是否存在"
   ansible.builtin.command:
     argv:
@@ -143,4 +176,35 @@
     - pki_target_needs_sync | bool
     - pki_target_scope == 'node'
     - not (pki_kubelet_unit.rc | default(1) == 0 and (pki_kubelet_unit.stdout | default('') | trim) == 'not-found')
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 探测 kube-proxy 服务是否存在"
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - -p
+      - LoadState
+      - --value
+      - kube-proxy.service
+  delegate_to: "{{ pki_target_host }}"
+  register: pki_kube_proxy_unit
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'node'
+  tags: ["pki", "pki:cluster"]
+
+- name: "pki:cluster:{{ pki_target_host }} | 重载 kube-proxy（node 凭据已变）"
+  ansible.builtin.systemd:
+    name: kube-proxy
+    state: restarted
+    daemon_reload: true
+  delegate_to: "{{ pki_target_host }}"
+  when:
+    - pki_target_needs_sync | bool
+    - pki_target_scope == 'node'
+    - not (pki_kube_proxy_unit.rc | default(1) == 0 and (pki_kube_proxy_unit.stdout | default('') | trim) == 'not-found')
   tags: ["pki", "pki:cluster"]

@@ -656,7 +656,7 @@
 | `kube_proxy_unit_name` | `kube-proxy.service` | - |
 | `kube_proxy_unit_path` | `"{{ kube_proxy_unit_dir }}/{{ kube_proxy_unit_name }}"` | - |
 | `kube_proxy_unit_mode` | `"0644"` | - |
-| `kube_proxy_kubeconfig_source_mode` | `source` | source  : 复制既有 kubeconfig（默认 T007 的 admin.conf；生产应换专用凭据） embedded: 由 ca/cert/key 渲染内嵌证书的 kubeconfig（证书由 PKI 签发，本 role 只消费） |
+| `kube_proxy_kubeconfig_source_mode` | `embedded` | embedded: 由 ca/cert/key 渲染内嵌证书的 kubeconfig（默认；证书由 PKI 签发，本 role 只消费） source  : 复制既有 kubeconfig（排障回退；默认关闭，不建议生产使用 admin.conf） |
 | `kube_proxy_kubeconfig_source` | `"{{ kube_proxy_config_dir }}/admin.conf"` | - |
 | `kube_proxy_kubeconfig_user` | `"system:kube-proxy"` | - |
 | `kube_proxy_pki_dir` | `"{{ kube_proxy_config_dir }}/pki"` | - |

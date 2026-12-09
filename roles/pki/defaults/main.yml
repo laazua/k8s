@@ -185,3 +185,11 @@ pki_certs:
     ca: etcd
     extended_key_usage: clientAuth
     sans: []
+  - name: kube-proxy
+    cert: "{{ pki_dir }}/kube-proxy.crt"
+    key: "{{ pki_dir }}/kube-proxy.key"
+    common_name: "system:kube-proxy"
+    organization: "system:node-proxier"
+    ca: kubernetes
+    extended_key_usage: clientAuth
+    sans: []

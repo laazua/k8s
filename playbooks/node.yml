@@ -22,7 +22,7 @@
   vars:
     pki_authority_host: "{{ (groups['k8s_master'] | default([])) | first | default(inventory_hostname) }}"
   pre_tasks:
-    - name: "node | 从 PKI 权威机读取 admin.conf（kube-proxy 引导凭据）"
+    - name: "node | 从 PKI 权威机读取 admin.conf（kube-proxy 引导凭据，source 回退模式）"
       ansible.builtin.slurp:
         src: "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
       delegate_to: "{{ pki_authority_host }}"
@@ -30,6 +30,7 @@
       changed_when: false
       check_mode: false
       no_log: true
+      when: (kube_proxy_kubeconfig_source_mode | default('embedded')) == 'source'
       tags: [node, "node:credentials"]
 
     - name: "node | 确保配置目录存在"
@@ -74,7 +75,7 @@
         state: absent
       tags: [node, "node:cni"]
 
-    - name: "node | 分发 admin.conf 到工作节点（0600 root:root）"
+    - name: "node | 分发 admin.conf 到工作节点（0600 root:root，source 回退模式）"
       ansible.builtin.copy:
         content: "{{ node_admin_conf_blob.content | b64decode }}"
         dest: "{{ k8s_config_dir | default('/etc/kubernetes') }}/admin.conf"
@@ -82,6 +83,7 @@
         owner: root
         group: root
       no_log: true
+      when: (kube_proxy_kubeconfig_source_mode | default('embedded')) == 'source'
       tags: [node, "node:credentials"]
     # D3/T037：kubelet clusterDNS → kube-dns service（模板化渲染，避免 post_task blockinfile
     # 与 kubelet config 模板振荡导致非幂等；kube-dns service 由 control-plane 已创建）。

@@ -1,3 +1,21 @@
+## [2026-12-09] Generator · T060 kube-proxy 最小权限 kubeconfig（ready_for_eval）
+
+- 目标：kube-proxy 默认不再用 admin.conf；改专用 `system:kube-proxy` 证书+kubeconfig（0600）+ 最小 RBAC。
+- 变更：
+  - `roles/kube-proxy/defaults/main.yml`：`kube_proxy_kubeconfig_source_mode` 默认 `embedded`（source 保留为排障回退）。
+  - `roles/pki/defaults/main.yml`：`pki_certs` 新增 `kube-proxy`（CN=system:kube-proxy, O=system:node-proxier, clientAuth, kubernetes CA）。
+  - `roles/pki/tasks/cluster_target.yml`：node scope 分发增加 kube-proxy cert/key；master/node 凭据变更时探测并重启 kube-proxy（若 unit 存在）。
+  - `roles/cluster-addons/templates/rbac.yaml.j2`：新增 `ClusterRoleBinding/kube-proxy` -> 内置 `ClusterRole/system:node-proxier`（User system:kube-proxy）。
+  - `playbooks/node.yml`：admin.conf slurp/copy 仅在 source 回退模式执行（embedded 默认不再向节点分发 admin.conf 作 kube-proxy 凭据；DNS lookup 仍在 master 上通过 delegate_to 读取 master admin.conf）。
+  - `docs/usage.md` + `docs/variables.md`（regen）同步。
+  - `tests/t060/test_t060_kube_proxy_least_privilege.sh`：16 条静态断言。
+- TDD 红：10 FAIL（默认 source、无 PKI cert/分发、无 RBAC、无 docs）。绿：16 PASS。
+- 牙齿：①mode 改回 source→15/1 FAIL；②去掉 node sync kube-proxy key→15/1；③删 RBAC system:kube-proxy→15/1；恢复后 16/0。
+- 回归：t058 21/0、t059 22/0、t053 24/0。
+- 门禁：`PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make lint` rc=0（syntax 10/10）；`gen_vars_doc.py --check` rc=0（977 变量）。
+- 风险：认证路径变更，真实集群需滚动（PKI 先签发/分发再切换 kube-proxy）；source 回退保留。未实跑集群。
+- 下一步：eval T060 (r1)。
+
 ## [2026-12-09] Evaluator · T058 r3 PASS（accepted / done）
 - 结论：PASS（报告 `docs/harness/state/reports/T058-r3.md`）。D3 闭合：真实 role 渲染 rotate=`[aescbc(keys key2,key1),identity]`、rollback=`[identity,aescbc(keys key2,key1)]`，与 `usage.md:727-734` 一致；无“删 aescbc 即可回滚”错误表述。
 - N1 闭合：`config.yml:7-14` 显式建 `kube_apiserver_config_dir`，`manage_kubeconfigs=false` 首跑成功、二跑 `changed=0`。N2 闭合（基本）：`render_check.py` 实渲染语义。

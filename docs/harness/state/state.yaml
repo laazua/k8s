@@ -4,7 +4,7 @@
 
 phase: BUILDING         # T059 r1 = PASS；T060 待 build
 active_task: T060
-contract_status: accepted
+contract_status: ready_for_eval
 eval_round: 1
 next_action: "build T060"
 
@@ -198,7 +198,7 @@ notes: |
     inventory 下不生效，VIP 未定义 → 移入后消失）；②haproxy 前端 `k8s_apiserver` 绑定 6443 失败/冲突，
     改用 `haproxy_port`（默认 16443）；③SELinux `setsebool -P haproxy_connect_any=1`；④kubelet 证书由
     T004/T014 签发流程。
-  - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 0` /
+  - state：`phase: BUILDING` / `active_task: T022` / `contract_status: none` / `eval_round: 1` /
     `next_action: "build T022"` / `planned_tasks: 21`（T020/T021/T022 在承载，done=19）。
   **T037 r2 ready_for_eval（2026-12-04，Generator）**：修 r1 FAIL D1 no route / D2 CoreDNS CrashLoop / D3 kube-dns / D4 CNI!=Cilium / D5 teeth。Cilium CNI 真装（cni.install/exclusive + cilium-cni + 05-cilium + /opt/cni/bin + /etc/cni/net.d + eBPF volumes；kube-proxy-replacement=false + kube-proxy）；no route 根因=CNI=bridge+firewalld → `base_manage_firewall=true`(不改内核路由/不改 protected roles)；CoreDNS `endpoint k8s_vip + kubeconfig` + rollout restart/status；`cluster_addons_coredns_kubernetes_endpoint=cluster_addons_server`；kubelet clusterDNS→kube-dns(post-task 不改 roles/kubelet)；cilium_apply kubectl-on-master `kubectl apply -f -`；D5 CNI 牙齿 `grep -w node:cni` + copy dest + content；tests/t037 60/0 + cilium 229/0 + T034 88/0 + T035 35/0 + T036；lint/skeleton27/full_flow109/syntax/varsdoc928；roadmap `ready_for_eval`;next `eval T037 (r2)`;**不自判 PASS**。
   **T035 ready_for_eval（2026-12-03，Generator）**：修复真实 add-node bug（非 T034 回归）：k8s-node-02 T034 自举完成但 kubelet server=k8s_vip:k8s_apiserver_port 而新节点 ip route get k8s_vip 经网关/unreachable→不注册；根因 playbooks/node.yml 有 VIP route rescue 而 add-node.yml 没有。最小改动：新增 roles/add-node/tasks/vip-route.yml + main.yml 在 cert 后接线、kubelet 之前；`add-node | 读取 API VIP 当前路由`（ip route get k8s_vip，register route，changed_when/failed_when false，check_mode false，k8s_vip 非空）+ `add-node | API VIP 被网关路由时改走本地接口`（ip route replace k8s_vip/32 dev k8s_vip_interface|default ens192，经网关 ' via ' 才触发，not ansible_check_mode --check 零写入，只改本节点，无 delegate_to）；复用 node.yml 已验证范式。不改 T034/bootstrap/validate/cert/worker-no-ca.key；不改 kubelet_apiserver_url/k8s_apiserver_port=6443/haproxy_port=16443；不硬编码 NIC；不新增变量；不切 haproxy。TDD 红17/18→绿 tests/add-node/test_t035_vip_route.sh 35/0 + 牙齿删 ip route replace 判红恢复；回归 lint/skeleton27/0/static109/0/syntax/varsdoc924/add-node282/0/2/t034 88/0。文档 docs/usage.md 加节点 VIP 路由救急 + 16443 vs 6443 澄清。契约 contracts/T035.md；state EVALUATING/ready_for_eval/eval T035；roadmap T035 保持 todo；不自判 PASS；角色隔离降级留痕。
