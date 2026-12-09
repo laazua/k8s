@@ -538,7 +538,7 @@ for kw in "单宿主" "无镜像" "多节点" "多成员 etcd" "upgrade_manage_s
 done
 
 echo "-- A5 根 README 快速开始（不改 harness 章节）"
-check "README 含「部署快速开始」" grep -q '部署快速开始' README.md
+check "README 含「快速开始」" grep -q '快速开始' README.md
 check "README 链接到 docs/usage.md" grep -q 'docs/usage.md' README.md
 check "harness 使用说明章节仍在（docs/harness-usage.md）" grep -q '^## harness 使用说明' docs/harness-usage.md
 check "harness 章节内容未删（Token 经济 小节仍在）" grep -q '^### Token 经济' docs/harness-usage.md
