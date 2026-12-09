@@ -605,4 +605,8 @@ kube-apiserver 默认开启审计（`kube_apiserver_audit_enabled: true`，可�
 - 工作区仍有 T037 脏文件（`contracts/T037.md` M、`reports/T037-r5.md` ??），按约束未暂存/未提交。
 
 ### 下一步
-`state.yaml`: `phase: EVALUATING` / `active_task: T059` / `contract_status: ready_for_eval` / `eval_round: 1` / `next_action: "eval T059 (r1)"`；roadmap T059 保持 `in-progress`。Evaluator 独立复现（不改代码）：t059 + t058 + t053 + lint/syntax + vars-doc + 牙齿；**不自判 PASS**。
+`state.yaml`: `phase: BUILDING` / `active_task: T060` / `contract_status: accepted` / `eval_round: 1` / `next_action: "build T060"`；roadmap T059 已标 `done`。下一步 `build T060`（P1 kube-proxy 最小权限 kubeconfig）。
+
+### Evaluator（r1，2026-12-09）
+- **T059 r1 = PASS**（`reports/T059-r1.md`）。独立复现：t059 22/0、t058 21/0、t053 24/0、lint rc=0、syntax rc=0、vars-doc 977 一致。牙齿 4 项真实判红恢复（policy-file/maxbackup/渲染门控/facts 关闭门控）。沙箱实跑 enabled changed=6→0、disabled changed=1→0；权限 0750/0600/0644；policy 内容与 5 audit flag 正确；关闭不删文件。非阻塞：check.py config 可更严；契约命名 render_check.py vs 实际 check.py。
+- 下一步：`build T060`（P1 kube-proxy 最小权限 kubeconfig）。
