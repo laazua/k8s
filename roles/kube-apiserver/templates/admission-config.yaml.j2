@@ -1,0 +1,18 @@
+apiVersion: apiserver.config.k8s.io/v1
+kind: AdmissionConfiguration
+plugins:
+  - name: PodSecurity
+    configuration:
+      apiVersion: pod-security.admission.config.k8s.io/v1
+      kind: PodSecurityConfiguration
+      defaults:
+        enforce: "{{ kube_apiserver_pod_security_enforce }}"
+        enforce-version: "{{ kube_apiserver_pod_security_enforce_version }}"
+        audit: "{{ kube_apiserver_pod_security_audit }}"
+        audit-version: "{{ kube_apiserver_pod_security_audit_version }}"
+        warn: "{{ kube_apiserver_pod_security_warn }}"
+        warn-version: "{{ kube_apiserver_pod_security_warn_version }}"
+      exemptions:
+        usernames: {{ kube_apiserver_pod_security_exempt_usernames | default([]) | tojson }}
+        runtimeClasses: {{ kube_apiserver_pod_security_exempt_runtime_classes | default([]) | tojson }}
+        namespaces: {{ kube_apiserver_pod_security_exempt_namespaces | default([]) | tojson }}

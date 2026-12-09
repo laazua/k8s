@@ -96,5 +96,7 @@
             if (kube_apiserver_audit_enabled | bool) else [])
          + (['--encryption-provider-config=' ~ kube_apiserver_encryption_config_path]
             if (kube_apiserver_encryption_enabled | bool) else [])
+         + (['--admission-control-config-file=' ~ kube_apiserver_admission_config_path]
+            if (kube_apiserver_admission_config_enabled | bool) else [])
          + kube_apiserver_extra_args }}
   tags: ["kube-apiserver", "kube-apiserver:facts"]

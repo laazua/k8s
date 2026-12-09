@@ -760,6 +760,15 @@ kubectl get --raw='/readyz?verbose'   # 控制面可达时
 - **敏感数据**：默认策略会把 secrets/configmaps 的请求/响应体写入日志（仅 root 可读）；若不允许落盘敏感值，用 `kube_apiserver_audit_policy` 覆盖并把这两类资源改为 `level: Metadata`。
 - **生效**：策略/参数变化由 handler 触发 `kube-apiserver` 重启。
 
+## Admission / PodSecurity 基线（apiserver）
+
+默认开启（`kube_apiserver_admission_config_enabled: true`），并在 `kube_apiserver_enable_admission_plugins` 中默认包含 `NodeRestriction,PodSecurity`（**保留 NodeRestriction**，可按需扩展/调整；禁用需显式覆盖列表）。
+
+- **配置文件**：role 渲染 `{{ kube_apiserver_admission_config_path }}`（默认 `/etc/kubernetes/admission-config.yaml`，0644），apiserver 追加 `--admission-control-config-file` 指向该文件。
+- **PodSecurity 默认（安全但兼容）**：`enforce/audit/warn` 级别默认均为 `baseline`，版本默认 `latest`（`kube_apiserver_pod_security_*` 可配；级别仅允许 `privileged|baseline|restricted`）。默认豁免命名空间 `kube-system`（`kube_apiserver_pod_security_exempt_namespaces`，避免系统组件被基线阻断），usernames/runtimeClasses 默认空可配。
+- **关闭/调整**：`kube_apiserver_admission_config_enabled: false` 收敛后不再追加 `--admission-control-config-file`（已生成文件保留）；若要完全关闭 PodSecurity，请同步从 `kube_apiserver_enable_admission_plugins` 移除 `PodSecurity`。不建议移除 `NodeRestriction`。
+- **生效**：配置变化由 handler 触发 `kube-apiserver` 重启；变更 enforce 级别可能阻断不合规 workload，建议先以 audit/warn 观察再收紧 enforce。
+
 ## kube-proxy 凭据（最小权限）
 
 默认 `kube_proxy_kubeconfig_source_mode=embedded`：由 PKI 签发专用客户端证书（`CN=system:kube-proxy`，`O=system:node-proxier`）并渲染 kube-proxy kubeconfig（0600），不再默认使用 `admin.conf`。RBAC 由 `cluster-addons` 渲染 `ClusterRoleBinding/kube-proxy` 绑定内置 `system:node-proxier` ClusterRole。排障回退可显式设 `kube_proxy_kubeconfig_source_mode=source`（不建议生产）。

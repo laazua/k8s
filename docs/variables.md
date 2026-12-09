@@ -510,9 +510,21 @@
 | `kube_apiserver_anonymous_auth` | `false` | - |
 | `kube_apiserver_require_secure_defaults` | `true` | 强制安全默认：开启时 validate 拒绝「不含 RBAC」或「匿名认证=true」的配置 |
 | `kube_apiserver_profiling` | `false` | - |
-| `kube_apiserver_enable_admission_plugins` | `["NodeRestriction"]` | - |
+| `kube_apiserver_enable_admission_plugins` | `["NodeRestriction", "PodSecurity"]` | - |
 | `kube_apiserver_disable_admission_plugins` | `[]` | - |
 | `kube_apiserver_enable_bootstrap_token_auth` | `true` | - |
+| `kube_apiserver_admission_config_enabled` | `true` | - |
+| `kube_apiserver_admission_config_path` | `"{{ kube_apiserver_config_dir }}/admission-config.yaml"` | - |
+| `kube_apiserver_admission_config_mode` | `"0644"` | - |
+| `kube_apiserver_pod_security_enforce` | `"baseline"` | PodSecurity 默认（安全但兼容）：baseline；版本 latest（随集群版本） |
+| `kube_apiserver_pod_security_enforce_version` | `"latest"` | - |
+| `kube_apiserver_pod_security_audit` | `"baseline"` | - |
+| `kube_apiserver_pod_security_audit_version` | `"latest"` | - |
+| `kube_apiserver_pod_security_warn` | `"baseline"` | - |
+| `kube_apiserver_pod_security_warn_version` | `"latest"` | - |
+| `kube_apiserver_pod_security_exempt_namespaces` | `（映射/列表，见 defaults）` | 豁免命名空间（kube-system 默认豁免，避免系统组件被基线阻断） |
+| `kube_apiserver_pod_security_exempt_usernames` | `[]` | - |
+| `kube_apiserver_pod_security_exempt_runtime_classes` | `[]` | - |
 | `kube_apiserver_service_account_key_file` | `"{{ kube_apiserver_pki_dir }}/sa.pub"` | - |
 | `kube_apiserver_service_account_signing_key_file` | `"{{ kube_apiserver_pki_dir }}/sa.key"` | - |
 | `kube_apiserver_service_account_issuer` | `"https://kubernetes.default.svc.{{ k8s_dns_domain \| default('cluster.local') }}"` | - |
@@ -1004,4 +1016,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **978** 个默认变量。
+共 **990** 个默认变量。

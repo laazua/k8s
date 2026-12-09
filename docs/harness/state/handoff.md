@@ -757,3 +757,41 @@ Evaluator：`eval T063 (r1)`（按 `contracts/T063.md` 独立复现）。Generat
 - 语义：闭环 tags 覆盖 pki+etcd+apiserver+cm+scheduler+kubelet+kube-proxy；authority/master/node 分发+重启按 sync/变更/not-found 门控；cm/scheduler 由 kubeconfig 变更 fact 通知重启（apiserver→cm/scheduler 顺序正确）；docs 含检查->续签->分发->重启->验证+备份/维护窗口/force_regen。
 - 非阻塞：N1 broadened tags 额外收敛开销；N2 仅 `--tags pki` 不完整但已文档声明；N3 未实机演练。
 - 下一步：`build T064`（P1 PodSecurity/Admission 基线可配置）。
+
+## [2026-12-09] Generator · T064 ready_for_eval（P1 PodSecurity/Admission 基线可配置）
+
+### 做了什么
+apiserver Admission/PodSecurity 基线可配置（默认安全但兼容）：
+- `roles/kube-apiserver/defaults/main.yml`：`kube_apiserver_enable_admission_plugins` 默认改为 `["NodeRestriction","PodSecurity"]`（保留 NodeRestriction）；新增 `kube_apiserver_admission_config_enabled: true`、`kube_apiserver_admission_config_path`（默认 `/etc/kubernetes/admission-config.yaml`）、PodSecurity defaults（enforce/audit/warn=`baseline`，version=`latest`）及豁免（namespaces 默认 `kube-system`，usernames/runtimeClasses 空）。
+- `roles/kube-apiserver/templates/admission-config.yaml.j2`：新增受管 AdmissionConfiguration（PodSecurityConfiguration，级别/版本/豁免可配，Jinja2 `tojson` 渲染列表）。
+- `roles/kube-apiserver/tasks/facts.yml`：启用时追加 `--admission-control-config-file=<path>`（受 `kube_apiserver_admission_config_enabled` 门控）。
+- `roles/kube-apiserver/tasks/config.yml`：渲染 admission-config.yaml（受开关门控，notify restart）。
+- `roles/kube-apiserver/tasks/validate.yml`：校验启用时 path 非空且 enable_admission_plugins 含 PodSecurity；enforce/audit/warn 级别限 privileged|baseline|restricted。
+- `docs/usage.md`：新增“Admission / PodSecurity 基线（apiserver）”小节（默认/开关/回退/生效与风险说明）。
+- `docs/variables.md`：`python3 scripts/gen_vars_doc.py` 重新生成（990 变量，一致）。
+
+### TDD 红/绿
+- 红（首次运行）：`bash tests/t064/test_t064_podsecurity_admission.sh` → **23 PASS / 4 FAIL（EXIT=1）**（A5 render-default/render-override 因模板 `to_json` 在 Jinja2 环境不可用失败；A6 docs 未更新失败）。
+- 修正：模板改为 Jinja2 内置 `tojson`；补 docs/usage.md。
+- 绿：**27 PASS / 0 FAIL（EXIT=0）**。
+
+### 牙齿（破坏→判红→恢复）
+1. 移除默认 enable 列表中的 `PodSecurity` → **26 PASS / 1 FAIL（EXIT=1）**（A1 “启用插件含 PodSecurity”判红）；恢复后 27/0。
+2. facts flag/门控由静态 grep + python facts-enabled/facts-disabled 断言覆盖（删除 flag 或门控会判红）。
+3. config 渲染门控/模板引用由静态 grep 断言覆盖（A3）；validate 级别/PodSecurity 校验由 A4 覆盖。
+
+### 门禁/回归
+- `tests/t064` 27/0；回归 `t058 21/0`、`t059 22/0`、`t062 9/0`。
+- `make yamllint` rc=0；`make syntax INVENTORY=inventory/hosts.ini` rc=0（10/10 playbooks OK）。
+- `python3 scripts/gen_vars_doc.py --check` rc=0（990 变量一致）。
+
+### 改动文件
+`roles/kube-apiserver/defaults/main.yml`、`roles/kube-apiserver/tasks/facts.yml`、`roles/kube-apiserver/tasks/config.yml`、`roles/kube-apiserver/tasks/validate.yml`、`roles/kube-apiserver/templates/admission-config.yaml.j2`、`tests/t064/{test_t064_podsecurity_admission.sh,check.py}`、`docs/usage.md`、`docs/variables.md`、`docs/harness/state/{contracts/T064.md,state.yaml,roadmap.md,handoff.md}`。
+
+### 风险/遗留
+- 未实机滚动验证（仅静态/渲染）；默认 baseline 兼容性较高，但收紧 enforce 为 restricted 或移除 kube-system 豁免可能阻断 workload（docs 已提示先 audit/warn 观察）。
+- PodSecurity 插件为 apiserver 内置（>=1.25 GA）；仓库默认 k8s_version 1.31.0 满足。
+- 未触碰 T037 脏文件；未改 spec/其他任务代码。
+
+### 下一步
+Evaluator：`eval T064 (r1)`（按 `contracts/T064.md` 独立复现）。Generator 不自判 PASS。

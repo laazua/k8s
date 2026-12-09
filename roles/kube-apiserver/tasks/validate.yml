@@ -72,6 +72,25 @@
     quiet: true
   tags: ["kube-apiserver", "kube-apiserver:validate"]
 
+- name: "kube-apiserver:validate | 断言 Admission/PodSecurity 配置合法"
+  ansible.builtin.assert:
+    that:
+      - (not (kube_apiserver_admission_config_enabled | bool))
+        or (kube_apiserver_admission_config_path | string | length > 0)
+      - (not (kube_apiserver_admission_config_enabled | bool))
+        or ('PodSecurity' in kube_apiserver_enable_admission_plugins)
+      - kube_apiserver_pod_security_enforce in ['privileged', 'baseline', 'restricted']
+      - kube_apiserver_pod_security_audit in ['privileged', 'baseline', 'restricted']
+      - kube_apiserver_pod_security_warn in ['privileged', 'baseline', 'restricted']
+    fail_msg: >-
+      Admission/PodSecurity 配置非法：enabled={{ kube_apiserver_admission_config_enabled }}，
+      config_path='{{ kube_apiserver_admission_config_path }}'，
+      enable_admission_plugins={{ kube_apiserver_enable_admission_plugins }}，
+      enforce={{ kube_apiserver_pod_security_enforce }} audit={{ kube_apiserver_pod_security_audit }} warn={{ kube_apiserver_pod_security_warn }}。
+      启用 admission config 时需提供路径且 enable_admission_plugins 必须包含 PodSecurity；级别仅允许 privileged/baseline/restricted。
+    quiet: true
+  tags: ["kube-apiserver", "kube-apiserver:validate"]
+
 - name: "kube-apiserver:validate | 检查必需证书/密钥/SA 文件"
   ansible.builtin.stat:
     path: "{{ item }}"

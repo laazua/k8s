@@ -161,6 +161,17 @@
   notify: "kube-apiserver:restart"
   tags: ["kube-apiserver", "kube-apiserver:config"]
 
+- name: "kube-apiserver:config | 渲染 admission-config.yaml（PodSecurity）"
+  ansible.builtin.template:
+    src: admission-config.yaml.j2
+    dest: "{{ kube_apiserver_admission_config_path }}"
+    mode: "{{ kube_apiserver_admission_config_mode }}"
+    owner: "{{ kube_apiserver_root_owner }}"
+    group: "{{ kube_apiserver_root_group }}"
+  when: kube_apiserver_admission_config_enabled | bool
+  notify: "kube-apiserver:restart"
+  tags: ["kube-apiserver", "kube-apiserver:config"]
+
 - name: "kube-apiserver:config | 渲染 {{ kube_apiserver_unit_name }}"
   ansible.builtin.template:
     src: kube-apiserver.service.j2
