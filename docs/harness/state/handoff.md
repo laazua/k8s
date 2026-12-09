@@ -671,3 +671,37 @@ Evaluator：`eval T061 (r1)`（按 contracts/T061.md + acceptance-criteria.md �
 - 门禁：t061 19/0、t058 21/0、t059 22/0、t060 16/0、t053 24/0、lint rc=0、syntax rc=0(10/10)、vars-doc 977 一致。牙齿 3（默认改回 server / 去 configmap kubeconfig 门控 / 去 volume 门控）判红 17/2、17/2、18/1，恢复后 diff 干净。
 - 非阻塞：t061 未断言完整 coredns.yaml.j2 默认渲染（仅 Corefile）；facts.yml 仍无条件 slurp admin key 供 admin.conf（契约已声明）；未实机滚动。
 - 下一步：`build T062`（P1 apiserver 显式 kubelet CA 校验）。
+
+## [2026-12-09] Generator · T062 ready_for_eval（P1 apiserver 显式 kubelet CA 校验）
+
+### 做了什么
+apiserver 显式校验 kubelet 服务端证书 CA（默认启用、可配置）：
+- `roles/kube-apiserver/defaults/main.yml`：新增 `kube_apiserver_kubelet_certificate_authority: "{{ kube_apiserver_client_ca_file }}"`（默认指向集群 CA；置空可禁用，不建议）。
+- `roles/kube-apiserver/tasks/facts.yml`：参数追加 `--kubelet-certificate-authority=<var>`（非空时生效）。
+- `roles/kube-apiserver/tasks/validate.yml`：非空时 stat+assert 校验 CA 文件存在（fail-fast，自定义路径覆盖）。
+- `docs/variables.md`：`python3 scripts/gen_vars_doc.py` 重新生成（978 变量，一致）。
+
+### TDD 红/绿
+- 红：`bash tests/t062/test_t062_apiserver_kubelet_ca.sh` → **2 PASS / 7 FAIL**（A1 变量/默认、A2 flag、A3 validate 覆盖、A4 渲染失败；2 个“非空”检查因变量缺失 vacuously PASS）。
+- 绿：**9 PASS / 0 FAIL**。
+
+### 牙齿（3 项，破坏→判红→恢复）
+1. 默认值置空 `""` → 7/2 FAIL（A1 默认指向 CA + 默认非空串）；恢复 9/0。
+2. 删除 facts 中 kubelet CA flag → 5/4 FAIL（A2/A4）；恢复 9/0。
+3. 删除 validate kubelet CA 校验块 → 8/1 FAIL（A3）；恢复 9/0。
+
+### 门禁/回归
+- `tests/t062` 9/0；回归 `t058 21/0`、`t059 22/0`。
+- `PYTHONPATH=/home/zhangsan/ansible ANSIBLE_PLAYBOOK=/home/zhangsan/ansible/bin/ansible-playbook make lint` rc=0；`... make syntax INVENTORY=inventory/hosts.ini` rc=0（10/10 playbooks OK）。
+- `python3 scripts/gen_vars_doc.py && python3 scripts/gen_vars_doc.py --check` rc=0（978 变量一致）。
+
+### 改动文件
+`roles/kube-apiserver/{defaults/main.yml,tasks/facts.yml,tasks/validate.yml}`、`tests/t062/{test_t062_apiserver_kubelet_ca.sh,check.py}`、`docs/variables.md`、`docs/harness/state/{contracts/T062.md,roadmap.md,state.yaml,handoff.md}`。
+
+### 风险/遗留
+- 未实机滚动验证（仅静态/渲染）；默认复用 `kube_apiserver_client_ca_file`（与现有 PKI 假设一致：kubelet 服务端证书由同一集群 CA 签发）。
+- 关闭方式为置空变量（无独立 bool 开关），默认非空=启用；契约已声明。
+- 未触碰 T037 脏文件；未改 spec/其他任务。
+
+### 下一步
+Evaluator：`eval T062 (r1)`（按 contracts/T062.md 独立复现）。Generator 不自判 PASS。

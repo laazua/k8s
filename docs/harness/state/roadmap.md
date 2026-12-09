@@ -2,7 +2,7 @@
 
 > 状态：**已复核定稿（v1.37，Planner，2026-12-08）**，在 v1.36 基线之上追加生产硬化。上游：`spec.md`（G1–G34 / A1–A53 / C1–C39 / D1–D23）。
 > v1.37 来源：代码级对照官网二进制/HA 安装审计（结论：受控内网有条件生产）。补齐 P0（secrets at-rest 加密、审计）/P1（kube-proxy/CoreDNS 去 admin 凭据、kubelet CA 显式校验、证书续签闭环、PodSecurity）/P2（日志轮转+资源护栏、drain/cordon+etcd 备份恢复入口+真实验收清单）。
-> 新增 **T058-T066**；任务数 **64**（done 59 / todo 5 / T037 superseded）。state `BUILDING` / `T062` / `next_action: build T062`。
+> 新增 **T058-T066**；任务数 **64**（done 59 / todo 5 / T037 superseded）。state `EVALUATING` / `T062` / `next_action: eval T062 (r1)`。
  > v1.25 变更：补充需求——明确 **K8s 集群证书有效期与续签支持**。现状：CA/leaf 默认 3650 天，续期窗口 30 天（`pki_renew_before_seconds`），converge 可重签、`pki_force_regen=true` 强制重签；缺显式检查/续签入口与运维流程。
 > 新增 **T033 K8s 证书有效期与续签收口**；C23/A26/D13；任务数 **33**；state `BUILDING` / `T033` / `next_action: "build T033"`。
  > v1.24 变更：补充需求——定义 **SSH 用户证书签发/续签受控流程**（T031 节点侧信任已完成；补齐用户证书 `-V` 有效期、签发/续签入口、轮换约定）。
@@ -206,7 +206,7 @@
 | T059 | done | P0 apiserver 审计日志与策略 | `roles/kube-apiserver/`、`docs/usage.md`、`tests/` | 默认开启 audit policy+log（`--audit-policy-file`、`--audit-log-path`、maxage/maxsize/maxbackup 可配）；policy 模板与日志目录权限受管；静态测试断言；lint/syntax 通过 [G31/C36/D21/A46] | T058 | 静态断言 + lint/syntax | normal |
 | T060 | done | P1 kube-proxy 最小权限 kubeconfig | `roles/kube-proxy/`、`roles/pki/` 或 kubeconfig 生成位置（按现有结构）、`docs/usage.md`、`tests/` | kube-proxy 默认不再使用 admin.conf；使用专用 `system:kube-proxy` 客户端证书/kubeconfig（0600）+ 最小 RBAC；静态测试断言默认 source/渲染/RBAC；lint/syntax 通过 [G32/C36/D22/A47] | T059 | 静态断言 + lint/syntax | normal |
 | T061 | done | P1 CoreDNS 去 admin 凭据（in-cluster SA） | `roles/cluster-addons/`（templates/tasks/defaults）、`docs/usage.md`、`tests/` | 默认 CoreDNS 不挂载 admin kubeconfig，走 in-cluster ServiceAccount+ClusterRole；保留受控排障回退开关（默认关）；静态测试断言默认模板无 admin.conf 引用；lint/syntax 通过 [G32/C36/D22/A48] | T060 | 静态断言 + lint/syntax | normal |
-| T062 | todo | P1 apiserver 显式 kubelet CA 校验 | `roles/kube-apiserver/`、`tests/` | apiserver 配置含 `--kubelet-certificate-authority` 指向集群 CA（可配但默认启用）；静态测试断言；lint/syntax 通过 [G32/C36/A49] | T059 | 静态断言 + lint/syntax | normal |
+| T062 | in-progress | P1 apiserver 显式 kubelet CA 校验 | `roles/kube-apiserver/`、`tests/` | apiserver 配置含 `--kubelet-certificate-authority` 指向集群 CA（可配但默认启用）；静态测试断言；lint/syntax 通过 [G32/C36/A49] | T059 | 静态断言 + lint/syntax | normal |
 | T063 | todo | P1 证书续签闭环（检查->续签->分发->重启） | `roles/pki/`、`playbooks/`、`Makefile`、`docs/usage.md`、`tests/` | `make pki-renew`/playbook 覆盖受影响组件重启/分发清单（apiserver/etcd/kubelet/kube-proxy 等按实际影响）；幂等；静态测试断言目标/步骤存在；docs 给出可执行流程 [G33/C36/A50] | T058 | 静态断言 + lint/syntax | normal |
 | T064 | todo | P1 PodSecurity/Admission 基线可配置 | `roles/kube-apiserver/`（admission 配置/模板）、`docs/usage.md`、`tests/` | Admission plugins 可配并含安全默认（至少 `NodeRestriction` 保留；PodSecurity 可配/默认策略明确）；policy/配置模板受管；静态测试断言；lint/syntax 通过 [G33/C36/A51] | T059 | 静态断言 + lint/syntax | normal |
 | T065 | todo | P2 日志轮转与 systemd 资源护栏（可配置） | `roles/*`（相关 systemd/journald/logrotate）、`docs/usage.md`、`tests/` | 提供可选 journald/logrotate 或等价轮转配置与 systemd 资源护栏变量（默认保守、不破坏现有）；静态测试断言关键配置/默认值；docs 说明 [G34/C36/A52] | T059 | 静态断言 + lint/syntax | normal |

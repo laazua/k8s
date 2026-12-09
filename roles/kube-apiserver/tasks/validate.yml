@@ -95,6 +95,24 @@
     label: "{{ item.item }}"
   tags: ["kube-apiserver", "kube-apiserver:validate"]
 
+- name: "kube-apiserver:validate | 检查 kubelet CA 证书（显式校验 kubelet 服务端）"
+  ansible.builtin.stat:
+    path: "{{ kube_apiserver_kubelet_certificate_authority }}"
+  register: kube_apiserver_kubelet_ca_stat
+  when: kube_apiserver_kubelet_certificate_authority | string | length > 0
+  tags: ["kube-apiserver", "kube-apiserver:validate"]
+
+- name: "kube-apiserver:validate | 断言 kubelet CA 证书存在"
+  ansible.builtin.assert:
+    that:
+      - kube_apiserver_kubelet_ca_stat.stat.exists
+    fail_msg: >-
+      缺少 kubelet CA 证书：{{ kube_apiserver_kubelet_certificate_authority }}。
+      apiserver 需用该 CA 校验 kubelet 服务端证书；请确认 pki 产物已就绪或修正 kube_apiserver_kubelet_certificate_authority。
+    quiet: true
+  when: kube_apiserver_kubelet_certificate_authority | string | length > 0
+  tags: ["kube-apiserver", "kube-apiserver:validate"]
+
 - name: "kube-apiserver:validate | 检查 secure-port 占用（识别本组件自身进程）"
   ansible.builtin.shell: |
     set -o pipefail

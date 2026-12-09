@@ -497,6 +497,7 @@
 | `kube_apiserver_kubelet_client_certificate` | `"{{ kube_apiserver_pki_dir }}/apiserver-kubelet-client.crt"` | - |
 | `kube_apiserver_kubelet_client_key` | `"{{ kube_apiserver_pki_dir }}/apiserver-kubelet-client.key"` | - |
 | `kube_apiserver_kubelet_preferred_address_types` | `"InternalIP,ExternalIP,Hostname"` | - |
+| `kube_apiserver_kubelet_certificate_authority` | `"{{ kube_apiserver_client_ca_file }}"` | 显式校验 kubelet 服务端证书的 CA（默认启用；置空可关闭，但不建议） |
 | `kube_apiserver_front_proxy_ca_file` | `"{{ kube_apiserver_pki_dir }}/front-proxy-ca.crt"` | 聚合层 / 前端代理（T004 产出 front-proxy-ca 与 front-proxy-client） |
 | `kube_apiserver_proxy_client_cert_file` | `"{{ kube_apiserver_pki_dir }}/front-proxy-client.crt"` | - |
 | `kube_apiserver_proxy_client_key_file` | `"{{ kube_apiserver_pki_dir }}/front-proxy-client.key"` | - |
@@ -1003,4 +1004,4 @@
 | `upgrade_rollback_etcd_data_group` | `etcd` | - |
 | `upgrade_rollback_etcd_data_mode` | `"0700"` | - |
 
-共 **977** 个默认变量。
+共 **978** 个默认变量。

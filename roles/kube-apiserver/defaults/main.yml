@@ -76,6 +76,8 @@ kube_apiserver_client_ca_file: "{{ kube_apiserver_pki_dir }}/ca.crt"
 kube_apiserver_kubelet_client_certificate: "{{ kube_apiserver_pki_dir }}/apiserver-kubelet-client.crt"
 kube_apiserver_kubelet_client_key: "{{ kube_apiserver_pki_dir }}/apiserver-kubelet-client.key"
 kube_apiserver_kubelet_preferred_address_types: "InternalIP,ExternalIP,Hostname"
+# 显式校验 kubelet 服务端证书的 CA（默认启用；置空可关闭，但不建议）
+kube_apiserver_kubelet_certificate_authority: "{{ kube_apiserver_client_ca_file }}"
 # 聚合层 / 前端代理（T004 产出 front-proxy-ca 与 front-proxy-client）
 kube_apiserver_front_proxy_ca_file: "{{ kube_apiserver_pki_dir }}/front-proxy-ca.crt"
 kube_apiserver_proxy_client_cert_file: "{{ kube_apiserver_pki_dir }}/front-proxy-client.crt"
