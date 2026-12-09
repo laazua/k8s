@@ -1,3 +1,9 @@
+## [2026-12-09] Evaluator · T062 r1 PASS（accepted / done）
+- 结论：PASS（报告 `docs/harness/state/reports/T062-r1.md`）。apiserver 新增 `--kubelet-certificate-authority={{ kube_apiserver_client_ca_file }}`（默认启用、可置空禁用）+ validate 自定义路径 fail-fast。
+- 门禁：t062 9/0、t058 21/0、t059 22/0、lint rc=0、syntax rc=0(10/10)、vars-doc 978 一致。牙齿 3（默认置空/删 facts flag/删 validate 校验）均判红，恢复后 diff 干净。
+- 语义：默认指向集群 CA；facts/validate 的非空门控一致；无无关变更。未实机滚动。
+- 下一步：`build T063`（P1 kubelet 凭据生命周期闭环）。
+
 ## [2026-12-09] Generator · T060 kube-proxy 最小权限 kubeconfig（ready_for_eval）
 
 - 目标：kube-proxy 默认不再用 admin.conf；改专用 `system:kube-proxy` 证书+kubeconfig（0600）+ 最小 RBAC。
