@@ -40,7 +40,9 @@ make add-node INVENTORY=inventory/hosts.ini NODE=k8s-node-02 # 新增 worker（�
 
 # 升级 / 回滚（先控面后节点；rollback 需指定备份目录）
 make upgrade  INVENTORY=inventory/hosts.ini UPGRADE_VERSION=1.32.13 LIMIT=k8s_master
+kubectl get --raw /version   # 确认控制面已到目标版本
 make upgrade  INVENTORY=inventory/hosts.ini UPGRADE_VERSION=1.32.13 LIMIT=k8s_node
+kubectl get nodes -o wide    # 确认节点 VERSION 均为目标版本
 make rollback INVENTORY=inventory/hosts.ini ROLLBACK_DIR=/var/backups/kubernetes/upgrade/<ts> [LIMIT=k8s_master|k8s_node]
 # 可选 drain（业务节点维护窗口）：EXTRA='-e upgrade_drain_cordon_enabled=true'
 
