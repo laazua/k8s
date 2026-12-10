@@ -89,6 +89,14 @@
   changed_when: false
   check_mode: false
   failed_when: false
+  # 刚重启的 kubelet 有数秒 NotReady：等到期望节点都 Ready=True 再交给断言判定；
+  # failed_when: false 保证重试耗尽仍继续，非严格模式由后续断言诊断 NotReady。
+  until: >-
+    {{ ((upgrade_verify_nodes_raw.stdout_lines | default([]) | map('split') | list)
+        | selectattr('1', 'equalto', 'True') | list | length)
+       >= (upgrade_expected_nodes | default([]) | length) }}
+  retries: 30
+  delay: 3
   when:
     - not (upgrade_is_worker | bool)
     - not ansible_check_mode

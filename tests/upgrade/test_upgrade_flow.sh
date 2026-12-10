@@ -585,6 +585,19 @@ ok = ('until:' in b and 'retries:' in b and 'rc' in b
       and 'failed_when: false' in b and 'changed_when: false' in b)
 sys.exit(0 if ok else 1)
 PY"
+check "verify.yml 读取节点状态任务等待 Ready 收敛（until/retries/delay）且仍容错" \
+  bash -c "python3 - '$ROLE/tasks/verify.yml' <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding='utf-8').read()
+blocks = re.split(r'(?m)^(?=- )', text)
+hit = [b for b in blocks if '读取节点状态' in b]
+if len(hit) != 1:
+    sys.exit(1)
+b = hit[0]
+ok = ('until:' in b and 'retries:' in b and 'delay:' in b
+      and 'failed_when: false' in b and 'changed_when: false' in b)
+sys.exit(0 if ok else 1)
+PY"
 
 echo "-- A5 check-mode 接线"
 check "只读 command 显式 check_mode: false" \
