@@ -45,6 +45,13 @@
   when: upgrade_action == 'rollback'
   tags: ["upgrade", "upgrade:rollback"]
 
+- name: "upgrade | 应用重启（先刷新 handler，再验证集群版本）"
+  ansible.builtin.meta: flush_handlers
+  when:
+    - upgrade_action == 'upgrade'
+    - upgrade_needed | bool
+  tags: ["upgrade", "upgrade:verify"]
+
 - name: "upgrade | 升级后验证（二进制版本 / 集群版本 / 节点 Ready）"
   ansible.builtin.import_tasks: verify.yml
   when: upgrade_action == 'upgrade'
