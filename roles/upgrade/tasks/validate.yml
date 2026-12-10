@@ -28,23 +28,28 @@
     quiet: true
   when: upgrade_action == 'upgrade'
 
-- name: "upgrade:validate | 读取已安装探针组件版本（{{ upgrade_version_probe_component }}）"
+- name: "upgrade:validate | 读取已安装版本（全部组件：任一落后即需升级）"
   ansible.builtin.command:
-    argv:
-      - "{{ upgrade_bin_dir }}/{{ upgrade_version_probe_component }}"
-      - "--version"
+    argv: >-
+      {{ [upgrade_bin_dir ~ '/' ~ item]
+         + (upgrade_component_version_args[item] | default(['--version'])) }}
   register: upgrade_probe
   changed_when: false
   check_mode: false
   failed_when: false
+  loop: "{{ upgrade_components }}"
+  loop_control:
+    label: "{{ item }}"
 
-- name: "upgrade:validate | 解析已安装版本（缺失视为未安装，不阻断首次部署）"
+- name: "upgrade:validate | 解析已安装版本（取最旧；缺失视为未安装，不阻断首次部署）"
+  # 组件版本均为 v1.X.Y（X 两位数）→ 字典序即版本序。
   ansible.builtin.set_fact:
     upgrade_current_version: >-
-      {{ (upgrade_probe.stdout | default('')
-          | regex_search('v[0-9]+\.[0-9]+\.[0-9]+')
-          | default('', true))
-         | regex_replace('^v', '') }}
+      {{ ((upgrade_probe.results | default([])
+           | map(attribute='stdout') | map('string')
+           | map('regex_replace', '^.*?v([0-9]+\.[0-9]+\.[0-9]+).*$', '\1')
+           | select('match', '^[0-9]+\.[0-9]+\.[0-9]+$') | list)
+          | sort | first) | default('', true) }}
 
 - name: "upgrade:validate | 断言未跨多个 minor（除非显式允许）"
   ansible.builtin.assert:

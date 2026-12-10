@@ -1017,9 +1017,9 @@
 | `upgrade_control_plane_components` | `（映射/列表，见 defaults）` | - |
 | `upgrade_node_components` | `（映射/列表，见 defaults）` | - |
 | `upgrade_is_worker` | `"{{ inventory_hostname in (groups['k8s_node'] \| default([])) }}"` | 由 inventory 分组自动判定当前主机角色（cp / worker） |
-| `upgrade_components` | `"{{ upgrade_node_components if upgrade_is_worker else upgrade_control_plane_components }}"` | - |
+| `upgrade_is_hybrid_master` | `（多行，见 defaults）` | hybrid 拓扑下 master 同时是 Node：控制面与 kubelet/kube-proxy 都必须升级， 否则 master 的 kubelet/kube-proxy 会永久停留在旧版本（kubectl get node 的 VERSION 列永远旧） |
+| `upgrade_components` | `（多行，见 defaults）` | - |
 | `upgrade_component_version_args` | `（映射/列表，见 defaults）` | 版本探测参数（kubectl 不支持 --version，只能 `kubectl version --client`） |
-| `upgrade_version_probe_component` | `"{{ upgrade_components \| first }}"` | 版本探针：控制面取 kube-apiserver、节点取 kubelet（清单首项） |
 | `upgrade_root_prefix` | `""` | - |
 | `upgrade_root_owner` | `root` | - |
 | `upgrade_root_group` | `root` | - |

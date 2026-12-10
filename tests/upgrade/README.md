@@ -66,5 +66,6 @@ ansible-playbook -i inventory/hosts.yml playbooks/upgrade.yml \
 
 - 单宿主单节点：「全部节点 Ready」只有 node1；真实多节点滚动需真机。
 - 无 CNI → `Ready=False/KubeletNotReady`；无镜像 → Pod 不 Running。
-- 无 systemd：handler 的 `systemd_service` 重启路径未在沙箱执行（生产 `upgrade_manage_service=true`）。
+- 无 systemd：显式重启任务（`systemd_service state=restarted`）未在沙箱执行（进程由测试拉起；
+  生产 `upgrade_manage_service=true`）。
 - etcd 单成员；3 成员滚动重启与成员间一致性未验证。

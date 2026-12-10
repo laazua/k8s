@@ -424,6 +424,54 @@ check "defaults 固定 1.32.13 官方 sha256（离线可复现）" \
 check "defaults 固定 1.31.0 官方 sha256（回滚来源）" \
   bash -c "grep -q '${SHA_OLD[kube-apiserver]}' '$ROLE/defaults/main.yml'"
 
+echo "-- A2b hybrid 拓扑：master 同时升级控制面 + kubelet/kube-proxy（不误伤 worker / control-plane-only）"
+# hybrid（k8s_topology=hybrid）下 master 也是 Node：kubelet/kube-proxy 必须与控制面一起升级，
+# 否则 master 的 kubelet 会永久停留在旧版本（kubectl get node 的 VERSION 列永远旧）。
+RENDER_PLAY=/tmp/opencode/t015_render_vars.yml
+cat > "$RENDER_PLAY" <<'YML'
+- name: render upgrade vars
+  hosts: k8s_master:k8s_node
+  gather_facts: false
+  tasks:
+    - name: render
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}|components={{ upgrade_components | join(',') }}|services={{ upgrade_service_names | join(',') }}|kubeconfigs={{ upgrade_kubeconfig_files | join(',') }}"
+YML
+render_vars() { "$ANSIBLE_PLAYBOOK" -i "$INV" "$RENDER_PLAY" -e @"$ROLE/defaults/main.yml" "$@" 2>/dev/null; }
+render_field() {  # render_field <render stdout> <host> <key>
+  printf '%s\n' "$1" | sed -n 's/.*"msg": "\(.*\)".*/\1/p' | awk -F'|' -v h="$2" -v k="$3" '
+    $1 == h { for (i = 2; i <= NF; i++) {
+        n = index($i, "=")
+        if (n > 1 && substr($i, 1, n - 1) == k) print substr($i, n + 1)
+      } }'
+}
+R_HYBRID="$(render_vars -e k8s_hybrid_topology=true)"
+R_PLAIN="$(render_vars -e k8s_hybrid_topology=false)"
+R_CPO="$(render_vars -e k8s_topology=control-plane-only)"
+CP_COMP_H="$(render_field "$R_HYBRID" cp1 components)"
+CP_SVC_H="$(render_field "$R_HYBRID" cp1 services)"
+CP_KC_H="$(render_field "$R_HYBRID" cp1 kubeconfigs)"
+CP_COMP_P="$(render_field "$R_PLAIN" cp1 components)"
+CP_COMP_C="$(render_field "$R_CPO" cp1 components)"
+ND_COMP_H="$(render_field "$R_HYBRID" node1 components)"
+has() { [[ ",$1," == *",$2,"* ]]; }  # has <csv> <item>
+check "hybrid master 组件含 kube-apiserver（渲染有效）" has "$CP_COMP_H" kube-apiserver
+check "hybrid master 组件含 kubelet" has "$CP_COMP_H" kubelet
+check "hybrid master 组件含 kube-proxy" has "$CP_COMP_H" kube-proxy
+check_eq "hybrid master 组件无重复" "" "$(printf '%s' "$CP_COMP_H" | tr ',' '\n' | sort | uniq -d)"
+check "hybrid master 服务含 kube-apiserver" has "$CP_SVC_H" kube-apiserver
+check "hybrid master 服务含 kubelet" has "$CP_SVC_H" kubelet
+check "hybrid master 服务含 kube-proxy" has "$CP_SVC_H" kube-proxy
+check "hybrid master kubeconfig 含控制面 admin.conf" \
+  bash -c '[[ "$1" == *"/etc/kubernetes/admin.conf"* ]]' _ "$CP_KC_H"
+check "hybrid master kubeconfig 含节点侧 kubelet.conf" \
+  bash -c '[[ "$1" == *"/var/lib/kubelet/kubelet.conf"* ]]' _ "$CP_KC_H"
+check "非 hybrid master 组件含控制面（渲染有效）" has "$CP_COMP_P" kube-apiserver
+check_not "非 hybrid master 组件不含 kubelet（保持原语义）" has "$CP_COMP_P" kubelet
+check "control-plane-only master 组件含控制面（渲染有效）" has "$CP_COMP_C" kube-apiserver
+check_not "control-plane-only master 组件不含 kubelet" has "$CP_COMP_C" kubelet
+check_eq "worker 组件仍只有 kubelet/kube-proxy（未被污染）" "kubelet,kube-proxy" "$ND_COMP_H"
+
 echo "-- A3 入口是真实实现（不是占位）"
 check_not "入口无 Placeholder" grep -qi 'placeholder' "$PLAY_UPGRADE"
 check_not "入口无 pending 占位" grep -qi 'pending' "$PLAY_UPGRADE"
@@ -1102,7 +1150,7 @@ check_eq "D5 无操作重跑 changed=0" 0 "$(changed_of "$SB/logs/retention_noop
 check_eq "D5 无操作重跑不删除旧备份（不被裁剪）" 2 "$(backup_dir_count "$FF_BACKUP_ROOT")"
 check "D5 无操作重跑日志显示 upgrade_needed=false" \
   grep -q '需要升级 = False' "$SB/logs/retention_noop.log"
-# 正例：确实需要升级时仍按保留数裁剪（探针组件回退到旧版本 → upgrade_needed=true）
+# 正例：确实需要升级时仍按保留数裁剪（组件二进制回退到旧版本 → upgrade_needed=true）
 sudo -n cp "$CACHE/kube-scheduler-$VERSION_OLD" "$SB/usr/local/bin/kube-scheduler"
 sudo -n chmod 0755 "$SB/usr/local/bin/kube-scheduler"
 check_eq "D5 正例前置：kube-scheduler 已回退到 v$VERSION_OLD" "v$VERSION_OLD" \
@@ -1111,7 +1159,6 @@ sudo -n mkdir -p "$FF_BACKUP_ROOT/20000101T000000Z-cp1" \
   "$FF_BACKUP_ROOT/20000102T000000Z-cp1" "$FF_BACKUP_ROOT/20000103T000000Z-cp1"
 rc=0
 ap_cp "$SB/logs/retention.log" --tags upgrade:validate \
-  -e upgrade_version_probe_component=kube-scheduler \
   -e upgrade_backup_retention=2 -e "upgrade_backup_root=$FF_BACKUP_ROOT" || rc=$?
 check "retention 运行 exit 0" test "$rc" -eq 0
 check "retention changed>0（真实裁剪）" test "$(changed_of "$SB/logs/retention.log")" -gt 0

@@ -472,6 +472,9 @@ kubectl get node
 相邻 minor 升级；升级前自动备份 etcd 快照、证书与二进制。
 控制面 `serial: 1` 逐台升级，再升级工作节点。
 
+> **hybrid 拓扑（默认）**：master 也是 Node，`--limit k8s_master` 会同时升级 master 上的控制面与
+> `kubelet`/`kube-proxy`。`kubectl get node` 的 `VERSION` 列是该节点 **kubelet** 版本，不是 apiserver 版本。
+
 ```bash
 # 升级到 1.32.13（控制面）
 ansible-playbook -i inventory/hosts.ini playbooks/upgrade.yml \

@@ -35,12 +35,17 @@ upgrade_node_components:
   - kube-proxy
 # 由 inventory 分组自动判定当前主机角色（cp / worker）
 upgrade_is_worker: "{{ inventory_hostname in (groups['k8s_node'] | default([])) }}"
-upgrade_components: "{{ upgrade_node_components if upgrade_is_worker else upgrade_control_plane_components }}"
+# hybrid 拓扑下 master 同时是 Node：控制面与 kubelet/kube-proxy 都必须升级，
+# 否则 master 的 kubelet/kube-proxy 会永久停留在旧版本（kubectl get node 的 VERSION 列永远旧）
+upgrade_is_hybrid_master: >-
+  {{ (not (upgrade_is_worker | bool)) and (k8s_hybrid_topology | default(false) | bool) }}
+upgrade_components: >-
+  {{ ((upgrade_control_plane_components + upgrade_node_components) | unique | list)
+     if upgrade_is_hybrid_master | bool
+     else (upgrade_node_components if upgrade_is_worker else upgrade_control_plane_components) }}
 # 版本探测参数（kubectl 不支持 --version，只能 `kubectl version --client`）
 upgrade_component_version_args:
   kubectl: ["version", "--client"]
-# 版本探针：控制面取 kube-apiserver、节点取 kubelet（清单首项）
-upgrade_version_probe_component: "{{ upgrade_components | first }}"
 
 # --- 沙箱前缀 / 路径（生产留空）------------------------------------------------
 upgrade_root_prefix: ""
@@ -60,8 +65,10 @@ upgrade_kubeconfig_files_node:
   - /var/lib/kubelet/kubelet.conf
   - /var/lib/kubelet/config.yaml
 upgrade_kubeconfig_files: >-
-  {{ upgrade_kubeconfig_files_node if upgrade_is_worker
-     else upgrade_kubeconfig_files_control_plane }}
+  {{ (upgrade_kubeconfig_files_control_plane + upgrade_kubeconfig_files_node)
+     if upgrade_is_hybrid_master | bool
+     else (upgrade_kubeconfig_files_node if upgrade_is_worker
+           else upgrade_kubeconfig_files_control_plane) }}
 upgrade_kubectl: "{{ upgrade_root_prefix }}/usr/local/bin/kubectl"
 upgrade_kubeconfig: "{{ upgrade_root_prefix }}/etc/kubernetes/admin.conf"
 
@@ -119,8 +126,10 @@ upgrade_service_names_node:
   - kubelet
   - kube-proxy
 upgrade_service_names: >-
-  {{ upgrade_service_names_node if upgrade_is_worker
-     else upgrade_service_names_control_plane }}
+  {{ ((upgrade_service_names_control_plane + upgrade_service_names_node) | unique | list)
+     if upgrade_is_hybrid_master | bool
+     else (upgrade_service_names_node if upgrade_is_worker
+           else upgrade_service_names_control_plane) }}
 upgrade_etcd_service_name: etcd
 
 # --- 回滚 ---------------------------------------------------------------------

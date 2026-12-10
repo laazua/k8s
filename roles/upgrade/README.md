@@ -43,6 +43,7 @@ ansible-playbook -i inventory/hosts.yml playbooks/upgrade.yml \
 | `upgrade_allow_downgrade` | `false` | 允许降级（默认拒绝） |
 | `upgrade_control_plane_components` | `[kube-apiserver, kube-controller-manager, kube-scheduler, kubectl]` | 控制面组件 |
 | `upgrade_node_components` | `[kubelet, kube-proxy]` | 节点组件 |
+| `upgrade_is_hybrid_master` | 自动推导 | hybrid 拓扑下 master 同时是 Node：控制面 + 节点组件一起升级 |
 | `upgrade_backup_root` | `/var/backups/kubernetes/upgrade` | 备份根目录 |
 | `upgrade_backup_retention` | `5` | 保留的备份目录数（按时间戳裁剪） |
 | `upgrade_backup_etcd` / `upgrade_backup_pki` | `true` | 是否备份 etcd 快照 / PKI |
@@ -68,8 +69,8 @@ ansible-playbook -i inventory/hosts.yml playbooks/upgrade.yml \
 
 1. **备份是硬前置**：`backup.yml` 的任一断言（快照非空、`SHA256SUMS` 自校验、文件数）失败即中止，
    `binaries.yml` 不会执行。
-2. **版本判定以本机二进制为准**：`upgrade_version_probe_component`（控制面 `kube-apiserver`、节点 `kubelet`）
-   的 `--version` 与集群 `/version` 都等于目标才短路（`changed=0`）。
+2. **版本判定以本机二进制为准**：`upgrade_components` 全部组件的 `--version` 与集群 `/version`
+   都等于目标才短路（`changed=0`）；任一组件落后即升级（避免 hybrid master 的 kubelet 永久停留旧版本）。
 3. **回滚是真恢复**：`etcdctl snapshot restore` → 校验 `member/snap/db` → 旧数据目录改名
    `<data_dir>.pre-rollback-<ts>` → 恢复目录换入；不删除旧数据。
 4. **回滚前强校验备份**：`MANIFEST.txt` + `SHA256SUMS` 必须存在，`sha256sum -c` 必须通过（篡改即拒绝）。
