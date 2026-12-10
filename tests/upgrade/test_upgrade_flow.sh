@@ -376,7 +376,7 @@ rm -f "$_D1_LOG"
 echo "-- A1 role / 测试资产结构"
 for f in defaults/main.yml tasks/main.yml tasks/validate.yml tasks/backup.yml \
   tasks/binaries.yml tasks/verify.yml tasks/rollback_validate.yml tasks/rollback.yml \
-  handlers/main.yml meta/main.yml README.md; do
+  meta/main.yml README.md; do
   check "存在 $ROLE/$f" test -f "$ROLE/$f"
 done
 for f in "$INV" tests/upgrade/README.md "$PLAY_STACK" "$PLAY_CP" "$PLAY_NODE1" "$PLAY_NODE1_KL"; do
@@ -500,6 +500,43 @@ check "defaults 注释说明默认值与 roles/etcd（etcd_member_name=inventory
            | grep -qE 'inventory_hostname'"
 check "契约 T015 §5 记录多成员回滚覆盖项（D7）" \
   grep -q 'upgrade_rollback_etcd_member_name' docs/harness/state/contracts/T015.md
+
+echo "-- A4c 升级重启接线（显式重启任务，不靠 copy 的 notify handler）"
+check "重启任务（state: restarted + loop upgrade_service_names）在 verify 导入之前且受 needed/manage 门控" \
+  bash -c "python3 - '$ROLE/tasks/main.yml' <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding='utf-8').read()
+blocks = re.split(r'(?m)^(?=- )', text)
+def find(pred):
+    return [i for i, b in enumerate(blocks) if pred(b)]
+restart = find(lambda b: 'state: restarted' in b and 'upgrade_service_names' in b)
+verify = find(lambda b: 'import_tasks: verify.yml' in b)
+if len(restart) != 1 or not verify:
+    sys.exit(1)
+r = blocks[restart[0]]
+if 'upgrade_needed | bool' not in r or 'upgrade_manage_service | bool' not in r:
+    sys.exit(1)
+sys.exit(0 if restart[0] < verify[0] else 1)
+PY"
+check_not "component.yml 不再靠 notify 触发重启（重启改由显式任务负责）" \
+  grep -q 'notify:' "$ROLE/tasks/component.yml"
+check_not "main.yml 不再有 flush_handlers" \
+  grep -q 'flush_handlers' "$ROLE/tasks/main.yml"
+check_not "不再保留无引用的重启 handler（死代码）" \
+  test -f "$ROLE/handlers/main.yml"
+check "verify.yml 读取集群 /version 任务带 until/retries（apiserver 重启窗口内重试）" \
+  bash -c "python3 - '$ROLE/tasks/verify.yml' <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding='utf-8').read()
+blocks = re.split(r'(?m)^(?=- )', text)
+hit = [b for b in blocks if '读取集群 /version' in b]
+if len(hit) != 1:
+    sys.exit(1)
+b = hit[0]
+ok = ('until:' in b and 'retries:' in b and 'rc' in b
+      and 'failed_when: false' in b and 'changed_when: false' in b)
+sys.exit(0 if ok else 1)
+PY"
 
 echo "-- A5 check-mode 接线"
 check "只读 command 显式 check_mode: false" \

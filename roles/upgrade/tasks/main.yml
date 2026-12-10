@@ -2,11 +2,14 @@
 # =============================================================================
 # roles/upgrade:tasks — 编排
 #
-#   upgrade : validate → backup → binaries → verify
+#   upgrade : validate → backup → binaries → restart → verify
 #   rollback: validate → rollback_validate → rollback
 #
 #   备份是升级的硬前置：备份任务内的任何断言失败都会中止 play，
 #   安装任务不会执行（不会出现「没备份就升级」）。
+#
+#   重启必须是显式任务：失败的 play 不执行 handler，且重跑时二进制已就位
+#   （copy changed=0）不会 notify —— 两者都会让进程停留在旧版本。
 # =============================================================================
 
 - name: "upgrade | 校验（动作 / 版本格式 / minor 门禁 / 备份保留数）"
@@ -45,11 +48,19 @@
   when: upgrade_action == 'rollback'
   tags: ["upgrade", "upgrade:rollback"]
 
-- name: "upgrade | 应用重启（先刷新 handler，再验证集群版本）"
-  ansible.builtin.meta: flush_handlers
+- name: "upgrade | 重启服务使目标二进制生效（重跑：二进制已就位也要重启）"
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop: "{{ upgrade_service_names }}"
+  loop_control:
+    label: "{{ item }}"
   when:
     - upgrade_action == 'upgrade'
     - upgrade_needed | bool
+    - upgrade_manage_service | bool
+    - not ansible_check_mode
   tags: ["upgrade", "upgrade:verify"]
 
 - name: "upgrade | 升级后验证（二进制版本 / 集群版本 / 节点 Ready）"

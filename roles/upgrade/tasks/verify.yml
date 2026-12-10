@@ -6,7 +6,7 @@
 #   3) 节点仍注册；Ready 条件存在（严格模式要求 Ready=True，非严格要求 False 时有 reason）
 #
 #   说明：沙箱无 systemd，进程由测试按 unit 重新拉起，因此 role 内的
-#   `/version` 断言在生产由 handler 重启后生效；沙箱由测试在重启后执行同一断言。
+#   `/version` 断言在生产由 main.yml 的显式重启任务生效；沙箱由测试在重启后执行同一断言。
 # =============================================================================
 
 - name: "upgrade:verify | 读取已安装二进制版本（全部组件）"
@@ -43,7 +43,7 @@
       - "{{ upgrade_kubectl }}"
       - "--kubeconfig"
       - "{{ upgrade_kubeconfig }}"
-      - "--request-timeout=10s"
+      - "--request-timeout=5s"
       - "get"
       - "--raw"
       - "/version"
@@ -51,6 +51,10 @@
   changed_when: false
   check_mode: false
   failed_when: false
+  # 刚重启的 apiserver 有数秒不可用：重试到能读到 /version，再交给断言判定版本
+  until: upgrade_verify_cluster_raw.rc == 0
+  retries: 30
+  delay: 2
   when:
     - not (upgrade_is_worker | bool)
     - upgrade_verify_cluster_version | bool

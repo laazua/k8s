@@ -2,7 +2,8 @@
 # =============================================================================
 # roles/upgrade:binaries — 单组件子流程（由 binaries.yml 以 loop 引入）
 #   输入：upgrade_component
-#   幂等：制品/已安装二进制内容一致 → changed=0；否则 changed=1 并通知重启
+#   幂等：制品/已安装二进制内容一致 → changed=0；重启由 main.yml 的显式任务负责
+#         （不能挂在 copy 的 notify 上：重跑时二进制已就位 changed=0 仍需重启）
 # =============================================================================
 
 - name: "upgrade:binaries | 获取 {{ upgrade_component }} 目标制品（复用 download role）"
@@ -98,7 +99,6 @@
     mode: "0755"
     owner: "{{ upgrade_root_owner }}"
     group: "{{ upgrade_root_group }}"
-  notify: "upgrade | 重启变更的组件"
   when: not ansible_check_mode
 
 - name: "upgrade:binaries | 计划变更 {{ upgrade_component }}（check 模式 changed 可观测）"
