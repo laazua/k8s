@@ -5,25 +5,45 @@
     that:
       - ssh_ca_key_path is defined
       - ssh_ca_key_path | length > 0
-    fail_msg: "缺少 ssh_ca_key_path（CA 私钥由运维环境提供，不入库）"
+      - ssh_user_key_path is defined
+      - ssh_user_key_path | length > 0
+    fail_msg: "缺少 ssh_ca_key_path（CA 私钥由运维环境提供，不入库）或 ssh_user_key_path"
+  when: ssh_ca_enabled | default(true) | bool
+
+- name: 检查用户公钥是否存在
+  ansible.builtin.stat:
+    path: "{{ ssh_user_key_path }}.pub"
+  register: ssh_user_pub_stat
+  when: ssh_ca_enabled | default(true) | bool
+
+- name: 断言用户公钥存在
+  ansible.builtin.assert:
+    that:
+      - ssh_user_pub_stat.stat.exists
+    fail_msg: "未找到用户公钥 {{ ssh_user_key_path }}.pub；请先生成或通过 ssh_user_key_path 指定"
+  when: ssh_ca_enabled | default(true) | bool
 
 - name: 签发/续签 SSH 用户证书（CertificateAsset.type=ssh-user-cert）
   ansible.builtin.command: >
-    ssh-keygen -s {{ ssh_ca_key_path }}
+    ssh-keygen -s {{ ssh_ca_key_path | expanduser }}
     -I {{ deploy_user_name }}@{{ inventory_hostname }}
     -n {{ ssh_cert_principals }}
     -V {{ ssh_cert_validity }}
-    {{ ssh_user_key_path }}
+    {{ ssh_user_key_path }}.pub
   register: ssh_cert_sign
   changed_when: ssh_cert_sign.rc == 0
-  when: not ansible_check_mode
+  when:
+    - ssh_ca_enabled | default(true) | bool
+    - not ansible_check_mode
 
 - name: 验证 SSH 用户证书
   ansible.builtin.command: "ssh-keygen -L -f {{ ssh_user_cert_path }}"
   register: ssh_cert_info
   changed_when: false
   failed_when: false
-  when: not ansible_check_mode
+  when:
+    - ssh_ca_enabled | default(true) | bool
+    - not ansible_check_mode
 
 - name: 输出续签结果
   ansible.builtin.debug:
@@ -31,3 +51,4 @@
       action: renew-ssh-ca
       result: SUCCESS
       summary: "已为普通部署用户 {{ deploy_user_name }} 签发或续签 SSH 用户证书（AccessCredential.user/principal/valid_until 已应用）"
+  when: ssh_ca_enabled | default(true) | bool

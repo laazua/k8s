@@ -30,7 +30,7 @@ deploy: ## 部署集群
 
 scale: ## 扩容节点（需要 LIMIT）
 	@if [ -z "$(LIMIT)" ]; then echo "错误：请传入 LIMIT=<node>" >&2; exit 1; fi
-	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/scale.yml --limit $(LIMIT) $(EXTRA_ARGS)
+	$(ANSIBLE_PLAYBOOK) -i $(INVENTORY) playbooks/scale.yml --limit "masters[0]:$(LIMIT)" $(EXTRA_ARGS)
 
 upgrade: ## 升级集群（需要 TARGET_VERSION）
 	@if [ -z "$(TARGET_VERSION)" ]; then echo "错误：请传入 TARGET_VERSION=<version>" >&2; exit 1; fi

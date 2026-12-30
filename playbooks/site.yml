@@ -44,3 +44,14 @@
   become: true
   roles:
     - role: cilium
+
+- name: 应用控制面不可调度约束
+  hosts: masters
+  become: true
+  gather_facts: false
+  tasks:
+    - name: 为 master 节点添加 control-plane taint
+      ansible.builtin.include_role:
+        name: kubernetes_control_plane
+        tasks_from: taint.yml
+      when: taint_control_plane | default(true) | bool

@@ -7,3 +7,41 @@ cert_renew_days: 30
 cluster_name: kubernetes
 control_plane_vip: ""
 control_plane_port: 6443
+service_cidr: "10.96.0.0/12"
+kubernetes_service_ip: "{{ (service_cidr.split('/')[0].split('.')[:3] | join('.')) ~ '.1' }}"
+
+# 仅向当前执行范围（--limit 生效）内的节点分发证书
+pki_distribute_hosts: "{{ query('inventory_hostnames', ansible_limit | default('k8s_cluster')) }}"
+
+pki_client_certs:
+  - { name: admin, subject: "/CN=admin/O=system:masters" }
+  - { name: apiserver-kubelet-client, subject: "/CN=kube-apiserver/O=system:masters" }
+  - { name: controller-manager, subject: "/CN=system:kube-controller-manager" }
+  - { name: scheduler, subject: "/CN=system:kube-scheduler" }
+  - { name: kube-proxy, subject: "/CN=system:kube-proxy/O=system:node-proxier" }
+
+pki_master_files:
+  - { src: "{{ pki_dir }}/ca.crt", dest: "{{ pki_dir }}/ca.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/ca.key", dest: "{{ pki_dir }}/ca.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/sa.pub", dest: "{{ pki_dir }}/sa.pub", mode: "0644" }
+  - { src: "{{ pki_dir }}/sa.key", dest: "{{ pki_dir }}/sa.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/apiserver.crt", dest: "{{ pki_dir }}/apiserver.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/apiserver.key", dest: "{{ pki_dir }}/apiserver.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/apiserver-kubelet-client.crt", dest: "{{ pki_dir }}/apiserver-kubelet-client.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/apiserver-kubelet-client.key", dest: "{{ pki_dir }}/apiserver-kubelet-client.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/controller-manager.crt", dest: "{{ pki_dir }}/controller-manager.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/controller-manager.key", dest: "{{ pki_dir }}/controller-manager.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/scheduler.crt", dest: "{{ pki_dir }}/scheduler.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/scheduler.key", dest: "{{ pki_dir }}/scheduler.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/admin.crt", dest: "{{ pki_dir }}/admin.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/admin.key", dest: "{{ pki_dir }}/admin.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/etcd-ca.crt", dest: "{{ etcd_pki_dir }}/ca.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/etcd-server.crt", dest: "{{ etcd_pki_dir }}/server.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/etcd-server.key", dest: "{{ etcd_pki_dir }}/server.key", mode: "0600" }
+  - { src: "{{ pki_dir }}/etcd-client.crt", dest: "{{ etcd_pki_dir }}/client.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/etcd-client.key", dest: "{{ etcd_pki_dir }}/client.key", mode: "0600" }
+
+pki_common_files:
+  - { src: "{{ pki_dir }}/ca.crt", dest: "{{ pki_dir }}/ca.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/kube-proxy.crt", dest: "{{ pki_dir }}/kube-proxy.crt", mode: "0644" }
+  - { src: "{{ pki_dir }}/kube-proxy.key", dest: "{{ pki_dir }}/kube-proxy.key", mode: "0600" }

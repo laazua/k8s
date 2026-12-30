@@ -5,7 +5,7 @@
 # ============================================================
 
 # RequiredConfig.control_plane_vip / control_plane_port
-control_plane_vip: "10.0.0.10"
+control_plane_vip: "192.168.165.70"
 control_plane_port: 6443
 
 # RequiredConfig.kubernetes_version（及配套组件版本，需与 checksums 匹配）
@@ -14,6 +14,7 @@ etcd_version: "3.5.13"
 containerd_version: "1.7.16"
 runc_version: "1.1.12"
 cilium_version: "1.15.5"
+cilium_cli_version: "0.16.7"
 
 # ChecksumMode.artifact_checksum_mode：auto（默认，自动计算并生成 manifest）| strict（必须预置完整 sha256）
 artifact_checksum_mode: "auto"
@@ -63,7 +64,7 @@ artifact_base_url:
 
 # OS 支持矩阵（ClusterConfig.os_support_matrix）
 os_support_matrix:
-  - { name: "Rocky", major: ["8", "9"] }
+  - { name: "Rocky", major: ["8", "9", "10"] }
   - { name: "AlmaLinux", major: ["8", "9"] }
   - { name: "RedHat", major: ["8", "9"] }
   - { name: "CentOS", major: ["8", "9"] }
@@ -83,9 +84,21 @@ artifact_cache_dir: "/opt/k8s-artifacts"
 # 引导完成后的默认执行身份
 ansible_become: true
 
-# SSH CA（FR-013，材料由外部提供）
+# SSH CA（FR-013，材料由外部提供；私钥不入库）
 ssh_ca:
-  enabled: false
-  ca_pub_path: ""
-  principal: "k8s-admin"
+  enabled: true
+  ca_pub_path: "~/.ssh/k8s-ssh-ca.pub"   # 控制端 CA 公钥（bootstrap 分发到目标机 TrustedUserCAKeys）
+  key_path: "~/.ssh/k8s-ssh-ca"          # 控制端 CA 私钥（仅 renew-ssh-ca 使用）
   validity: "+52w"
+
+# 节点角色（派生变量，由分组自动计算，无需手工修改）
+node_role: "{{ 'master' if 'masters' in group_names else 'node' }}"
+
+# 可选：容器镜像加速（按环境网络情况调整；留空则直连上游 registry）
+containerd_registry_mirrors:
+  "docker.io": "https://docker.m.daocloud.io"
+  "registry-1.docker.io": "https://docker.m.daocloud.io"
+  "registry.k8s.io": "https://k8s.m.daocloud.io"
+  "quay.io": "https://quay.m.daocloud.io"
+  "gcr.io": "https://gcr.m.daocloud.io"
+  "ghcr.io": "https://ghcr.m.daocloud.io"

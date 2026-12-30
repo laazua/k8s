@@ -1,8 +1,12 @@
+global_defs {
+    router_id {{ inventory_hostname }}
+}
+
 vrrp_instance VI_1 {
     state BACKUP
     interface {{ keepalived_interface }}
     virtual_router_id {{ keepalived_virtual_router_id }}
-    priority {{ keepalived_priority }}
+    priority {{ keepalived_priority | int - (groups['masters'].index(inventory_hostname) | int * 10) }}
     advert_int 1
     authentication {
         auth_type PASS

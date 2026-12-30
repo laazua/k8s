@@ -1,9 +1,3 @@
 ---
-prepare_packages_common:
-  - curl
-  - tar
-  - socat
-  - conntrack
-  - ipset
-  - ebtables
 prepare_disable_swap: true
+prepare_disable_firewalld: true

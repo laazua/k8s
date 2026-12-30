@@ -1,10 +1,13 @@
 [Unit]
 Description=Kubernetes Scheduler
-After=network.target
+After=network-online.target kube-apiserver.service
+Wants=network-online.target
 
 [Service]
 ExecStart={{ bin_dir }}/kube-scheduler \
-  --kubeconfig={{ kubeconfig_dir }}/scheduler.conf
+  --kubeconfig={{ kubeconfig_dir }}/scheduler.conf \
+  --bind-address=127.0.0.1 \
+  --leader-elect=true
 Restart=always
 RestartSec=5
 

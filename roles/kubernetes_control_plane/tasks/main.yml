@@ -12,6 +12,37 @@
     - kubectl
   when: not ansible_check_mode
 
+- name: 生成控制面 kubeconfig
+  ansible.builtin.shell: |
+    set -euo pipefail
+    KUBECONFIG={{ item.path }}
+    {{ bin_dir }}/kubectl config set-cluster {{ cluster_name }} \
+      --certificate-authority={{ pki_dir }}/ca.crt \
+      --embed-certs=true --server={{ item.server }} --kubeconfig=$KUBECONFIG
+    {{ bin_dir }}/kubectl config set-credentials {{ item.user }} \
+      --client-certificate={{ pki_dir }}/{{ item.cert }}.crt \
+      --client-key={{ pki_dir }}/{{ item.cert }}.key \
+      --embed-certs=true --kubeconfig=$KUBECONFIG
+    {{ bin_dir }}/kubectl config set-context {{ item.user }}@{{ cluster_name }} \
+      --cluster={{ cluster_name }} --user={{ item.user }} --kubeconfig=$KUBECONFIG
+    {{ bin_dir }}/kubectl config use-context {{ item.user }}@{{ cluster_name }} --kubeconfig=$KUBECONFIG
+    chmod 600 $KUBECONFIG
+  args:
+    creates: "{{ item.path }}"
+  loop:
+    - path: "{{ kubeconfig_dir }}/admin.conf"
+      server: "https://{{ control_plane_vip }}:{{ control_plane_port }}"
+      user: admin
+      cert: admin
+    - path: "{{ kubeconfig_dir }}/controller-manager.conf"
+      server: "https://{{ ansible_host }}:{{ control_plane_port }}"
+      user: controller-manager
+      cert: controller-manager
+    - path: "{{ kubeconfig_dir }}/scheduler.conf"
+      server: "https://{{ ansible_host }}:{{ control_plane_port }}"
+      user: scheduler
+      cert: scheduler
+
 - name: 渲染控制面 systemd unit
   ansible.builtin.template:
     src: "{{ item.src }}"
@@ -21,6 +52,7 @@
     - { src: kube-apiserver.service.j2, dest: kube-apiserver.service }
     - { src: kube-controller-manager.service.j2, dest: kube-controller-manager.service }
     - { src: kube-scheduler.service.j2, dest: kube-scheduler.service }
+  notify: restart control plane
 
 - name: 启动控制面组件
   ansible.builtin.systemd:
@@ -34,6 +66,44 @@
     - kube-scheduler
   when: not ansible_check_mode
 
-- name: 应用 master 不可调度约束
-  ansible.builtin.import_tasks: taint.yml
-  when: taint_control_plane | bool
+- name: 等待本地 kube-apiserver 就绪
+  ansible.builtin.command:
+    argv:
+      - "{{ bin_dir }}/kubectl"
+      - --kubeconfig={{ kubeconfig_dir }}/admin.conf
+      - --server=https://{{ ansible_host }}:{{ control_plane_port }}
+      - get
+      - --raw=/readyz
+  register: kube_apiserver_ready
+  changed_when: false
+  retries: 60
+  delay: 2
+  until: kube_apiserver_ready.rc == 0
+  when: not ansible_check_mode
+
+- name: 为 kube-proxy 配置 RBAC（system:node-proxier）
+  ansible.builtin.command:
+    argv:
+      - "{{ bin_dir }}/kubectl"
+      - --kubeconfig={{ kubeconfig_dir }}/admin.conf
+      - --server=https://{{ ansible_host }}:{{ control_plane_port }}
+      - apply
+      - -f
+      - '-'
+    stdin: |
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: kube-proxy
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: system:node-proxier
+      subjects:
+      - kind: User
+        name: system:kube-proxy
+        apiGroup: rbac.authorization.k8s.io
+  register: kube_proxy_rbac
+  changed_when: "'unchanged' not in kube_proxy_rbac.stdout"
+  run_once: true
+  when: not ansible_check_mode

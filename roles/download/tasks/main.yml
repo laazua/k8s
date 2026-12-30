@@ -15,7 +15,27 @@
     state: directory
     mode: "0755"
 
-- name: 下载 Kubernetes 二进制（示例）
+- name: 检查本地制品缓存
+  ansible.builtin.stat:
+    path: "{{ artifact_cache_dir }}/{{ item.dest }}"
+  loop:
+    - { name: kube-apiserver, dest: kube-apiserver }
+    - { name: kube-controller-manager, dest: kube-controller-manager }
+    - { name: kube-scheduler, dest: kube-scheduler }
+    - { name: kubelet, dest: kubelet }
+    - { name: kube-proxy, dest: kube-proxy }
+    - { name: kubectl, dest: kubectl }
+    - { name: etcd, dest: "etcd-v{{ etcd_version }}-linux-amd64.tar.gz" }
+    - { name: containerd, dest: "containerd-{{ containerd_version }}-linux-amd64.tar.gz" }
+    - { name: runc, dest: runc }
+    - { name: cilium_cli, dest: cilium-linux-amd64.tar.gz }
+  register: artifact_cache_stat
+
+- name: 记录本地制品缓存状态
+  ansible.builtin.set_fact:
+    artifact_cache_present: "{{ dict(artifact_cache_stat.results | map(attribute='item') | map(attribute='name') | list | zip(artifact_cache_stat.results | map(attribute='stat') | map(attribute='exists') | list)) }}"
+
+- name: 下载 Kubernetes 二进制
   ansible.builtin.get_url:
     url: "{{ artifact_base_url.kubernetes }}/v{{ kubernetes_version }}/bin/linux/amd64/{{ item.name }}"
     dest: "{{ artifact_cache_dir }}/{{ item.name }}"
@@ -30,10 +50,12 @@
     - { name: kubelet }
     - { name: kube-proxy }
     - { name: kubectl }
-  when: artifact_base_url.kubernetes is defined
+  when:
+    - artifact_base_url.kubernetes is defined
+    - artifact_checksum_mode != 'auto' or not (artifact_cache_present[item.name] | default(false))
   tags: [download, kubernetes]
 
-- name: 下载 etcd 制品（示例）
+- name: 下载 etcd 制品
   ansible.builtin.get_url:
     url: "{{ artifact_base_url.etcd }}/v{{ etcd_version }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz"
     dest: "{{ artifact_cache_dir }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz"
@@ -41,10 +63,12 @@
     checksum: "{{ (artifact_checksums.etcd is defined and (artifact_checksums.etcd | string) != '' and 'REPLACE_ME' not in (artifact_checksums.etcd | string)) | ternary(artifact_checksums.etcd, omit) }}"
     use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
   environment: "{{ download_env }}"
-  when: artifact_base_url.etcd is defined
+  when:
+    - artifact_base_url.etcd is defined
+    - artifact_checksum_mode != 'auto' or not (artifact_cache_present.etcd | default(false))
   tags: [download, etcd]
 
-- name: 下载 containerd 制品（示例）
+- name: 下载 containerd 制品
   ansible.builtin.get_url:
     url: "{{ artifact_base_url.containerd }}/v{{ containerd_version }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
     dest: "{{ artifact_cache_dir }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
@@ -52,8 +76,43 @@
     checksum: "{{ (artifact_checksums.containerd is defined and (artifact_checksums.containerd | string) != '' and 'REPLACE_ME' not in (artifact_checksums.containerd | string)) | ternary(artifact_checksums.containerd, omit) }}"
     use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
   environment: "{{ download_env }}"
-  when: artifact_base_url.containerd is defined
+  when:
+    - artifact_base_url.containerd is defined
+    - artifact_checksum_mode != 'auto' or not (artifact_cache_present.containerd | default(false))
   tags: [download, containerd]
+
+- name: 下载 runc 制品
+  ansible.builtin.get_url:
+    url: "{{ artifact_base_url.runc }}/v{{ runc_version }}/runc.amd64"
+    dest: "{{ artifact_cache_dir }}/runc"
+    mode: "0755"
+    checksum: "{{ (artifact_checksums.runc is defined and (artifact_checksums.runc | string) != '' and 'REPLACE_ME' not in (artifact_checksums.runc | string)) | ternary(artifact_checksums.runc, omit) }}"
+    use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
+  environment: "{{ download_env }}"
+  when:
+    - artifact_base_url.runc is defined
+    - artifact_checksum_mode != 'auto' or not (artifact_cache_present.runc | default(false))
+  tags: [download, runc]
+
+- name: 下载 Cilium CLI 制品
+  ansible.builtin.get_url:
+    url: "{{ artifact_base_url.cilium }}/v{{ cilium_cli_version }}/cilium-linux-amd64.tar.gz"
+    dest: "{{ artifact_cache_dir }}/cilium-linux-amd64.tar.gz"
+    mode: "0644"
+    checksum: "{{ (artifact_checksums.cilium_cli is defined and (artifact_checksums.cilium_cli | string) != '' and 'REPLACE_ME' not in (artifact_checksums.cilium_cli | string)) | ternary(artifact_checksums.cilium_cli, omit) }}"
+    use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
+  environment: "{{ download_env }}"
+  when:
+    - artifact_base_url.cilium is defined
+    - artifact_checksum_mode != 'auto' or not (artifact_cache_present.cilium_cli | default(false))
+  tags: [download, cilium]
+
+- name: 解压 Cilium CLI
+  ansible.builtin.command: tar -xzf {{ artifact_cache_dir }}/cilium-linux-amd64.tar.gz -C {{ artifact_cache_dir }} cilium
+  args:
+    creates: "{{ artifact_cache_dir }}/cilium"
+  when: artifact_base_url.cilium is defined
+  tags: [download, cilium]
 
 - name: 收集已下载制品清单（用于校验/manifest）
   ansible.builtin.set_fact:
@@ -66,6 +125,8 @@
       - { name: "kubectl", dest: "{{ artifact_cache_dir }}/kubectl" }
       - { name: "etcd", dest: "{{ artifact_cache_dir }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz" }
       - { name: "containerd", dest: "{{ artifact_cache_dir }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz" }
+      - { name: "runc", dest: "{{ artifact_cache_dir }}/runc" }
+      - { name: "cilium_cli", dest: "{{ artifact_cache_dir }}/cilium-linux-amd64.tar.gz" }
 
 - name: strict 模式校验预置 checksum 完整
   ansible.builtin.assert:

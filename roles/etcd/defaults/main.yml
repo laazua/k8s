@@ -5,3 +5,4 @@ etcd_pki_dir: /etc/etcd/pki
 bin_dir: /usr/local/bin
 etcd_name: "{{ inventory_hostname }}"
 etcd_initial_cluster_state: new
+etcd_initial_cluster: "{% for h in groups['masters'] %}{{ h }}=https://{{ hostvars[h].ansible_host }}:2380{% if not loop.last %},{% endif %}{% endfor %}"

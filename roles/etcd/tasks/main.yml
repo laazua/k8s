@@ -9,10 +9,11 @@
     - "{{ etcd_pki_dir }}"
 
 - name: 解压 etcd 制品
-  ansible.builtin.unarchive:
-    src: "{{ artifact_cache_dir }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz"
-    dest: /tmp
-    remote_src: true
+  ansible.builtin.command: >-
+    tar -xzf {{ artifact_cache_dir }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz
+    -C /tmp
+  args:
+    creates: /tmp/etcd-v{{ etcd_version }}-linux-amd64/etcd
   when: not ansible_check_mode
 
 - name: 安装 etcd 二进制
@@ -31,6 +32,7 @@
     src: etcd.service.j2
     dest: /etc/systemd/system/etcd.service
     mode: "0644"
+  notify: restart etcd
 
 - name: 启动 etcd
   ansible.builtin.systemd:
@@ -38,4 +40,23 @@
     enabled: true
     state: started
     daemon_reload: true
+  when: not ansible_check_mode
+
+- name: 等待本地 etcd 健康
+  ansible.builtin.command:
+    argv:
+      - "{{ bin_dir }}/etcdctl"
+      - --endpoints=https://127.0.0.1:2379
+      - --cacert={{ etcd_pki_dir }}/ca.crt
+      - --cert={{ etcd_pki_dir }}/client.crt
+      - --key={{ etcd_pki_dir }}/client.key
+      - endpoint
+      - health
+  environment:
+    ETCDCTL_API: "3"
+  register: etcd_health
+  changed_when: false
+  retries: 60
+  delay: 2
+  until: etcd_health.rc == 0
   when: not ansible_check_mode

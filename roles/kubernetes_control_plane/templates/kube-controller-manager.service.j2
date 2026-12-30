@@ -1,16 +1,20 @@
 [Unit]
 Description=Kubernetes Controller Manager
-After=network.target
+After=network-online.target kube-apiserver.service
+Wants=network-online.target
 
 [Service]
 ExecStart={{ bin_dir }}/kube-controller-manager \
   --kubeconfig={{ kubeconfig_dir }}/controller-manager.conf \
+  --bind-address=127.0.0.1 \
   --cluster-cidr={{ pod_cidr }} \
   --service-cluster-ip-range={{ service_cidr }} \
   --cluster-signing-cert-file={{ pki_dir }}/ca.crt \
   --cluster-signing-key-file={{ pki_dir }}/ca.key \
   --root-ca-file={{ pki_dir }}/ca.crt \
-  --use-service-account-credentials=true
+  --service-account-private-key-file={{ pki_dir }}/sa.key \
+  --use-service-account-credentials=true \
+  --leader-elect=true
 Restart=always
 RestartSec=5
 

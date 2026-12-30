@@ -1,9 +1,9 @@
 [Unit]
 Description=etcd
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
-Type=notify
 ExecStart={{ bin_dir }}/etcd \
   --name={{ etcd_name }} \
   --data-dir={{ etcd_data_dir }} \
@@ -13,14 +13,15 @@ ExecStart={{ bin_dir }}/etcd \
   --initial-advertise-peer-urls=https://{{ ansible_host }}:2380 \
   --initial-cluster-token=etcd-cluster \
   --initial-cluster-state={{ etcd_initial_cluster_state }} \
+  --initial-cluster={{ etcd_initial_cluster }} \
   --client-cert-auth=true \
   --trusted-ca-file={{ etcd_pki_dir }}/ca.crt \
   --cert-file={{ etcd_pki_dir }}/server.crt \
   --key-file={{ etcd_pki_dir }}/server.key \
   --peer-client-cert-auth=true \
   --peer-trusted-ca-file={{ etcd_pki_dir }}/ca.crt \
-  --peer-cert-file={{ etcd_pki_dir }}/peer.crt \
-  --peer-key-file={{ etcd_pki_dir }}/peer.key
+  --peer-cert-file={{ etcd_pki_dir }}/server.crt \
+  --peer-key-file={{ etcd_pki_dir }}/server.key
 Restart=always
 RestartSec=5
 LimitNOFILE=65536

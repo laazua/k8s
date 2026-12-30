@@ -13,3 +13,4 @@ artifact_checksum_mode: "auto"
 artifact_checksum_manifest_path: "{{ artifact_cache_dir }}/checksums-manifest.yml"
 
 artifact_base_url: {}
+cilium_cli_version: "0.16.7"

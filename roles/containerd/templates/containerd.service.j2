@@ -3,6 +3,7 @@ Description=containerd container runtime
 After=network.target
 
 [Service]
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin
 ExecStart={{ bin_dir }}/containerd
 Restart=always
 RestartSec=5

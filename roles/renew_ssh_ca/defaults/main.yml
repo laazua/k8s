@@ -1,12 +1,12 @@
 ---
 # SSH CA 用户证书签发/续签（面向普通部署用户）
 # data-model: AccessCredential.user, AccessCredential.cert_path, AccessCredential.principal, AccessCredential.valid_until
-ssh_ca_enabled: true
-ssh_ca_key_path: ""  # CA 私钥路径（运维环境提供，不入库）
-ssh_ca_pub_path: ""
+ssh_ca_enabled: "{{ (ssh_ca | default({})).enabled | default(true) }}"
+ssh_ca_key_path: "{{ (ssh_ca | default({})).key_path | default('') }}"  # CA 私钥路径（运维环境提供，不入库）
+ssh_ca_pub_path: "{{ (ssh_ca | default({})).ca_pub_path | default('') }}"
 
 deploy_user_name: "{{ deploy_user.name | default('deploy') }}"
-ssh_user_key_path: "~{{ deploy_user_name }}/.ssh/id_ed25519"
-ssh_user_cert_path: "~{{ deploy_user_name }}/.ssh/id_ed25519-cert.pub"
+ssh_user_key_path: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519"
+ssh_user_cert_path: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519-cert.pub"
 ssh_cert_principals: "{{ deploy_user_name }}"
-ssh_cert_validity: "+52w"
+ssh_cert_validity: "{{ (ssh_ca | default({})).validity | default('+52w') }}"

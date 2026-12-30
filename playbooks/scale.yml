@@ -1,4 +1,12 @@
 ---
+- name: 为新节点签发并分发 PKI（首个 master）
+  hosts: masters[0]
+  become: true
+  roles:
+    - role: pki
+      vars:
+        pki_distribute_hosts: "{{ query('inventory_hostnames', ansible_limit | default('nodes')) | intersect(groups['nodes']) }}"
+
 - name: 扩容预检查（新 worker 节点）
   hosts: nodes
   become: true

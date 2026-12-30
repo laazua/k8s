@@ -8,77 +8,445 @@
     - "{{ pki_dir }}"
     - "{{ etcd_pki_dir }}"
     - "{{ kubeconfig_dir }}"
+    - "{{ pki_dir }}/nodes"
+
+- name: 渲染证书扩展配置
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ pki_dir }}/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: openssl.cnf.j2, dest: openssl.cnf }
+    - { src: etcd.cnf.j2, dest: etcd.cnf }
+    - { src: etcd-client.cnf.j2, dest: etcd-client.cnf }
+    - { src: client.cnf.j2, dest: client.cnf }
 
 - name: 生成集群 CA 私钥（如不存在）
-  ansible.builtin.command: openssl genrsa -out {{ pki_dir }}/ca.key 4096
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/ca.key"
+      - "4096"
   args:
     creates: "{{ pki_dir }}/ca.key"
 
 - name: 生成集群 CA 证书
-  ansible.builtin.command: >
-    openssl req -x509 -new -nodes -key {{ pki_dir }}/ca.key
-    -subj "/CN=kubernetes-ca" -days {{ cert_valid_days }} -out {{ pki_dir }}/ca.crt
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -x509
+      - -new
+      - -nodes
+      - -key
+      - "{{ pki_dir }}/ca.key"
+      - -subj
+      - /CN=kubernetes-ca
+      - -days
+      - "{{ cert_valid_days }}"
+      - -addext
+      - basicConstraints=critical,CA:TRUE
+      - -addext
+      - keyUsage=critical,keyCertSign,cRLSign
+      - -out
+      - "{{ pki_dir }}/ca.crt"
   args:
     creates: "{{ pki_dir }}/ca.crt"
 
+- name: 生成 service-account 密钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/sa.key"
+      - "2048"
+  args:
+    creates: "{{ pki_dir }}/sa.key"
+
+- name: 导出 service-account 公钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - rsa
+      - -in
+      - "{{ pki_dir }}/sa.key"
+      - -pubout
+      - -out
+      - "{{ pki_dir }}/sa.pub"
+  args:
+    creates: "{{ pki_dir }}/sa.pub"
+
 - name: 生成 apiserver 私钥
-  ansible.builtin.command: openssl genrsa -out {{ pki_dir }}/apiserver.key 2048
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/apiserver.key"
+      - "2048"
   args:
     creates: "{{ pki_dir }}/apiserver.key"
 
 - name: 生成 apiserver 证书签名请求
-  ansible.builtin.command: >
-    openssl req -new -key {{ pki_dir }}/apiserver.key
-    -subj "/CN=kube-apiserver" -out {{ pki_dir }}/apiserver.csr -config {{ pki_dir }}/openssl.cnf
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -key
+      - "{{ pki_dir }}/apiserver.key"
+      - -subj
+      - /CN=kube-apiserver
+      - -out
+      - "{{ pki_dir }}/apiserver.csr"
+      - -config
+      - "{{ pki_dir }}/openssl.cnf"
   args:
     creates: "{{ pki_dir }}/apiserver.csr"
 
-- name: 渲染 openssl 配置
-  ansible.builtin.template:
-    src: openssl.cnf.j2
-    dest: "{{ pki_dir }}/openssl.cnf"
-    mode: "0644"
-
 - name: 签发 apiserver 证书
-  ansible.builtin.command: >
-    openssl x509 -req -in {{ pki_dir }}/apiserver.csr -CA {{ pki_dir }}/ca.crt -CAkey {{ pki_dir }}/ca.key
-    -CAcreateserial -out {{ pki_dir }}/apiserver.crt -days {{ cert_valid_days }}
-    -extensions v3_req -extfile {{ pki_dir }}/openssl.cnf
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -req
+      - -in
+      - "{{ pki_dir }}/apiserver.csr"
+      - -CA
+      - "{{ pki_dir }}/ca.crt"
+      - -CAkey
+      - "{{ pki_dir }}/ca.key"
+      - -CAcreateserial
+      - -out
+      - "{{ pki_dir }}/apiserver.crt"
+      - -days
+      - "{{ cert_valid_days }}"
+      - -extensions
+      - v3_req
+      - -extfile
+      - "{{ pki_dir }}/openssl.cnf"
   args:
     creates: "{{ pki_dir }}/apiserver.crt"
 
-- name: 生成 front-proxy CA（如不存在）
-  ansible.builtin.command: openssl genrsa -out {{ pki_dir }}/front-proxy-ca.key 4096
+- name: 生成组件客户端私钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/{{ item.name }}.key"
+      - "2048"
   args:
-    creates: "{{ pki_dir }}/front-proxy-ca.key"
+    creates: "{{ pki_dir }}/{{ item.name }}.key"
+  loop: "{{ pki_client_certs }}"
 
-- name: 生成 front-proxy CA 证书
-  ansible.builtin.command: >
-    openssl req -x509 -new -nodes -key {{ pki_dir }}/front-proxy-ca.key
-    -subj "/CN=front-proxy-ca" -days {{ cert_valid_days }} -out {{ pki_dir }}/front-proxy-ca.crt
+- name: 生成组件客户端证书签名请求
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -key
+      - "{{ pki_dir }}/{{ item.name }}.key"
+      - -subj
+      - "{{ item.subject }}"
+      - -out
+      - "{{ pki_dir }}/{{ item.name }}.csr"
   args:
-    creates: "{{ pki_dir }}/front-proxy-ca.crt"
+    creates: "{{ pki_dir }}/{{ item.name }}.csr"
+  loop: "{{ pki_client_certs }}"
 
-- name: 生成 admin 客户端证书
-  ansible.builtin.shell: |
-    set -euo pipefail
-    openssl genrsa -out {{ pki_dir }}/admin.key 2048
-    openssl req -new -key {{ pki_dir }}/admin.key -subj "/CN=admin/O=system:masters" -out {{ pki_dir }}/admin.csr
-    openssl x509 -req -in {{ pki_dir }}/admin.csr -CA {{ pki_dir }}/ca.crt -CAkey {{ pki_dir }}/ca.key -CAcreateserial \
-      -out {{ pki_dir }}/admin.crt -days {{ cert_valid_days }}
+- name: 签发组件客户端证书
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -req
+      - -in
+      - "{{ pki_dir }}/{{ item.name }}.csr"
+      - -CA
+      - "{{ pki_dir }}/ca.crt"
+      - -CAkey
+      - "{{ pki_dir }}/ca.key"
+      - -CAcreateserial
+      - -out
+      - "{{ pki_dir }}/{{ item.name }}.crt"
+      - -days
+      - "{{ cert_valid_days }}"
+      - -extensions
+      - v3_client
+      - -extfile
+      - "{{ pki_dir }}/client.cnf"
   args:
-    creates: "{{ pki_dir }}/admin.crt"
+    creates: "{{ pki_dir }}/{{ item.name }}.crt"
+  loop: "{{ pki_client_certs }}"
 
-- name: 生成 kubeconfig（admin）
-  ansible.builtin.shell: |
-    set -euo pipefail
-    KUBECONFIG={{ kubeconfig_dir }}/admin.conf
-    kubectl config set-cluster {{ cluster_name }} --certificate-authority={{ pki_dir }}/ca.crt \
-      --embed-certs=true --server=https://{{ control_plane_vip }}:{{ control_plane_port }} --kubeconfig=$KUBECONFIG
-    kubectl config set-credentials admin --client-certificate={{ pki_dir }}/admin.crt \
-      --client-key={{ pki_dir }}/admin.key --embed-certs=true --kubeconfig=$KUBECONFIG
-    kubectl config set-context admin@{{ cluster_name }} --cluster={{ cluster_name }} --user=admin --kubeconfig=$KUBECONFIG
-    kubectl config use-context admin@{{ cluster_name }} --kubeconfig=$KUBECONFIG
+- name: 生成 etcd CA 私钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/etcd-ca.key"
+      - "4096"
   args:
-    creates: "{{ kubeconfig_dir }}/admin.conf"
-  when: false  # 在控制机有 kubectl 时启用；默认由模板/后续任务生成
+    creates: "{{ pki_dir }}/etcd-ca.key"
+
+- name: 生成 etcd CA 证书
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -x509
+      - -new
+      - -nodes
+      - -key
+      - "{{ pki_dir }}/etcd-ca.key"
+      - -subj
+      - /CN=etcd-ca
+      - -days
+      - "{{ cert_valid_days }}"
+      - -addext
+      - basicConstraints=critical,CA:TRUE
+      - -addext
+      - keyUsage=critical,keyCertSign,cRLSign
+      - -out
+      - "{{ pki_dir }}/etcd-ca.crt"
+  args:
+    creates: "{{ pki_dir }}/etcd-ca.crt"
+
+- name: 生成 etcd server 私钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/etcd-server.key"
+      - "2048"
+  args:
+    creates: "{{ pki_dir }}/etcd-server.key"
+
+- name: 生成 etcd server 证书签名请求
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -key
+      - "{{ pki_dir }}/etcd-server.key"
+      - -subj
+      - /CN=etcd
+      - -out
+      - "{{ pki_dir }}/etcd-server.csr"
+      - -config
+      - "{{ pki_dir }}/etcd.cnf"
+  args:
+    creates: "{{ pki_dir }}/etcd-server.csr"
+
+- name: 签发 etcd server 证书
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -req
+      - -in
+      - "{{ pki_dir }}/etcd-server.csr"
+      - -CA
+      - "{{ pki_dir }}/etcd-ca.crt"
+      - -CAkey
+      - "{{ pki_dir }}/etcd-ca.key"
+      - -CAcreateserial
+      - -out
+      - "{{ pki_dir }}/etcd-server.crt"
+      - -days
+      - "{{ cert_valid_days }}"
+      - -extensions
+      - v3_req
+      - -extfile
+      - "{{ pki_dir }}/etcd.cnf"
+  args:
+    creates: "{{ pki_dir }}/etcd-server.crt"
+
+- name: 生成 etcd client 私钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/etcd-client.key"
+      - "2048"
+  args:
+    creates: "{{ pki_dir }}/etcd-client.key"
+
+- name: 生成 etcd client 证书签名请求
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -key
+      - "{{ pki_dir }}/etcd-client.key"
+      - -subj
+      - /CN=apiserver-etcd-client
+      - -out
+      - "{{ pki_dir }}/etcd-client.csr"
+  args:
+    creates: "{{ pki_dir }}/etcd-client.csr"
+
+- name: 签发 etcd client 证书
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -req
+      - -in
+      - "{{ pki_dir }}/etcd-client.csr"
+      - -CA
+      - "{{ pki_dir }}/etcd-ca.crt"
+      - -CAkey
+      - "{{ pki_dir }}/etcd-ca.key"
+      - -CAcreateserial
+      - -out
+      - "{{ pki_dir }}/etcd-client.crt"
+      - -days
+      - "{{ cert_valid_days }}"
+      - -extensions
+      - v3_etcd_client
+      - -extfile
+      - "{{ pki_dir }}/etcd-client.cnf"
+  args:
+    creates: "{{ pki_dir }}/etcd-client.crt"
+
+- name: 创建各节点 kubelet 证书目录
+  ansible.builtin.file:
+    path: "{{ pki_dir }}/nodes/{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ groups['k8s_cluster'] }}"
+
+- name: 生成各节点 kubelet 客户端私钥
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - genrsa
+      - -out
+      - "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.key"
+      - "2048"
+  args:
+    creates: "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.key"
+  loop: "{{ groups['k8s_cluster'] }}"
+
+- name: 生成各节点 kubelet 客户端证书签名请求
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -new
+      - -key
+      - "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.key"
+      - -subj
+      - "/CN=system:node:{{ item }}/O=system:nodes"
+      - -out
+      - "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.csr"
+  args:
+    creates: "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.csr"
+  loop: "{{ groups['k8s_cluster'] }}"
+
+- name: 签发各节点 kubelet 客户端证书
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - x509
+      - -req
+      - -in
+      - "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.csr"
+      - -CA
+      - "{{ pki_dir }}/ca.crt"
+      - -CAkey
+      - "{{ pki_dir }}/ca.key"
+      - -CAcreateserial
+      - -out
+      - "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.crt"
+      - -days
+      - "{{ cert_valid_days }}"
+      - -extensions
+      - v3_client
+      - -extfile
+      - "{{ pki_dir }}/client.cnf"
+  args:
+    creates: "{{ pki_dir }}/nodes/{{ item }}/kubelet-client.crt"
+  loop: "{{ groups['k8s_cluster'] }}"
+
+- name: 收紧私钥文件权限
+  ansible.builtin.shell: chmod 600 {{ pki_dir }}/*.key {{ pki_dir }}/nodes/*/*.key
+  changed_when: false
+
+- name: 初始化分发清单
+  ansible.builtin.set_fact:
+    pki_master_deliveries: []
+    pki_common_deliveries: []
+    pki_kubelet_deliveries: []
+    pki_deliveries: []
+    pki_file_contents: {}
+
+- name: 构建 master 证书分发清单
+  ansible.builtin.set_fact:
+    pki_master_deliveries: "{{ pki_master_deliveries + [{'host': item.0, 'src': item.1.src, 'dest': item.1.dest, 'mode': item.1.mode}] }}"
+  loop: "{{ (pki_distribute_hosts | intersect(groups['masters'])) | product(pki_master_files) | list }}"
+  loop_control:
+    label: "{{ item.0 }}:{{ item.1.dest }}"
+
+- name: 构建通用证书分发清单
+  ansible.builtin.set_fact:
+    pki_common_deliveries: "{{ pki_common_deliveries + [{'host': item.0, 'src': item.1.src, 'dest': item.1.dest, 'mode': item.1.mode}] }}"
+  loop: "{{ pki_distribute_hosts | product(pki_common_files) | list }}"
+  loop_control:
+    label: "{{ item.0 }}:{{ item.1.dest }}"
+
+- name: 构建 kubelet 证书分发清单
+  ansible.builtin.set_fact:
+    pki_kubelet_deliveries: >-
+      {{ pki_kubelet_deliveries + [
+        {
+          'host': item,
+          'src': pki_dir ~ '/nodes/' ~ item ~ '/kubelet-client.crt',
+          'dest': pki_dir ~ '/kubelet-client.crt',
+          'mode': '0644'
+        },
+        {
+          'host': item,
+          'src': pki_dir ~ '/nodes/' ~ item ~ '/kubelet-client.key',
+          'dest': pki_dir ~ '/kubelet-client.key',
+          'mode': '0600'
+        }
+      ] }}
+  loop: "{{ pki_distribute_hosts }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: 汇总证书分发清单
+  ansible.builtin.set_fact:
+    pki_deliveries: "{{ pki_master_deliveries + pki_common_deliveries + pki_kubelet_deliveries }}"
+
+- name: 读取待分发证书文件
+  ansible.builtin.slurp:
+    src: "{{ item }}"
+  loop: "{{ pki_deliveries | map(attribute='src') | unique | list }}"
+  register: pki_slurp_results
+
+- name: 建立证书内容映射
+  ansible.builtin.set_fact:
+    pki_file_contents: "{{ dict((pki_deliveries | map(attribute='src') | unique | list) | zip(pki_slurp_results.results | map(attribute='content') | list)) }}"
+
+- name: 分发 PKI 文件到各节点
+  ansible.builtin.copy:
+    content: "{{ pki_file_contents[item.src] | b64decode }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  delegate_to: "{{ item.host }}"
+  loop: "{{ pki_deliveries }}"
+  loop_control:
+    label: "{{ item.host }} -> {{ item.dest }}"

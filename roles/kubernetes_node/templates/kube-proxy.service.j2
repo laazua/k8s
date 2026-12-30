@@ -1,11 +1,13 @@
 [Unit]
 Description=Kubernetes Kube Proxy
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 ExecStart={{ bin_dir }}/kube-proxy \
   --kubeconfig={{ kubeconfig_dir }}/kube-proxy.conf \
-  --cluster-cidr={{ pod_cidr }}
+  --cluster-cidr={{ pod_cidr }} \
+  --proxy-mode=iptables
 Restart=always
 RestartSec=5
 

@@ -7,21 +7,52 @@
     remote_src: true
   when: not ansible_check_mode
 
+- name: 查询 Cilium Helm release
+  ansible.builtin.command:
+    argv:
+      - "{{ bin_dir }}/kubectl"
+      - --kubeconfig={{ kubeconfig_dir }}/admin.conf
+      - -n
+      - kube-system
+      - get
+      - secrets
+      - -l
+      - owner=helm,name=cilium
+      - -o
+      - name
+  register: cilium_release
+  changed_when: false
+  when: not ansible_check_mode
+
 - name: 安装 Cilium（幂等）
   ansible.builtin.command: >
     {{ bin_dir }}/cilium install --version {{ cilium_version }}
+    --set kubeProxyReplacement=false
     --set ipam.operator.clusterPoolIPv4PodCIDRList={{ pod_cidr }}
   environment:
     KUBECONFIG: "{{ kubeconfig_dir }}/admin.conf"
   register: cilium_install
   changed_when: "'already installed' not in (cilium_install.stdout | lower + cilium_install.stderr | lower)"
-  failed_when: false
-  when: not ansible_check_mode
+  when:
+    - not ansible_check_mode
+    - cilium_release.stdout | default('') | trim == ''
+
+- name: 升级收敛 Cilium（release 已存在）
+  ansible.builtin.command: >
+    {{ bin_dir }}/cilium upgrade --version {{ cilium_version }}
+    --set kubeProxyReplacement=false
+    --set ipam.operator.clusterPoolIPv4PodCIDRList={{ pod_cidr }}
+  environment:
+    KUBECONFIG: "{{ kubeconfig_dir }}/admin.conf"
+  register: cilium_upgrade
+  changed_when: "'up to date' not in (cilium_upgrade.stdout | lower)"
+  when:
+    - not ansible_check_mode
+    - cilium_release.stdout | default('') | trim != ''
 
 - name: 等待 Cilium 状态
   ansible.builtin.command: "{{ bin_dir }}/cilium status --wait"
   environment:
     KUBECONFIG: "{{ kubeconfig_dir }}/admin.conf"
   changed_when: false
-  failed_when: false
   when: not ansible_check_mode

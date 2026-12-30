@@ -13,6 +13,39 @@
     replace: '# \1'
   when: prepare_disable_swap
 
+- name: 检查 firewalld 是否安装
+  ansible.builtin.command: systemctl cat firewalld
+  register: firewalld_unit
+  changed_when: false
+  failed_when: false
+
+- name: 停止并禁用 firewalld（由 K8s 网络组件管理规则）
+  ansible.builtin.service:
+    name: firewalld
+    state: stopped
+    enabled: false
+  when: prepare_disable_firewalld and firewalld_unit.rc == 0
+
+- name: 安装网络依赖包（RHEL 系列）
+  ansible.builtin.package:
+    name:
+      - tar
+      - openssl
+      - iptables-nft
+      - conntrack-tools
+    state: present
+  when: ansible_facts.os_family == 'RedHat'
+
+- name: 安装网络依赖包（Debian 系列）
+  ansible.builtin.package:
+    name:
+      - tar
+      - openssl
+      - iptables
+      - conntrack
+    state: present
+  when: ansible_facts.os_family == 'Debian'
+
 - name: 加载内核模块
   ansible.builtin.modprobe:
     name: "{{ item }}"
@@ -20,7 +53,6 @@
   loop:
     - overlay
     - br_netfilter
-  failed_when: false
 
 - name: 持久化内核模块
   ansible.builtin.copy:
@@ -40,7 +72,7 @@
     - { name: net.bridge.bridge-nf-call-iptables, value: "1" }
     - { name: net.bridge.bridge-nf-call-ip6tables, value: "1" }
     - { name: net.ipv4.ip_forward, value: "1" }
-  failed_when: false
+    - { name: net.ipv4.ip_nonlocal_bind, value: "1" }
 
 - name: 创建基础目录
   ansible.builtin.file:
@@ -52,3 +84,4 @@
     - "{{ bin_dir | default('/usr/local/bin') }}"
     - "{{ kubeconfig_dir | default('/etc/kubernetes') }}"
     - "{{ pki_dir | default('/etc/kubernetes/pki') }}"
+    - "{{ etcd_pki_dir | default('/etc/etcd/pki') }}"

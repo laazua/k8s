@@ -9,10 +9,12 @@ defaults
   timeout server 30s
 
 frontend kube_apiserver
-  bind *:{{ haproxy_frontend_port }}
+  bind {{ control_plane_vip }}:{{ haproxy_frontend_port }}
+  mode tcp
   default_backend kube_apiserver_backend
 
 backend kube_apiserver_backend
+  mode tcp
   option httpchk GET {{ haproxy_health_check_path }}
   http-check expect status 200
   default-server inter 3s fall 3 rise 2 on-marked-down shutdown-sessions

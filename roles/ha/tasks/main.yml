@@ -6,6 +6,19 @@
       - haproxy
     state: present
 
+- name: 检查 haproxy SELinux 布尔值
+  ansible.builtin.command: getsebool haproxy_connect_any
+  register: haproxy_connect_any_bool
+  changed_when: false
+  failed_when: false
+  when: (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled'
+
+- name: 允许 haproxy 连接后端端口（SELinux）
+  ansible.builtin.command: setsebool -P haproxy_connect_any on
+  when:
+    - (ansible_facts.selinux | default({})).status | default('disabled') == 'enabled'
+    - "'haproxy_connect_any --> off' in (haproxy_connect_any_bool.stdout | default(''))"
+
 - name: 渲染 haproxy 配置（控制面入口负载均衡）
   ansible.builtin.template:
     src: haproxy.cfg.j2
@@ -25,18 +38,18 @@
     name: haproxy
     enabled: true
     state: started
-    daemon_reload: true
+  when: not ansible_check_mode
 
 - name: 启用并启动 keepalived
   ansible.builtin.systemd:
     name: keepalived
     enabled: true
     state: started
-    daemon_reload: true
+  when: not ansible_check_mode
 
 - name: 健康检查端口监听（control_plane_port）
   ansible.builtin.wait_for:
     host: "{{ control_plane_vip }}"
     port: "{{ control_plane_port }}"
     timeout: 60
-  failed_when: false
+  when: not ansible_check_mode

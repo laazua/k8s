@@ -18,4 +18,8 @@ def test_sample_inventory_uses_nonroot_deploy_user():
     hosts = (ROOT / "inventories/sample/hosts.ini").read_text()
     assert "ansible_user=root" not in hosts
     # 使用可配置部署用户（deploy_user.name），不写死 deploy
-    assert "ansible_user={{ deploy_user.name }}" in hosts
+    # Ansible 2.20 的 INI 解析器要求含空格的模板值加引号
+    assert (
+        "ansible_user={{ deploy_user.name }}" in hosts
+        or 'ansible_user="{{ deploy_user.name }}"' in hosts
+    )

@@ -1,5 +1,6 @@
 ---
 kubernetes_version: "1.30.2"
+cluster_name: kubernetes
 kubeconfig_dir: /etc/kubernetes
 pki_dir: /etc/kubernetes/pki
 bin_dir: /usr/local/bin

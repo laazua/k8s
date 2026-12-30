@@ -1,10 +1,13 @@
 ---
 kubernetes_version: "1.30.2"
+cluster_name: kubernetes
 kubeconfig_dir: /etc/kubernetes
 pki_dir: /etc/kubernetes/pki
+etcd_pki_dir: /etc/etcd/pki
 bin_dir: /usr/local/bin
 service_cidr: "10.96.0.0/12"
 pod_cidr: "10.244.0.0/16"
 control_plane_vip: ""
 control_plane_port: 6443
 taint_control_plane: true
+etcd_endpoints: "{% for h in groups['masters'] %}https://{{ hostvars[h].ansible_host }}:2379{% if not loop.last %},{% endif %}{% endfor %}"

@@ -11,11 +11,60 @@
     - kubectl
   when: not ansible_check_mode
 
+- name: 创建 kubelet 数据目录
+  ansible.builtin.file:
+    path: /var/lib/kubelet
+    state: directory
+    mode: "0755"
+
+- name: 确保节点 TLS 证书存在
+  ansible.builtin.stat:
+    path: "{{ pki_dir }}/{{ item }}"
+  loop:
+    - ca.crt
+    - kubelet-client.crt
+    - kubelet-client.key
+    - kube-proxy.crt
+    - kube-proxy.key
+  register: node_tls_stat
+
+- name: 断言节点 TLS 证书已分发
+  ansible.builtin.assert:
+    that:
+      - node_tls_stat.results | rejectattr('stat.exists') | list | length == 0
+    fail_msg: "节点缺少 PKI 文件，请先执行 playbooks/site.yml 的 pki 阶段或重新运行 site.yml"
+
+- name: 生成 kubelet/kube-proxy kubeconfig
+  ansible.builtin.shell: |
+    set -euo pipefail
+    KUBECONFIG={{ item.path }}
+    {{ bin_dir }}/kubectl config set-cluster {{ cluster_name }} \
+      --certificate-authority={{ pki_dir }}/ca.crt \
+      --embed-certs=true --server=https://{{ control_plane_vip }}:{{ control_plane_port }} --kubeconfig=$KUBECONFIG
+    {{ bin_dir }}/kubectl config set-credentials {{ item.user }} \
+      --client-certificate={{ pki_dir }}/{{ item.cert }}.crt \
+      --client-key={{ pki_dir }}/{{ item.cert }}.key \
+      --embed-certs=true --kubeconfig=$KUBECONFIG
+    {{ bin_dir }}/kubectl config set-context {{ item.user }}@{{ cluster_name }} \
+      --cluster={{ cluster_name }} --user={{ item.user }} --kubeconfig=$KUBECONFIG
+    {{ bin_dir }}/kubectl config use-context {{ item.user }}@{{ cluster_name }} --kubeconfig=$KUBECONFIG
+    chmod 600 $KUBECONFIG
+  args:
+    creates: "{{ item.path }}"
+  loop:
+    - path: "{{ kubeconfig_dir }}/kubelet.conf"
+      user: kubelet
+      cert: kubelet-client
+    - path: "{{ kubeconfig_dir }}/kube-proxy.conf"
+      user: kube-proxy
+      cert: kube-proxy
+
 - name: 渲染 kubelet 配置
   ansible.builtin.template:
     src: kubelet-config.yaml.j2
     dest: "{{ kubeconfig_dir }}/kubelet-config.yaml"
     mode: "0644"
+  notify: restart node components
 
 - name: 渲染节点 systemd unit
   ansible.builtin.template:
@@ -25,6 +74,7 @@
   loop:
     - { src: kubelet.service.j2, dest: kubelet.service }
     - { src: kube-proxy.service.j2, dest: kube-proxy.service }
+  notify: restart node components
 
 - name: 启动 kubelet/kube-proxy
   ansible.builtin.systemd:

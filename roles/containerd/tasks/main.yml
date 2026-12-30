@@ -1,17 +1,73 @@
 ---
+- name: 创建 containerd 解压目录
+  ansible.builtin.file:
+    path: "/tmp/containerd-{{ containerd_version }}"
+    state: directory
+    mode: "0755"
+
 - name: 解压 containerd 制品
-  ansible.builtin.unarchive:
-    src: "{{ artifact_cache_dir }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
-    dest: "{{ bin_dir }}"
+  ansible.builtin.command: >-
+    tar -xzf {{ artifact_cache_dir }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz
+    -C /tmp/containerd-{{ containerd_version }}
+  args:
+    creates: "/tmp/containerd-{{ containerd_version }}/bin/containerd"
+
+- name: 安装 containerd 组件二进制
+  ansible.builtin.copy:
+    src: "/tmp/containerd-{{ containerd_version }}/bin/{{ item }}"
+    dest: "{{ bin_dir }}/{{ item }}"
+    mode: "0755"
     remote_src: true
-    extra_opts: ["--strip-components=1", "--wildcards", "*/containerd", "*/containerd-shim-runc-v2", "*/ctr"]
-  notify: restart containerd
+  loop:
+    - containerd
+    - containerd-shim-runc-v2
+    - ctr
+  when: not ansible_check_mode
+
+- name: 安装 runc 二进制
+  ansible.builtin.copy:
+    src: "{{ artifact_cache_dir }}/runc"
+    dest: /usr/local/sbin/runc
+    mode: "0755"
+    remote_src: true
+  when: not ansible_check_mode
 
 - name: 创建 containerd 配置目录
   ansible.builtin.file:
-    path: /etc/containerd
+    path: "{{ item }}"
     state: directory
     mode: "0755"
+  loop:
+    - /etc/containerd
+    - /etc/containerd/certs.d
+
+- name: 确保 registry 镜像配置目录存在
+  ansible.builtin.file:
+    path: "/etc/containerd/certs.d/{{ item.key }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ containerd_registry_mirrors | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when:
+    - item.value | length > 0
+    - item.key | length > 0
+
+- name: 配置 registry 镜像加速
+  ansible.builtin.copy:
+    dest: "/etc/containerd/certs.d/{{ item.key }}/hosts.toml"
+    mode: "0644"
+    content: |
+      server = "https://{{ item.key }}"
+      [host."{{ item.value }}"]
+        capabilities = ["pull", "resolve"]
+  loop: "{{ containerd_registry_mirrors | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }} -> {{ item.value }}"
+  when:
+    - item.value | length > 0
+    - item.key | length > 0
+  notify: restart containerd
 
 - name: 渲染 containerd 配置
   ansible.builtin.template:
@@ -33,3 +89,10 @@
     enabled: true
     state: started
     daemon_reload: true
+  when: not ansible_check_mode
+
+- name: 等待 containerd socket
+  ansible.builtin.wait_for:
+    path: /run/containerd/containerd.sock
+    timeout: 30
+  when: not ansible_check_mode
