@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_makefile_has_required_targets():
     s = (ROOT / "Makefile").read_text()
     # data-model: MakeTarget.name
-    for target in ["help", "verify", "bootstrap", "deploy", "scale", "upgrade", "renew-k8s-certs", "renew-ssh-ca"]:
+    for target in ["help", "verify", "bootstrap", "deploy", "scale", "upgrade", "renew-k8s-certs", "renew-ssh-ca", "fetch-checksums"]:
         assert f"{target}:" in s or f".PHONY" in s and target in s
 
 

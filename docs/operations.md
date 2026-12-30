@@ -12,7 +12,10 @@
 ## 前置（最少配置）
 - 复制 `inventories/sample` 为实际环境 inventory。
 - 仅修改 2 个文件：`hosts.ini` + `group_vars/all.yml`。
-- 在 `group_vars/all.yml` 填写必填项：`control_plane_vip`、`kubernetes_version`、`artifact_checksums`（真实 sha256）、`deploy_user.name`。
+- 在 `group_vars/all.yml` 填写必填项：`control_plane_vip`、`kubernetes_version`、`deploy_user.name`。
+- 制品校验模式（`artifact_checksum_mode`）：
+  - `auto`（默认）：无需手工回填 sha256；下载时自动计算并生成 manifest（默认 `{{ artifact_cache_dir }}/checksums-manifest.yml`）。
+  - `strict`（离线/锁定）：必须预置完整 `artifact_checksums`（真实 sha256，禁止 `REPLACE_ME`）。
 - 首次引导前确认目标主机可用 root 或等效初始管理账号访问。
 
 ## 一次性引导（root）
@@ -70,7 +73,17 @@ artifact_download_proxy:
   no_proxy: 127.0.0.1,localhost,10.0.0.0/8,.svc,.cluster.local
 ```
 
+## 制品校验（自动/预置）
+
+自动生成 manifest（可选，便于锁定/审计）：
+```bash
+make fetch-checksums INVENTORY=inventories/<env>/hosts.ini
+```
+
+- `auto`：信任首次下载来源并自动计算 sha256；建议在可信网络/官方源执行后将 manifest 纳入审计。
+- `strict`：适用于离线或高安全场景，需预置完整 `artifact_checksums`。
+
 ## 失败处理
 - preflight 不通过：修复 OS/架构/连通性/必备命令后重试。
-- checksum 不匹配：更新 `artifact_checksums` 为正确 sha256。
+- checksum 不匹配：确认制品版本/来源；`strict` 模式下更新 `artifact_checksums` 为正确 sha256，`auto` 模式下清理缓存后重试。
 - 版本不支持：调整到兼容矩阵允许的版本或补充矩阵后验证。

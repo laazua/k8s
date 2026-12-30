@@ -5,4 +5,11 @@ artifact_download_proxy:
   https_proxy: ""
   no_proxy: ""
 artifact_checksums: {}
+
+# data-model: ChecksumMode.artifact_checksum_mode
+artifact_checksum_mode: "auto"
+
+# data-model: ChecksumManifest.manifest_path
+artifact_checksum_manifest_path: "{{ artifact_cache_dir }}/checksums-manifest.yml"
+
 artifact_base_url: {}

@@ -12,13 +12,30 @@
       - deploy_user.name | length > 0
     fail_msg: "缺少必填变量（kubernetes_version/control_plane_vip/control_plane_port/deploy_user.name）"
 
-- name: 检查 artifact_checksums 未使用占位符（RequiredConfig.artifact_checksums.*）
+- name: 检查制品校验模式（ChecksumMode.artifact_checksum_mode）
+  ansible.builtin.assert:
+    that:
+      - artifact_checksum_mode | default('auto') in ['auto', 'strict']
+    fail_msg: "artifact_checksum_mode 仅支持 auto 或 strict，当前为 {{ artifact_checksum_mode | default('undefined') }}"
+
+- name: strict 模式检查 artifact_checksums 完整（ChecksumManifest.artifact_checksums）
   ansible.builtin.assert:
     that:
       - artifact_checksums is defined
       - artifact_checksums | length > 0
       - (artifact_checksums | dict2items | selectattr('value', 'search', 'REPLACE_ME') | list | length) == 0
-    fail_msg: "artifact_checksums 存在未填写的 sha256（REPLACE_ME），请在 group_vars/all.yml 中填写真实校验值"
+    fail_msg: "strict 模式下 artifact_checksums 必须完整且不得包含 REPLACE_ME；请填写真实 sha256 或切换 artifact_checksum_mode=auto"
+  when: artifact_checksum_mode | default('auto') == 'strict'
+
+- name: strict 模式逐项检查 checksum 占位符（Artifact.name）
+  ansible.builtin.assert:
+    that:
+      - item.value is defined
+      - (item.value | string | length) > 0
+      - "'REPLACE_ME' not in (item.value | string)"
+    fail_msg: "strict 模式下制品 {{ item.key }} 的 sha256 缺失或为 REPLACE_ME，请填写真实校验值"
+  loop: "{{ (artifact_checksums | default({})) | dict2items }}"
+  when: artifact_checksum_mode | default('auto') == 'strict'
 
 - name: 检查操作系统是否在支持矩阵内
   ansible.builtin.assert:

@@ -76,8 +76,10 @@
 2. `inventories/<env>/group_vars/all.yml`：仅填写“必填（必须修改）”区块
    - `control_plane_vip` / `control_plane_port`
    - `kubernetes_version` 及配套组件版本
-   - `artifact_checksums.*`（真实 `sha256:...`，不能保留 `REPLACE_ME`）
    - `deploy_user.name`（默认 `deploy`，按需修改）
+   - 制品校验：
+     - `artifact_checksum_mode: auto`（默认）无需手填 sha256，自动计算并生成 manifest
+     - `artifact_checksum_mode: strict`（离线/锁定）需预置完整 `artifact_checksums.*`（真实 `sha256:...`）
    - 可选项（CIDR/代理/路径/OS 矩阵等）保持默认即可，无需修改
 
 ## 快速开始
@@ -109,7 +111,7 @@ node-1 ansible_host=10.0.0.21 ansible_user={{ deploy_user.name }}
 - 版本：`kubernetes_version`、`etcd_version`、`containerd_version`、`cilium_version`
 - 网络：`pod_cidr`、`service_cidr`、`control_plane_vip`、`control_plane_port`
 - 代理（可选）：`artifact_download_proxy.http_proxy/https_proxy/no_proxy`
-- 制品校验：`artifact_checksums`（按实际版本填写 sha256）
+- 制品校验：`artifact_checksum_mode`（`auto` 默认自动计算；`strict` 需预置 `artifact_checksums`）
 - OS 矩阵：`os_support_matrix`
 - 部署用户：`bootstrap_user`、`deploy_user`（`deploy_user.name`、`deploy_user.sudo_nopasswd: true`）
 
@@ -151,6 +153,15 @@ make renew-ssh-ca INVENTORY=inventories/mycluster/hosts.ini SSH_CA_KEY_PATH=/sec
 3. 验证控制端可使用普通部署用户免密 SSH 到目标主机后，再继续部署。
 
 > 若环境已有合规的免密访问方式，可复用；但需确保 Ansible 对 `hosts.ini` 中目标节点可无交互登录，且该用户具备免密 sudo。
+
+### （可选）自动生成制品校验 manifest
+
+默认 `artifact_checksum_mode: auto` 时，部署下载阶段会自动计算 sha256 并生成 manifest（无需手工回填）。如需提前生成/锁定：
+
+```bash
+make fetch-checksums INVENTORY=inventories/mycluster/hosts.ini
+# manifest 默认输出到目标机 {{ artifact_cache_dir }}/checksums-manifest.yml
+```
 
 ## 部署集群（使用普通部署用户）
 

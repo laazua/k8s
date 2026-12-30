@@ -1,0 +1,7 @@
+---
+- name: 下载制品并生成 checksum manifest
+  hosts: masters[0]
+  become: true
+  gather_facts: true
+  roles:
+    - role: download
