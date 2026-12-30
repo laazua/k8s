@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "presets": {
+    "zh-cn": {
+      "version": "0.0.4",
+      "source": "local",
+      "manifest_hash": "sha256:54d9d2742b632fe7828b7d8102c2170b6c1bdda6dbf79be9e545d18b35e4c429",
+      "enabled": true,
+      "priority": 10,
+      "registered_commands": {
+        "opencode": [
+          "speckit.specify",
+          "speckit.clarify",
+          "speckit.plan",
+          "speckit.tasks",
+          "speckit.checklist",
+          "speckit.analyze",
+          "speckit.constitution",
+          "speckit.implement",
+          "speckit.converge"
+        ]
+      },
+      "registered_skills": {},
+      "installed_at": "2026-12-30T02:35:07.154569+00:00"
+    }
+  }
+}
