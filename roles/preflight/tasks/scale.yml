@@ -1,0 +1,21 @@
+---
+- name: 扩容节点角色检查（仅允许 node）
+  ansible.builtin.assert:
+    that:
+      - node_role is defined
+      - node_role == 'node'
+    fail_msg: "扩容仅支持 role=node 的主机"
+
+- name: 检查 hostname
+  ansible.builtin.assert:
+    that:
+      - ansible_hostname is defined
+      - ansible_hostname | length > 0
+    fail_msg: "hostname 不能为空"
+
+- name: 检查 ansible_host 可用
+  ansible.builtin.assert:
+    that:
+      - ansible_host is defined
+      - ansible_host | length > 0
+    fail_msg: "ansible_host 不能为空"

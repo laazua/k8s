@@ -1,0 +1,5 @@
+---
+driver: { name: delegated }
+platforms: [{ name: localhost }]
+provisioner: { name: ansible }
+verifier: { name: ansible }

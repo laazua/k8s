@@ -1,0 +1,14 @@
+---
+preflight_min_masters: 3
+preflight_min_memory_mb: 1536
+preflight_min_cpu: 2
+preflight_required_ports_master:
+  - 6443
+  - 2379
+  - 2380
+  - 10250
+preflight_required_ports_node:
+  - 10250
+os_support_matrix: []
+control_plane_vip: ""
+control_plane_port: 6443

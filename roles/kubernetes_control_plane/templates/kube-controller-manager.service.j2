@@ -1,0 +1,18 @@
+[Unit]
+Description=Kubernetes Controller Manager
+After=network.target
+
+[Service]
+ExecStart={{ bin_dir }}/kube-controller-manager \
+  --kubeconfig={{ kubeconfig_dir }}/controller-manager.conf \
+  --cluster-cidr={{ pod_cidr }} \
+  --service-cluster-ip-range={{ service_cidr }} \
+  --cluster-signing-cert-file={{ pki_dir }}/ca.crt \
+  --cluster-signing-key-file={{ pki_dir }}/ca.key \
+  --root-ca-file={{ pki_dir }}/ca.crt \
+  --use-service-account-credentials=true
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

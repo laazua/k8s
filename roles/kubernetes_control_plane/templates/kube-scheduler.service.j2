@@ -1,0 +1,12 @@
+[Unit]
+Description=Kubernetes Scheduler
+After=network.target
+
+[Service]
+ExecStart={{ bin_dir }}/kube-scheduler \
+  --kubeconfig={{ kubeconfig_dir }}/scheduler.conf
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

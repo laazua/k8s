@@ -1,0 +1,46 @@
+---
+- name: 预检查与系统准备（所有节点）
+  hosts: k8s_cluster
+  become: true
+  gather_facts: true
+  roles:
+    - role: preflight
+    - role: prepare
+    - role: download
+
+- name: 安装 containerd（所有节点）
+  hosts: k8s_cluster
+  become: true
+  roles:
+    - role: containerd
+
+- name: 生成 PKI（首个 master）
+  hosts: masters[0]
+  become: true
+  roles:
+    - role: pki
+
+- name: 部署 etcd（master 节点）
+  hosts: masters
+  become: true
+  roles:
+    - role: etcd
+
+- name: 部署控制面（master 节点）
+  hosts: masters
+  become: true
+  roles:
+    - role: kubernetes_control_plane
+    - role: ha
+
+- name: 部署节点组件（所有节点）
+  hosts: k8s_cluster
+  become: true
+  roles:
+    - role: kubernetes_node
+
+- name: 部署 Cilium（首个 master）
+  hosts: masters[0]
+  become: true
+  roles:
+    - role: cilium

@@ -1,0 +1,15 @@
+---
+# data-model: DeployUser.name, DeployUser.uid, DeployUser.groups, DeployUser.sudo_nopasswd, DeployUser.ssh_authorized_keys
+deploy_user:
+  name: deploy
+  uid: ""
+  groups: []
+  sudo_nopasswd: true
+  ssh_authorized_keys: []
+
+# 可选：信任 SSH CA 公钥（由运维环境提供路径/内容）
+ssh_ca_pub_key: ""
+ssh_ca_trusted_principals: ""
+
+# SSH 服务名（Debian/Ubuntu: ssh, RHEL 系列: sshd）
+ssh_service_name: "{{ 'ssh' if ansible_facts.os_family == 'Debian' else 'sshd' }}"

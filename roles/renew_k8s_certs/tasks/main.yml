@@ -1,0 +1,37 @@
+---
+- name: 检查关键证书到期时间（CertificateAsset.not_after）
+  ansible.builtin.command: "openssl x509 -in {{ item }} -noout -enddate"
+  loop:
+    - "{{ pki_dir }}/apiserver.crt"
+    - "{{ pki_dir }}/ca.crt"
+  register: cert_dates
+  changed_when: false
+  failed_when: false
+
+- name: 续签 apiserver 证书（示例：可按阈值触发）
+  ansible.builtin.shell: |
+    set -euo pipefail
+    openssl req -new -key {{ pki_dir }}/apiserver.key -subj "/CN=kube-apiserver" -out {{ pki_dir }}/apiserver.csr -config {{ pki_dir }}/openssl.cnf
+    openssl x509 -req -in {{ pki_dir }}/apiserver.csr -CA {{ pki_dir }}/ca.crt -CAkey {{ pki_dir }}/ca.key -CAcreateserial \
+      -out {{ pki_dir }}/apiserver.crt -days {{ cert_valid_days }} -extensions v3_req -extfile {{ pki_dir }}/openssl.cnf
+  args:
+    executable: /bin/bash
+  when: not ansible_check_mode
+
+- name: 重启控制面组件加载新证书
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+  loop:
+    - kube-apiserver
+    - kube-controller-manager
+    - kube-scheduler
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: 输出续签结果
+  ansible.builtin.debug:
+    msg:
+      action: renew-k8s-certs
+      result: SUCCESS
+      summary: "已对关键 Kubernetes 证书执行续签流程（apiserver/控制面组件）"

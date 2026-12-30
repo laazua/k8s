@@ -1,0 +1,11 @@
+---
+- name: Verify control plane
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: check apiserver unit template
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../../templates/kube-apiserver.service.j2"
+      register: s
+    - ansible.builtin.assert:
+        that: s.stat.exists

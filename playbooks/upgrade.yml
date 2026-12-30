@@ -1,0 +1,30 @@
+---
+- name: 升级前检查（precheck）
+  hosts: masters[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: 执行升级 precheck
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: precheck.yml
+
+- name: 升级控制面
+  hosts: masters
+  become: true
+  serial: 1
+  tasks:
+    - name: 执行控制面升级
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: control_plane.yml
+
+- name: 升级 worker 节点
+  hosts: nodes
+  become: true
+  serial: 1
+  tasks:
+    - name: 执行节点升级
+      ansible.builtin.include_role:
+        name: upgrade
+        tasks_from: nodes.yml

@@ -1,0 +1,9 @@
+---
+pki_dir: /etc/kubernetes/pki
+etcd_pki_dir: /etc/etcd/pki
+kubeconfig_dir: /etc/kubernetes
+cert_valid_days: 3650
+cert_renew_days: 30
+cluster_name: kubernetes
+control_plane_vip: ""
+control_plane_port: 6443

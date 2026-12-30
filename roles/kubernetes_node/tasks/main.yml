@@ -1,0 +1,38 @@
+---
+- name: 安装节点二进制
+  ansible.builtin.copy:
+    src: "{{ artifact_cache_dir }}/{{ item }}"
+    dest: "{{ bin_dir }}/{{ item }}"
+    mode: "0755"
+    remote_src: true
+  loop:
+    - kubelet
+    - kube-proxy
+    - kubectl
+  when: not ansible_check_mode
+
+- name: 渲染 kubelet 配置
+  ansible.builtin.template:
+    src: kubelet-config.yaml.j2
+    dest: "{{ kubeconfig_dir }}/kubelet-config.yaml"
+    mode: "0644"
+
+- name: 渲染节点 systemd unit
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/systemd/system/{{ item.dest }}"
+    mode: "0644"
+  loop:
+    - { src: kubelet.service.j2, dest: kubelet.service }
+    - { src: kube-proxy.service.j2, dest: kube-proxy.service }
+
+- name: 启动 kubelet/kube-proxy
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - kubelet
+    - kube-proxy
+  when: not ansible_check_mode

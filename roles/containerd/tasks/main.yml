@@ -1,0 +1,35 @@
+---
+- name: 解压 containerd 制品
+  ansible.builtin.unarchive:
+    src: "{{ artifact_cache_dir }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    dest: "{{ bin_dir }}"
+    remote_src: true
+    extra_opts: ["--strip-components=1", "--wildcards", "*/containerd", "*/containerd-shim-runc-v2", "*/ctr"]
+  notify: restart containerd
+
+- name: 创建 containerd 配置目录
+  ansible.builtin.file:
+    path: /etc/containerd
+    state: directory
+    mode: "0755"
+
+- name: 渲染 containerd 配置
+  ansible.builtin.template:
+    src: config.toml.j2
+    dest: "{{ containerd_config_path }}"
+    mode: "0644"
+  notify: restart containerd
+
+- name: 安装 containerd systemd unit
+  ansible.builtin.template:
+    src: containerd.service.j2
+    dest: /etc/systemd/system/containerd.service
+    mode: "0644"
+  notify: restart containerd
+
+- name: 启动 containerd
+  ansible.builtin.systemd:
+    name: containerd
+    enabled: true
+    state: started
+    daemon_reload: true

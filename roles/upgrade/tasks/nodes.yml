@@ -1,0 +1,4 @@
+---
+- name: 升级 worker 节点组件（占位）
+  ansible.builtin.debug:
+    msg: "升级节点 {{ inventory_hostname }} 到 {{ target_kubernetes_version }}"

@@ -1,0 +1,11 @@
+---
+# 一次性引导：使用 root 创建普通部署用户并配置免密 sudo / SSH 信任
+# 后续部署/运维请切换为普通部署用户（ansible_user={{ deploy_user.name }}，ansible_become=true）
+- name: 引导部署用户
+  hosts: k8s_cluster
+  gather_facts: true
+  become: false
+  remote_user: "{{ bootstrap_user | default('root') }}"
+  roles:
+    - role: bootstrap_user
+      tags: [bootstrap_user]

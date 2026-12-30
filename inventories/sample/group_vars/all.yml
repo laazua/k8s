@@ -1,0 +1,94 @@
+---
+# ============================================================
+# 必填（必须修改）- 新环境部署前必须确认
+# 配置入口仅 2 个文件：hosts.ini + 本文件（group_vars/all.yml）
+# ============================================================
+
+# RequiredConfig.control_plane_vip / control_plane_port
+control_plane_vip: "10.0.0.10"
+control_plane_port: 6443
+
+# RequiredConfig.kubernetes_version（及配套组件版本，需与 checksums 匹配）
+kubernetes_version: "1.38.0"
+etcd_version: "3.5.13"
+containerd_version: "1.7.16"
+runc_version: "1.1.12"
+cilium_version: "1.15.5"
+
+# RequiredConfig.artifact_checksums.*（必须填写真实 sha256，禁止保留 REPLACE_ME）
+artifact_checksums:
+  kube-apiserver: "sha256:REPLACE_ME"
+  kube-controller-manager: "sha256:REPLACE_ME"
+  kube-scheduler: "sha256:REPLACE_ME"
+  kubelet: "sha256:REPLACE_ME"
+  kube-proxy: "sha256:REPLACE_ME"
+  kubectl: "sha256:REPLACE_ME"
+  etcd: "sha256:REPLACE_ME"
+  containerd: "sha256:REPLACE_ME"
+  runc: "sha256:REPLACE_ME"
+  cilium-cli: "sha256:REPLACE_ME"
+
+# RequiredConfig.deploy_user.name（普通部署用户；root 仅一次性引导）
+# data-model: BootstrapConfig.bootstrap_user, BootstrapConfig.deploy_user
+# data-model: DeployUser.name, DeployUser.uid, DeployUser.groups, DeployUser.sudo_nopasswd, DeployUser.ssh_authorized_keys
+bootstrap_user: root
+deploy_user:
+  name: zhangsan
+  uid: ""
+  groups: []
+  sudo_nopasswd: true
+  ssh_authorized_keys: []
+
+# ============================================================
+# 可选（有默认值，按需修改）- 通常无需改动
+# 不建议修改 roles/*/defaults/main.yml；如需覆盖在本文件调整
+# ============================================================
+
+# 网络
+pod_cidr: "10.244.0.0/16"
+service_cidr: "10.96.0.0/12"
+cluster_dns: "10.96.0.10"
+control_plane_dns_name: ""
+
+# ClusterConfig.proxy
+artifact_download_proxy:
+  http_proxy: ""
+  https_proxy: ""
+  no_proxy: "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
+
+# 下载地址
+artifact_base_url:
+  kubernetes: "https://dl.k8s.io/release"
+  etcd: "https://github.com/etcd-io/etcd/releases/download"
+  containerd: "https://github.com/containerd/containerd/releases/download"
+  runc: "https://github.com/opencontainers/runc/releases/download"
+  cilium: "https://github.com/cilium/cilium-cli/releases/download"
+
+# OS 支持矩阵（ClusterConfig.os_support_matrix）
+os_support_matrix:
+  - { name: "Rocky", major: ["8", "9"] }
+  - { name: "AlmaLinux", major: ["8", "9"] }
+  - { name: "RedHat", major: ["8", "9"] }
+  - { name: "CentOS", major: ["8", "9"] }
+  - { name: "Debian", major: ["11", "12"] }
+  - { name: "Ubuntu", major: ["20.04", "22.04", "24.04"] }
+
+# 安全/调度
+taint_control_plane: true
+
+# 路径
+bin_dir: "/usr/local/bin"
+kubeconfig_dir: "/etc/kubernetes"
+pki_dir: "/etc/kubernetes/pki"
+etcd_pki_dir: "/etc/etcd/pki"
+artifact_cache_dir: "/opt/k8s-artifacts"
+
+# 引导完成后的默认执行身份
+ansible_become: true
+
+# SSH CA（FR-013，材料由外部提供）
+ssh_ca:
+  enabled: false
+  ca_pub_path: ""
+  principal: "k8s-admin"
+  validity: "+52w"

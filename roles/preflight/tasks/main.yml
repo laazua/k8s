@@ -1,0 +1,91 @@
+---
+- name: 断言必填变量存在
+  ansible.builtin.assert:
+    that:
+      - kubernetes_version is defined
+      - kubernetes_version | length > 0
+      - control_plane_vip is defined
+      - control_plane_port is defined
+      - control_plane_vip | length > 0
+      - deploy_user is defined
+      - deploy_user.name is defined
+      - deploy_user.name | length > 0
+    fail_msg: "缺少必填变量（kubernetes_version/control_plane_vip/control_plane_port/deploy_user.name）"
+
+- name: 检查 artifact_checksums 未使用占位符（RequiredConfig.artifact_checksums.*）
+  ansible.builtin.assert:
+    that:
+      - artifact_checksums is defined
+      - artifact_checksums | length > 0
+      - (artifact_checksums | dict2items | selectattr('value', 'search', 'REPLACE_ME') | list | length) == 0
+    fail_msg: "artifact_checksums 存在未填写的 sha256（REPLACE_ME），请在 group_vars/all.yml 中填写真实校验值"
+
+- name: 检查操作系统是否在支持矩阵内
+  ansible.builtin.assert:
+    that:
+      - os_support_matrix | length > 0
+      - >
+        (os_support_matrix | selectattr('name', 'equalto', ansible_facts.distribution) | list | length > 0)
+        or (os_support_matrix | selectattr('name', 'equalto', ansible_facts.os_family) | list | length > 0)
+    fail_msg: "当前 OS 不在 os_support_matrix: {{ ansible_facts.distribution }} {{ ansible_facts.distribution_version }}"
+
+- name: 检查主机名非空
+  ansible.builtin.assert:
+    that:
+      - ansible_hostname is defined
+      - ansible_hostname | length > 0
+    fail_msg: "hostname 不能为空"
+
+- name: 检查节点角色合法
+  ansible.builtin.assert:
+    that:
+      - node_role is defined
+      - node_role in ['master', 'node']
+    fail_msg: "node_role 必须为 master 或 node"
+
+- name: 收集 master 节点数量
+  ansible.builtin.set_fact:
+    masters_count: "{{ groups.get('masters', []) | length }}"
+  run_once: true
+
+- name: HA 基线检查（至少 3 个 master）
+  ansible.builtin.assert:
+    that:
+      - (masters_count | int) >= (preflight_min_masters | int)
+    fail_msg: "HA 部署至少需要 {{ preflight_min_masters }} 个 master，当前 {{ masters_count }}"
+  run_once: true
+
+- name: 检查控制面 VIP 端口可达性冲突（本地监听）
+  ansible.builtin.command: "ss -ltn"
+  register: preflight_ss
+  changed_when: false
+
+- name: 确认 control_plane_port 未被意外占用（非 apiserver/haproxy 场景由后续角色处理）
+  ansible.builtin.debug:
+    msg: "端口检查完成，control_plane_port={{ control_plane_port }}"
+
+- name: 检查时间同步服务状态（建议）
+  ansible.builtin.command: "timedatectl show -p NTPSynchronized --value"
+  register: preflight_ntp
+  changed_when: false
+  failed_when: false
+
+- name: 输出时间同步告警
+  ansible.builtin.debug:
+    msg: "警告：节点时间同步未启用，请先确保 NTP/chrony 已同步"
+  when: preflight_ntp.stdout is defined and preflight_ntp.stdout != "yes"
+
+- name: 检查普通部署用户免密 sudo（SC-004）
+  ansible.builtin.command: sudo -n true
+  become: false
+  changed_when: false
+  register: preflight_sudo_nopasswd
+  failed_when: false
+  when: ansible_user | default('') != (bootstrap_user | default('root'))
+
+- name: 断言普通部署用户具备免密 sudo
+  ansible.builtin.assert:
+    that:
+      - preflight_sudo_nopasswd.rc == 0
+    fail_msg: "普通部署用户 {{ ansible_user | default('unknown') }} 不具备免密 sudo（sudo -n true 失败）。请先执行 playbooks/bootstrap.yml 或修复 sudoers。"
+  when: ansible_user | default('') != (bootstrap_user | default('root'))

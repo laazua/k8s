@@ -1,0 +1,3 @@
+---
+- name: precheck
+  ansible.builtin.import_tasks: precheck.yml

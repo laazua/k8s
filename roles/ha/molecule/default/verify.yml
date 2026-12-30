@@ -1,0 +1,11 @@
+---
+- name: Verify ha
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: check haproxy template exists
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../../templates/haproxy.cfg.j2"
+      register: h
+    - ansible.builtin.assert:
+        that: h.stat.exists

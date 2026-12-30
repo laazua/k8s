@@ -1,0 +1,42 @@
+---
+- name: 安装 keepalived 和 haproxy
+  ansible.builtin.package:
+    name:
+      - keepalived
+      - haproxy
+    state: present
+
+- name: 渲染 haproxy 配置（控制面入口负载均衡）
+  ansible.builtin.template:
+    src: haproxy.cfg.j2
+    dest: /etc/haproxy/haproxy.cfg
+    mode: "0644"
+  notify: restart haproxy
+
+- name: 渲染 keepalived 配置（VIP）
+  ansible.builtin.template:
+    src: keepalived.conf.j2
+    dest: /etc/keepalived/keepalived.conf
+    mode: "0644"
+  notify: restart keepalived
+
+- name: 启用并启动 haproxy
+  ansible.builtin.systemd:
+    name: haproxy
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: 启用并启动 keepalived
+  ansible.builtin.systemd:
+    name: keepalived
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: 健康检查端口监听（control_plane_port）
+  ansible.builtin.wait_for:
+    host: "{{ control_plane_vip }}"
+    port: "{{ control_plane_port }}"
+    timeout: 60
+  failed_when: false

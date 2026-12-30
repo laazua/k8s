@@ -1,0 +1,5 @@
+---
+pki_dir: /etc/kubernetes/pki
+kubeconfig_dir: /etc/kubernetes
+cert_valid_days: 3650
+cert_renew_threshold_days: 30

@@ -1,0 +1,19 @@
+---
+- name: 扩容预检查（新 worker 节点）
+  hosts: nodes
+  become: true
+  gather_facts: true
+  roles:
+    - role: preflight
+    - role: prepare
+    - role: download
+    - role: containerd
+    - role: kubernetes_node
+
+- name: 节点加入后验证
+  hosts: nodes
+  become: true
+  tasks:
+    - name: 提示节点加入完成
+      ansible.builtin.debug:
+        msg: "Worker 节点 {{ inventory_hostname }} 已执行扩容流程，请在控制面验证 Ready 状态。"

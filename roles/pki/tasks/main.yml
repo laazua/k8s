@@ -1,0 +1,84 @@
+---
+- name: 创建 PKI 目录
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ pki_dir }}"
+    - "{{ etcd_pki_dir }}"
+    - "{{ kubeconfig_dir }}"
+
+- name: 生成集群 CA 私钥（如不存在）
+  ansible.builtin.command: openssl genrsa -out {{ pki_dir }}/ca.key 4096
+  args:
+    creates: "{{ pki_dir }}/ca.key"
+
+- name: 生成集群 CA 证书
+  ansible.builtin.command: >
+    openssl req -x509 -new -nodes -key {{ pki_dir }}/ca.key
+    -subj "/CN=kubernetes-ca" -days {{ cert_valid_days }} -out {{ pki_dir }}/ca.crt
+  args:
+    creates: "{{ pki_dir }}/ca.crt"
+
+- name: 生成 apiserver 私钥
+  ansible.builtin.command: openssl genrsa -out {{ pki_dir }}/apiserver.key 2048
+  args:
+    creates: "{{ pki_dir }}/apiserver.key"
+
+- name: 生成 apiserver 证书签名请求
+  ansible.builtin.command: >
+    openssl req -new -key {{ pki_dir }}/apiserver.key
+    -subj "/CN=kube-apiserver" -out {{ pki_dir }}/apiserver.csr -config {{ pki_dir }}/openssl.cnf
+  args:
+    creates: "{{ pki_dir }}/apiserver.csr"
+
+- name: 渲染 openssl 配置
+  ansible.builtin.template:
+    src: openssl.cnf.j2
+    dest: "{{ pki_dir }}/openssl.cnf"
+    mode: "0644"
+
+- name: 签发 apiserver 证书
+  ansible.builtin.command: >
+    openssl x509 -req -in {{ pki_dir }}/apiserver.csr -CA {{ pki_dir }}/ca.crt -CAkey {{ pki_dir }}/ca.key
+    -CAcreateserial -out {{ pki_dir }}/apiserver.crt -days {{ cert_valid_days }}
+    -extensions v3_req -extfile {{ pki_dir }}/openssl.cnf
+  args:
+    creates: "{{ pki_dir }}/apiserver.crt"
+
+- name: 生成 front-proxy CA（如不存在）
+  ansible.builtin.command: openssl genrsa -out {{ pki_dir }}/front-proxy-ca.key 4096
+  args:
+    creates: "{{ pki_dir }}/front-proxy-ca.key"
+
+- name: 生成 front-proxy CA 证书
+  ansible.builtin.command: >
+    openssl req -x509 -new -nodes -key {{ pki_dir }}/front-proxy-ca.key
+    -subj "/CN=front-proxy-ca" -days {{ cert_valid_days }} -out {{ pki_dir }}/front-proxy-ca.crt
+  args:
+    creates: "{{ pki_dir }}/front-proxy-ca.crt"
+
+- name: 生成 admin 客户端证书
+  ansible.builtin.shell: |
+    set -euo pipefail
+    openssl genrsa -out {{ pki_dir }}/admin.key 2048
+    openssl req -new -key {{ pki_dir }}/admin.key -subj "/CN=admin/O=system:masters" -out {{ pki_dir }}/admin.csr
+    openssl x509 -req -in {{ pki_dir }}/admin.csr -CA {{ pki_dir }}/ca.crt -CAkey {{ pki_dir }}/ca.key -CAcreateserial \
+      -out {{ pki_dir }}/admin.crt -days {{ cert_valid_days }}
+  args:
+    creates: "{{ pki_dir }}/admin.crt"
+
+- name: 生成 kubeconfig（admin）
+  ansible.builtin.shell: |
+    set -euo pipefail
+    KUBECONFIG={{ kubeconfig_dir }}/admin.conf
+    kubectl config set-cluster {{ cluster_name }} --certificate-authority={{ pki_dir }}/ca.crt \
+      --embed-certs=true --server=https://{{ control_plane_vip }}:{{ control_plane_port }} --kubeconfig=$KUBECONFIG
+    kubectl config set-credentials admin --client-certificate={{ pki_dir }}/admin.crt \
+      --client-key={{ pki_dir }}/admin.key --embed-certs=true --kubeconfig=$KUBECONFIG
+    kubectl config set-context admin@{{ cluster_name }} --cluster={{ cluster_name }} --user=admin --kubeconfig=$KUBECONFIG
+    kubectl config use-context admin@{{ cluster_name }} --kubeconfig=$KUBECONFIG
+  args:
+    creates: "{{ kubeconfig_dir }}/admin.conf"
+  when: false  # 在控制机有 kubectl 时启用；默认由模板/后续任务生成

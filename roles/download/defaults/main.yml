@@ -1,0 +1,8 @@
+---
+artifact_cache_dir: /opt/k8s-artifacts
+artifact_download_proxy:
+  http_proxy: ""
+  https_proxy: ""
+  no_proxy: ""
+artifact_checksums: {}
+artifact_base_url: {}

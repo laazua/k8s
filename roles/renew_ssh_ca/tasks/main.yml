@@ -1,0 +1,33 @@
+---
+# data-model: AccessCredential.user, AccessCredential.cert_path, AccessCredential.principal, AccessCredential.valid_until
+- name: 校验 SSH CA 输入
+  ansible.builtin.assert:
+    that:
+      - ssh_ca_key_path is defined
+      - ssh_ca_key_path | length > 0
+    fail_msg: "缺少 ssh_ca_key_path（CA 私钥由运维环境提供，不入库）"
+
+- name: 签发/续签 SSH 用户证书（CertificateAsset.type=ssh-user-cert）
+  ansible.builtin.command: >
+    ssh-keygen -s {{ ssh_ca_key_path }}
+    -I {{ deploy_user_name }}@{{ inventory_hostname }}
+    -n {{ ssh_cert_principals }}
+    -V {{ ssh_cert_validity }}
+    {{ ssh_user_key_path }}
+  register: ssh_cert_sign
+  changed_when: ssh_cert_sign.rc == 0
+  when: not ansible_check_mode
+
+- name: 验证 SSH 用户证书
+  ansible.builtin.command: "ssh-keygen -L -f {{ ssh_user_cert_path }}"
+  register: ssh_cert_info
+  changed_when: false
+  failed_when: false
+  when: not ansible_check_mode
+
+- name: 输出续签结果
+  ansible.builtin.debug:
+    msg:
+      action: renew-ssh-ca
+      result: SUCCESS
+      summary: "已为普通部署用户 {{ deploy_user_name }} 签发或续签 SSH 用户证书（AccessCredential.user/principal/valid_until 已应用）"

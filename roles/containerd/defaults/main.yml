@@ -1,0 +1,5 @@
+---
+containerd_version: "1.7.16"
+containerd_config_path: /etc/containerd/config.toml
+containerd_systemd_cgroup: true
+bin_dir: /usr/local/bin

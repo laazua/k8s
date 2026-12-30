@@ -1,0 +1,56 @@
+---
+- name: 构建下载环境（代理）
+  ansible.builtin.set_fact:
+    download_env:
+      http_proxy: "{{ artifact_download_proxy.http_proxy | default('') }}"
+      https_proxy: "{{ artifact_download_proxy.https_proxy | default('') }}"
+      no_proxy: "{{ artifact_download_proxy.no_proxy | default('') }}"
+      HTTP_PROXY: "{{ artifact_download_proxy.http_proxy | default('') }}"
+      HTTPS_PROXY: "{{ artifact_download_proxy.https_proxy | default('') }}"
+      NO_PROXY: "{{ artifact_download_proxy.no_proxy | default('') }}"
+
+- name: 确保制品缓存目录存在
+  ansible.builtin.file:
+    path: "{{ artifact_cache_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: 下载 Kubernetes 二进制（示例）
+  ansible.builtin.get_url:
+    url: "{{ artifact_base_url.kubernetes }}/v{{ kubernetes_version }}/bin/linux/amd64/{{ item.name }}"
+    dest: "{{ artifact_cache_dir }}/{{ item.name }}"
+    mode: "0755"
+    checksum: "{{ artifact_checksums[item.name] | default(omit) }}"
+    use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
+  environment: "{{ download_env }}"
+  loop:
+    - { name: kube-apiserver }
+    - { name: kube-controller-manager }
+    - { name: kube-scheduler }
+    - { name: kubelet }
+    - { name: kube-proxy }
+    - { name: kubectl }
+  when: artifact_base_url.kubernetes is defined
+  tags: [download, kubernetes]
+
+- name: 下载 etcd 制品（示例）
+  ansible.builtin.get_url:
+    url: "{{ artifact_base_url.etcd }}/v{{ etcd_version }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz"
+    dest: "{{ artifact_cache_dir }}/etcd-v{{ etcd_version }}-linux-amd64.tar.gz"
+    mode: "0644"
+    checksum: "{{ artifact_checksums.etcd | default(omit) }}"
+    use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
+  environment: "{{ download_env }}"
+  when: artifact_base_url.etcd is defined
+  tags: [download, etcd]
+
+- name: 下载 containerd 制品（示例）
+  ansible.builtin.get_url:
+    url: "{{ artifact_base_url.containerd }}/v{{ containerd_version }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    dest: "{{ artifact_cache_dir }}/containerd-{{ containerd_version }}-linux-amd64.tar.gz"
+    mode: "0644"
+    checksum: "{{ artifact_checksums.containerd | default(omit) }}"
+    use_proxy: "{{ (artifact_download_proxy.http_proxy | default('') | length > 0) or (artifact_download_proxy.https_proxy | default('') | length > 0) }}"
+  environment: "{{ download_env }}"
+  when: artifact_base_url.containerd is defined
+  tags: [download, containerd]

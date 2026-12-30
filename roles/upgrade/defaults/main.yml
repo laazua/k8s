@@ -1,0 +1,4 @@
+---
+target_kubernetes_version: ""
+current_kubernetes_version: "{{ kubernetes_version }}"
+upgrade_drain_nodes: false

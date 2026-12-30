@@ -1,0 +1,29 @@
+[Unit]
+Description=etcd
+After=network.target
+
+[Service]
+Type=notify
+ExecStart={{ bin_dir }}/etcd \
+  --name={{ etcd_name }} \
+  --data-dir={{ etcd_data_dir }} \
+  --listen-client-urls=https://{{ ansible_host }}:2379,https://127.0.0.1:2379 \
+  --advertise-client-urls=https://{{ ansible_host }}:2379 \
+  --listen-peer-urls=https://{{ ansible_host }}:2380 \
+  --initial-advertise-peer-urls=https://{{ ansible_host }}:2380 \
+  --initial-cluster-token=etcd-cluster \
+  --initial-cluster-state={{ etcd_initial_cluster_state }} \
+  --client-cert-auth=true \
+  --trusted-ca-file={{ etcd_pki_dir }}/ca.crt \
+  --cert-file={{ etcd_pki_dir }}/server.crt \
+  --key-file={{ etcd_pki_dir }}/server.key \
+  --peer-client-cert-auth=true \
+  --peer-trusted-ca-file={{ etcd_pki_dir }}/ca.crt \
+  --peer-cert-file={{ etcd_pki_dir }}/peer.crt \
+  --peer-key-file={{ etcd_pki_dir }}/peer.key
+Restart=always
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

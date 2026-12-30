@@ -1,0 +1,7 @@
+---
+- name: 续签 Kubernetes 证书
+  hosts: masters
+  become: true
+  gather_facts: false
+  roles:
+    - role: renew_k8s_certs

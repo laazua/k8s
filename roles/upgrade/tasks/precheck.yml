@@ -1,0 +1,36 @@
+---
+- name: 获取当前版本（source_version）
+  ansible.builtin.set_fact:
+    source_version: "{{ current_kubernetes_version }}"
+    target_version: "{{ target_kubernetes_version }}"
+
+- name: 校验目标版本已提供
+  ansible.builtin.assert:
+    that:
+      - target_version is defined
+      - target_version | length > 0
+    fail_msg: "BLOCKED: 未提供 target_kubernetes_version"
+
+- name: 解析版本号
+  ansible.builtin.set_fact:
+    src_parts: "{{ source_version.split('.') }}"
+    tgt_parts: "{{ target_version.split('.') }}"
+
+- name: 版本门禁（仅允许 patch 或逐个 minor 升级）
+  ansible.builtin.assert:
+    that:
+      - src_parts[0] == tgt_parts[0]
+      - (tgt_parts[1] | int - src_parts[1] | int) in [0, 1]
+      - not ((tgt_parts[1] | int - src_parts[1] | int) > 1)
+    fail_msg: >-
+      BLOCKED: 不支持的升级路径 {{ source_version }} -> {{ target_version }}。
+      仅支持同次版本 patch 升级或逐个 minor 升级，不支持跨多个 minor 跳级。
+
+- name: 记录升级操作（OperationRun）
+  ansible.builtin.debug:
+    msg:
+      action: upgrade
+      source_version: "{{ source_version }}"
+      target_version: "{{ target_version }}"
+      result: PRECHECK_PASS
+      failed_step: ""

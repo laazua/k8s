@@ -1,0 +1,27 @@
+[Unit]
+Description=Kubernetes API Server
+After=network.target
+
+[Service]
+ExecStart={{ bin_dir }}/kube-apiserver \
+  --advertise-address={{ ansible_host }} \
+  --bind-address=0.0.0.0 \
+  --secure-port=6443 \
+  --etcd-servers=https://127.0.0.1:2379 \
+  --service-cluster-ip-range={{ service_cidr }} \
+  --service-node-port-range=30000-32767 \
+  --authorization-mode=Node,RBAC \
+  --enable-admission-plugins=NodeRestriction \
+  --client-ca-file={{ pki_dir }}/ca.crt \
+  --tls-cert-file={{ pki_dir }}/apiserver.crt \
+  --tls-private-key-file={{ pki_dir }}/apiserver.key \
+  --kubelet-client-certificate={{ pki_dir }}/apiserver.crt \
+  --kubelet-client-key={{ pki_dir }}/apiserver.key \
+  --service-account-key-file={{ pki_dir }}/ca.crt \
+  --service-account-signing-key-file={{ pki_dir }}/ca.key \
+  --service-account-issuer=https://kubernetes.default.svc.cluster.local
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

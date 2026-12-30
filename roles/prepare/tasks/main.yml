@@ -1,0 +1,54 @@
+---
+- name: 禁用 swap（运行时）
+  ansible.builtin.command: swapoff -a
+  when:
+    - prepare_disable_swap
+    - ansible_facts.swaptotal_mb | int > 0
+  changed_when: false
+
+- name: 禁用 swap（fstab）
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#].*\s+swap\s+.*)$'
+    replace: '# \1'
+  when: prepare_disable_swap
+
+- name: 加载内核模块
+  ansible.builtin.modprobe:
+    name: "{{ item }}"
+    state: present
+  loop:
+    - overlay
+    - br_netfilter
+  failed_when: false
+
+- name: 持久化内核模块
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/k8s.conf
+    mode: "0644"
+    content: |
+      overlay
+      br_netfilter
+
+- name: 设置内核参数
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-kubernetes.conf
+    reload: true
+  loop:
+    - { name: net.bridge.bridge-nf-call-iptables, value: "1" }
+    - { name: net.bridge.bridge-nf-call-ip6tables, value: "1" }
+    - { name: net.ipv4.ip_forward, value: "1" }
+  failed_when: false
+
+- name: 创建基础目录
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ artifact_cache_dir | default('/opt/k8s-artifacts') }}"
+    - "{{ bin_dir | default('/usr/local/bin') }}"
+    - "{{ kubeconfig_dir | default('/etc/kubernetes') }}"
+    - "{{ pki_dir | default('/etc/kubernetes/pki') }}"

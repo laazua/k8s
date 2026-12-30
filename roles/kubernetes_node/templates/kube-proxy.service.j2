@@ -1,0 +1,13 @@
+[Unit]
+Description=Kubernetes Kube Proxy
+After=network.target
+
+[Service]
+ExecStart={{ bin_dir }}/kube-proxy \
+  --kubeconfig={{ kubeconfig_dir }}/kube-proxy.conf \
+  --cluster-cidr={{ pod_cidr }}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

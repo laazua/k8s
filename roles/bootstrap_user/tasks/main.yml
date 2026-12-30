@@ -1,0 +1,66 @@
+---
+# 一次性引导：创建普通部署用户并配置免密 sudo / SSH 信任
+# data-model: DeployUser.name, DeployUser.uid, DeployUser.groups, DeployUser.sudo_nopasswd, DeployUser.ssh_authorized_keys
+- name: 校验部署用户配置
+  ansible.builtin.assert:
+    that:
+      - deploy_user.name is defined
+      - deploy_user.name | length > 0
+    fail_msg: "deploy_user.name 不能为空"
+
+- name: 创建普通部署用户
+  ansible.builtin.user:
+    name: "{{ deploy_user.name }}"
+    uid: "{{ deploy_user.uid | default(omit, true) }}"
+    groups: "{{ deploy_user.groups | default([]) }}"
+    append: true
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: 配置部署用户免密 sudo
+  ansible.builtin.copy:
+    dest: "/etc/sudoers.d/{{ deploy_user.name }}"
+    content: "{{ deploy_user.name }} ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: "0440"
+    validate: "visudo -cf %s"
+  when: deploy_user.sudo_nopasswd | default(false)
+
+- name: 安装部署用户 SSH 公钥（可选）
+  ansible.builtin.authorized_key:
+    user: "{{ deploy_user.name }}"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ deploy_user.ssh_authorized_keys | default([]) }}"
+  when: (deploy_user.ssh_authorized_keys | default([])) | length > 0
+
+- name: 安装 SSH CA 公钥信任（可选）
+  ansible.builtin.copy:
+    dest: /etc/ssh/trusted-user-ca-keys.pem
+    content: "{{ ssh_ca_pub_key }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  when: ssh_ca_pub_key | default('') | length > 0
+
+- name: 配置 sshd 信任 CA 公钥（可选）
+  ansible.builtin.lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: '^#?TrustedUserCAKeys\s+'
+    line: "TrustedUserCAKeys /etc/ssh/trusted-user-ca-keys.pem"
+    state: present
+  when: ssh_ca_pub_key | default('') | length > 0
+  notify: Restart sshd
+
+- name: 校验 sshd 配置
+  ansible.builtin.command: sshd -t
+  changed_when: false
+  when: ssh_ca_pub_key | default('') | length > 0
+
+- name: 确保 sshd 已启用
+  ansible.builtin.service:
+    name: "{{ ssh_service_name }}"
+    state: started
+    enabled: true

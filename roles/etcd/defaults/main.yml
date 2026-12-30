@@ -1,0 +1,7 @@
+---
+etcd_version: "3.5.13"
+etcd_data_dir: /var/lib/etcd
+etcd_pki_dir: /etc/etcd/pki
+bin_dir: /usr/local/bin
+etcd_name: "{{ inventory_hostname }}"
+etcd_initial_cluster_state: new

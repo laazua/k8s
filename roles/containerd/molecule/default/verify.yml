@@ -1,0 +1,11 @@
+---
+- name: Verify containerd
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: check containerd config template exists in role
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../../templates/config.toml.j2"
+      register: cfg
+    - ansible.builtin.assert:
+        that: cfg.stat.exists

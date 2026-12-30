@@ -1,0 +1,9 @@
+---
+- name: 为 master 节点添加 control-plane taint（防止业务负载调度）
+  ansible.builtin.command: >
+    {{ bin_dir }}/kubectl --kubeconfig {{ kubeconfig_dir }}/admin.conf
+    taint nodes {{ inventory_hostname }} node-role.kubernetes.io/control-plane=:NoSchedule --overwrite
+  register: taint_result
+  changed_when: "'tainted' in taint_result.stdout or 'updated' in taint_result.stdout"
+  failed_when: false
+  when: not ansible_check_mode

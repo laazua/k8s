@@ -1,0 +1,4 @@
+---
+- name: 滚动升级控制面组件（占位：按节点逐个执行）
+  ansible.builtin.debug:
+    msg: "升级控制面 {{ inventory_hostname }} 到 {{ target_kubernetes_version }}"
