@@ -38,8 +38,8 @@ ssh -o StrictHostKeyChecking=no -o BatchMode=yes -o ConnectTimeout=5 zhangsan@19
 
 ### 2.3 一次性引导与 SSH CA 实际执行结果
 
-- root 凭据来自 `.env` 的 `ROOT_PASSWD`（文件已 `.gitignore`，未入库）；已验证 root 可登录 71/72/73（Rocky Linux 10.1）。node-1（`.74`）使用同一 root 密码被拒绝，待补充实际凭据。
-- 已对 master-1..3 执行 `playbooks/bootstrap.yml`：
+- root 凭据来自 `.env` 的 `ROOT_PASSWD`（文件已 `.gitignore`，未入库）；最初 node-1（`.74`）登录被拒，确认是目标机 sshd 配置问题后改为 `PermitRootLogin yes`，再次使用 `.env` 中同一密码验证登录成功。
+- 已对 master-1..3 与 node-1 执行 `playbooks/bootstrap.yml`：
   - 创建普通部署用户 `zhangsan`
   - 配置免密 sudo（`/etc/sudoers.d/zhangsan`）
   - 安装 `/etc/ssh/trusted-user-ca-keys.pem` 并在 `sshd_config` 设置 `TrustedUserCAKeys`，重启 sshd
@@ -48,7 +48,7 @@ ssh -o StrictHostKeyChecking=no -o BatchMode=yes -o ConnectTimeout=5 zhangsan@19
 - 验证结果：
 
 ```text
-ssh -o BatchMode=yes zhangsan@192.168.165.71/72/73 'id -un; sudo -n true'  # 全部成功
+ssh -o BatchMode=yes zhangsan@192.168.165.71/72/73/74 'id -un; sudo -n true'  # 全部成功
 ```
 
 - 目标机基线诊断：内核 `6.12.0-124.8.1.el10_1.x86_64`、SELinux Enforcing、firewalld 启用、swap 启用、`iptables-nft`/`conntrack-tools`/`openssl`/`tar` 缺失、`ip_forward=0`。
@@ -117,14 +117,16 @@ curl -sk https://192.168.165.70:6443/healthz
 | 2026-12-30 | 首次 Cilium 安装失败后残留 Helm release 与 CRD，重跑 `cilium install` 报 `cannot re-use a name that is still in use` | 部署中断且不幂等 | 清理失败 release/CRD；cilium 角色增加 release 查询分支（不存在走 install，已存在走 upgrade），并显式设置 `kubeProxyReplacement=false` 与现有 kube-proxy 兼容 |
 | 2026-12-30 | `site.yml` 中 role 列表项的 `tasks_from` 不生效，taint play 误跑 control_plane 全量任务，master 未打 taint | 业务负载可能调度到控制面 | 改为 `include_role` + `tasks_from: taint.yml`，并通过 `taint_control_plane` 控制开关 |
 | 2026-12-30 | `scale.yml` 只跑节点角色，新增节点缺少 CA/kubelet/kube-proxy 证书与 kubeconfig | 新节点无法加入集群 | `scale.yml` 首个 play 复用 `pki` 角色向本次 `LIMIT` 内节点签发并分发证书；`Makefile scale` 限定 `masters[0]:$(LIMIT)` |
-| 2026-12-30 | node-1（`192.168.165.74`）root 密码与 `.env` 不匹配，SSH 登录被拒 | 本次仅完成 3 台 master | 待提供 node-1 有效凭据后执行 bootstrap + SSH CA 续签 + `make scale LIMIT=node-1` |
+| 2026-12-30 | node-1（`192.168.165.74`）root 密码登录被拒 | 无法执行 node-1 bootstrap | 再次确认使用 `.env` 中同一 `ROOT_PASSWD`；目标机调整 `PermitRootLogin yes` 后登录成功，继续 bootstrap/扩容 |
+| 2026-12-30 | `bootstrap.yml` 使用 `remote_user` 但 inventory 的 `ansible_user` 优先级更高，导致以 `zhangsan` 身份连接 bootstrap 失败 | node-1 bootstrap 首次失败 | 改为 `vars.ansible_user`；实际执行时通过额外变量覆盖为 root |
+| 2026-12-30 | 扩容时 PKI 分发到 node-1 失败：目标机 `/etc/kubernetes/pki` 不存在 | `make scale` 中断 | `pki` 角色先在目标节点创建证书目录；重新执行扩容成功 |
 
 ## 5. 实际部署结果（2026-12-30）
 
-- 部署范围：master-1/2/3；`--limit masters` 最终执行退出码 `0`（日志 `/tmp/opencode/deploy-masters-7.log`）。
-- 3 台 master 均 `Ready`，Kubernetes `v1.38.0`，containerd `1.7.16`。
-- master 节点均已添加 `node-role.kubernetes.io/control-plane:NoSchedule` taint。
-- Cilium `1.15.5` 安装完成：3 个 `cilium` Pod 与 2 个 `cilium-operator` Pod 均 `Running`，`kubeProxyReplacement=false` 保留 kube-proxy。
+- 部署范围：master-1/2/3 + node-1；master 侧 `site.yml --limit masters` 退出码 `0`（`/tmp/opencode/deploy-masters-7.log`），node-1 扩容 `make scale ... LIMIT=node-1` 退出码 `0`（`/tmp/opencode/scale-node1-2.log`）。
+- 4 个节点均 `Ready`，Kubernetes `v1.38.0`，containerd `1.7.16`。
+- master 节点均已添加 `node-role.kubernetes.io/control-plane:NoSchedule` taint；node-1 无该 taint。
+- Cilium `1.15.5`：4 个 `cilium` Pod 与 2 个 `cilium-operator` Pod 均 `Running`，`kubeProxyReplacement=false` 保留 kube-proxy。
 - VIP `192.168.165.70:6443` 健康检查结果连续为 `ok`；haproxy/keepalived 均为 `active`，VIP 位于 master-1。
 - `kubernetes` Service ClusterIP 为 `10.96.0.1`。
 
@@ -132,24 +134,27 @@ curl -sk https://192.168.165.70:6443/healthz
 
 ```text
 NAME       STATUS   ROLES    AGE   VERSION   INTERNAL-IP      CONTAINER-RUNTIME
-master-1   Ready    <none>   20m   v1.38.0   192.168.165.71   containerd://1.7.16
-master-2   Ready    <none>   20m   v1.38.0   192.168.165.72   containerd://1.7.16
-master-3   Ready    <none>   20m   v1.38.0   192.168.165.73   containerd://1.7.16
+master-1   Ready    <none>   16h   v1.38.0   192.168.165.71   containerd://1.7.16
+master-2   Ready    <none>   16h   v1.38.0   192.168.165.72   containerd://1.7.16
+master-3   Ready    <none>   16h   v1.38.0   192.168.165.73   containerd://1.7.16
+node-1     Ready    <none>   15h   v1.38.0   192.168.165.74   containerd://1.7.16
 
 NAME       TAINTS
 master-1   [map[effect:NoSchedule key:node-role.kubernetes.io/control-plane]]
 master-2   [map[effect:NoSchedule key:node-role.kubernetes.io/control-plane]]
 master-3   [map[effect:NoSchedule key:node-role.kubernetes.io/control-plane]]
+node-1     <none>
 
 NAMESPACE   NAME                               READY   STATUS    NODE
 kube-system cilium-98kgk                       1/1     Running   master-3
 kube-system cilium-q72l5                       1/1     Running   master-1
-kube-system cilium-rq85q                         1/1     Running   master-2
-kube-system cilium-operator-666f567bb5-6q4c5    1/1     Running   master-2
-kube-system cilium-operator-666f567bb5-9gsvm    1/1     Running   master-1
+kube-system cilium-rq85q                       1/1     Running   master-2
+kube-system cilium-tvpxm                       1/1     Running   node-1
+kube-system cilium-operator-666f567bb5-6q4c5   1/1     Running   master-2
+kube-system cilium-operator-666f567bb5-9gsvm   1/1     Running   master-1
 ```
 
 ## 6. 后续待补充
 
-- node-1（`192.168.165.74`）有效 root 凭据：bootstrap → SSH CA 续签 → `make scale LIMIT=node-1`，并验证新节点 `Ready`。
 - 业务 Pod 调度验收（确认仅调度到非控制面节点）。
+- 对 `renew-k8s-certs.yml` / `upgrade.yml` 做一次真实环境演练并补充记录。

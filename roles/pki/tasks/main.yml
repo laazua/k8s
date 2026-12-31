@@ -392,6 +392,16 @@
     pki_deliveries: []
     pki_file_contents: {}
 
+- name: 确保各节点证书目录存在
+  ansible.builtin.file:
+    path: "{{ item.1 }}"
+    state: directory
+    mode: "0755"
+  delegate_to: "{{ item.0 }}"
+  loop: "{{ pki_distribute_hosts | product([pki_dir, etcd_pki_dir]) | list }}"
+  loop_control:
+    label: "{{ item.0 }}:{{ item.1 }}"
+
 - name: 构建 master 证书分发清单
   ansible.builtin.set_fact:
     pki_master_deliveries: "{{ pki_master_deliveries + [{'host': item.0, 'src': item.1.src, 'dest': item.1.dest, 'mode': item.1.mode}] }}"

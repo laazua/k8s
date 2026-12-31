@@ -5,7 +5,8 @@
   hosts: k8s_cluster
   gather_facts: true
   become: false
-  remote_user: "{{ bootstrap_user | default('root') }}"
+  vars:
+    ansible_user: "{{ bootstrap_user | default('root') }}"
   roles:
     - role: bootstrap_user
       tags: [bootstrap_user]
