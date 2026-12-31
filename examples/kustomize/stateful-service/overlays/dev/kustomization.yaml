@@ -1,0 +1,10 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+namespace: demo-stateful
+namePrefix: dev-
+images:
+  - name: nginx
+    newTag: 1.27-alpine
+# 如需指定 StorageClass，可在 base/overlay 中增加 patch；默认使用集群默认 StorageClass。

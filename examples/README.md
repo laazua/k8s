@@ -2,6 +2,8 @@
 
 本目录提供可复用的 Helm Chart（Helm 包）示例，覆盖**无状态**与**有状态**两种常见部署形态，并说明打包、发布、使用流程。
 
+> Kustomize 示例见：[`examples/kustomize/README.md`](kustomize/README.md)。
+
 ## 示例清单
 
 | 示例 | 类型 | 路径 | 说明 |
