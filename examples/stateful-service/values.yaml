@@ -1,0 +1,35 @@
+# 有状态示例默认配置（按环境调整）
+# 注意：本示例需要集群具备可用 StorageClass；若无可先用 helm template 渲染查看。
+replicaCount: 1
+
+image:
+  repository: nginx
+  tag: "1.27-alpine"
+  pullPolicy: IfNotPresent
+
+service:
+  # Headless Service 端口
+  port: 80
+
+persistence:
+  enabled: true
+  size: 1Gi
+  storageClass: ""   # 留空表示使用集群默认 StorageClass
+  accessModes:
+    - ReadWriteOnce
+  mountPath: /data
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+podLabels: {}
+podAnnotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

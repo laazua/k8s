@@ -1,0 +1,7 @@
+已部署无状态示例：{{ include "stateless-web.fullname" . }}
+
+查看资源：
+  kubectl get pods,svc -l app.kubernetes.io/instance={{ .Release.Name }} -n {{ .Release.Namespace }}
+
+端口转发（本地访问）：
+  kubectl port-forward svc/{{ include "stateless-web.fullname" . }} 8080:{{ .Values.service.port }} -n {{ .Release.Namespace }}

@@ -1,0 +1,8 @@
+已部署有状态示例：{{ include "stateful-service.fullname" . }}
+
+查看资源：
+  kubectl get pods,svc,pvc -l app.kubernetes.io/instance={{ .Release.Name }} -n {{ .Release.Namespace }}
+
+说明：
+  - 本示例使用 StatefulSet + Headless Service + PVC（volumeClaimTemplates）。
+  - 若 PVC 一直 Pending，请检查集群是否有可用 StorageClass。
