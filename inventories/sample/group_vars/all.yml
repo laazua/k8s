@@ -50,8 +50,8 @@ control_plane_dns_name: ""
 
 # ClusterConfig.proxy
 artifact_download_proxy:
-  http_proxy: ""
-  https_proxy: ""
+  http_proxy: "http://192.168.165.86:8081"
+  https_proxy: "http://192.168.165.86:8081"
   no_proxy: "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
 
 # 下载地址
