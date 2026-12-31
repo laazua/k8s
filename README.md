@@ -182,4 +182,4 @@ ssh -o BatchMode=yes <deploy_user>@<master-ip> \
 - 本操作面向 Kubernetes 集群证书（非 SSH CA 用户证书）；SSH 运维证书续签请使用上文“续签 SSH CA”。
 - 若环境未安装 `kubeadm`，使用 `openssl`/组件健康检查做替代验证。
 
-> 更多细节与排障：[`docs/operations.md`](docs/operations.md) · [`docs/deployment-runbook-20261230.md`](docs/deployment-runbook-20261230.md) · [`docs/deployment-2026-12-30.md`](docs/deployment-2026-12-30.md)
+> 更多细节与排障：[`docs/adminconf-migration.md`](docs/adminconf-migration.md) · [`docs/operations.md`](docs/operations.md) · [`docs/deployment-runbook-20261230.md`](docs/deployment-runbook-20261230.md) · [`docs/deployment-2026-12-30.md`](docs/deployment-2026-12-30.md)

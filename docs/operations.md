@@ -4,6 +4,9 @@
 - `root` 仅用于一次性引导（创建普通部署用户、配置免密 sudo、安装 SSH 信任/CA 公钥）。
 - 引导完成后，部署/扩容/升级/证书续签统一使用普通部署用户（由 `deploy_user.name` 配置，默认 `deploy`，`ansible_become: true`）。
 
+## 管理节点 kubeconfig 迁移
+- 将 `admin.conf` 迁移到独立管理节点：见 [`docs/adminconf-migration.md`](adminconf-migration.md)。
+
 ## 配置入口（仅 2 个文件）
 - `inventories/<env>/hosts.ini`：主机、IP、连接用户（`ansible_user={{ deploy_user.name }}`）。
 - `inventories/<env>/group_vars/all.yml`：集群参数（按“必填/可选”分区填写）。
